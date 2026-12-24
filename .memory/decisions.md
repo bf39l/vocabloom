@@ -106,6 +106,32 @@ low-memory machines.
 {"enable_thinking": False} for this profile; release manifest (M3) must carry
 the pinned revision/hash from docs/model-evaluation.md.
 
+## Lexical data licensing (verified 2026-12-25; ECDICT gate open)
+
+**CC-CEDICT — VERIFIED CC BY-SA 4.0** (official wiki cc-cedict.org/wiki;
+share-alike extends to derived dictionary/search files per redistribution
+NOTICE evidence). Consequence: the lexical pack ships as a SEPARATE artifact
+under CC BY-SA 4.0 with license text + attribution inside; app code stays MIT.
+Ingestion must pin source URL/date/SHA-256 and stamp `source_id="cc-cedict"`
+(plan §7). Evidence + obligations: `docs/data-licenses.md`.
+
+**ECDICT — repo MIT confirmed, field-level provenance undocumented.** Single
+MIT LICENSE (c) 2025 Linwei, no data carve-out; issue #134 closed with "MIT"
+answer + maintainer "爱用不用" (no restriction stated), but a community
+compliance checklist in-thread warns data assets may carry separate licensing.
+CSV content shows compilation markers ([网络] tags etc.) without field-level
+rights docs. Excluding it breaks plan §1 EN→ZH coverage (CC-CEDICT is
+Chinese-headword-centric).
+
+**DECIDED 2026-12-25 (user): INCLUDE with attribution + documented caveat.**
+Import under repo MIT; pin CSV revision/checksum; record residual
+field-provenance uncertainty in THIRD_PARTY_NOTICES at packaging time. Pack is
+swappable if a rights issue ever surfaces.
+
+**How to apply:** Never bundle either dataset before its obligations in
+docs/data-licenses.md are implemented in the build script. Wiktionary stays
+M2-retrieval-only until terms reviewed.
+
 ## Demo/test data labelling
 
 **Why:** Plan §7/§16 forbid presenting fixtures as dictionary content. All demo

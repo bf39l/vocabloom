@@ -16,6 +16,10 @@ tools/llama*
 models/
 *.gguf
 
+# Downloaded lexical source data and built lexicon DBs — reproducible via scripts, never commit
+data/
+*.sqlite
+
 # OS / editor noise
 .DS_Store
 .idea/
