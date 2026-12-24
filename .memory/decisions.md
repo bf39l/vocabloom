@@ -68,6 +68,44 @@ worker's `failed` signal is reserved for exceptions escaping the coordinator
 **How to apply:** M1 translation/history workers follow the same pattern; never
 mutate widgets off the UI thread.
 
+## Official-models-only policy (user decision 2026-12-25)
+
+**Why:** User directed "update plan only use official models" during M0 benchmark
+setup. Only first-party artifacts are benchmarked/shipped: Qwen-org repos or the
+ggml-org conversions sanctioned by plan §4. Community GGUF conversions (unsloth,
+lmstudio-community, …) are excluded unless explicitly approved; a candidate
+without an official conversion is deferred, not substituted.
+
+**Effect:** Qwen3.5-2B and Qwen3-4B-Instruct-2507 have NO first-party GGUF in
+this environment (verified via HF API + search 2026-12-25) → deferred. Benchmark
+covers qwen3.5-4b-q4km (ggml-org) and qwen3-4b-q4km (Qwen), both Apache-2.0.
+Resolved metadata pinned in `docs/model-evaluation.md` and
+`scripts/download_models.py`.
+
+**How to apply:** Never download or ship a community conversion without asking
+the user first. If an official conversion for a deferred candidate appears
+upstream, revisit then.
+
+## V1 primary model: qwen3.5-4b-q4km (user-confirmed 2026-12-25)
+
+**Why:** M0 benchmark (both official candidates, 100% schema compliance in
+json_schema mode with enable_thinking=false): qwen3.5-4b has clearly richer
+bilingual output (usage notes, more senses on ambiguous inputs) and is the only
+candidate that knows "enshittification" (plan §8 showcase). User chose it over
+the stricter-but-sparser qwen3-4b.
+
+**Conditions:** app layer must flag headword/query mismatches (§7 substitution
+UI — model silently corrected "resilientt") and treat empty-shell senses as no
+core meaning. Do NOT advertise for 8 GB systems: measured peak RSS 6.5 GB
+(lower bound; Metal unified memory not fully captured by ps).
+
+**Fallback:** qwen3-4b-q4km (p50 1229ms, RSS 4.0GB, strict honest empties) for
+low-memory machines.
+
+**How to apply:** M1 wires LlamaServerProvider with chat_template_kwargs
+{"enable_thinking": False} for this profile; release manifest (M3) must carry
+the pinned revision/hash from docs/model-evaluation.md.
+
 ## Demo/test data labelling
 
 **Why:** Plan §7/§16 forbid presenting fixtures as dictionary content. All demo

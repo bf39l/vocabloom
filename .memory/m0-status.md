@@ -23,8 +23,18 @@ type: checkpoint
 - [x] Bilingual evaluation seed: 20 cases in `tests/evaluation/cases_seed.jsonl`
       with schema-validation tests; rubric + gates drafted in
       `docs/model-evaluation.md`.
-- [ ] **Benchmark candidate GGUF models — DEFERRED pending user approval**
-      (multi-GB downloads of Qwen3.5-4B/2B, Qwen3-4B-Instruct-2507, Qwen3-4B).
+- [x] **Benchmark candidate GGUF models — DONE (2026-12-25).** Official-only
+      policy → 2 candidates benchmarked; both 100% schema compliance in
+      json_schema mode with `enable_thinking=false`. Results + recommendation
+      in `docs/model-evaluation.md`; raw data
+      `docs/evaluation-results/m0-benchmark-20261224.json`.
+      - qwen3.5-4b-q4km: p50 1682ms, RSS 6.5GB, richer output, knows
+        "enshittification"; flags: empty-shell sense on invented word,
+        silent typo correction (resilientt→resilient).
+      - qwen3-4b-q4km: p50 1229ms, RSS 4.0GB, strict honest empties on all
+        unknowns; sparser output.
+      - User confirmed 2026-12-25: qwen3.5-4b-q4km PRIMARY, qwen3-4b-q4km
+        low-memory fallback (see [[decisions]] for conditions).
 
 ## Verification results (all run locally on Python 3.15.3, 2026-12-25)
 
@@ -35,18 +45,19 @@ type: checkpoint
 
 ## Exit criteria status
 
-"Typed skeleton passes tests" — met. "One working local model generates valid
-bounded structured bilingual output without LM Studio" — blocked on the deferred
-model benchmark/download approval.
+Both met: typed skeleton passes tests (62); two official local models generate
+valid bounded structured bilingual output via llama-server b13698 without LM
+Studio (100% first-attempt schema compliance, measured).
 
 ## Next actions
 
-1. Ask user to approve GGUF downloads, then run candidate benchmarks and record
-   winner/revision/hash/flags/license in `docs/model-evaluation.md` (M0 exit).
-2. User may want an initial git commit — repo initialised on branch `main`,
-   working tree intentionally left uncommitted for review.
-3. M1: lexical ingestion (CC-CEDICT/ECDICT rights verification first), SQLite
-   migrations, managed llama-server provider, translation view, history/cache.
+1. ~~User decision: shipping model~~ — DONE 2026-12-25 (qwen3.5-4b primary).
+2. Commit benchmark batch — in progress with this update.
+3. M0 follow-ups (non-blocking): CPU-only + cold-start measurements, TTFT,
+   human-rated bilingual quality pass on seed cases.
+4. M1: lexical ingestion (CC-CEDICT/ECDICT rights verification first), SQLite
+   migrations, wire LlamaServerProvider into managed lifecycle, translation
+   view, history/cache.
 
 ## Environment notes
 

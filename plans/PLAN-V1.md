@@ -74,14 +74,20 @@ Qt licensing and redistribution requirements must be reviewed together with ever
 
 ## 4. Model selection and benchmark gate
 
-### Candidate shortlist
+### Candidate shortlist (official artifacts only)
 
-| Candidate | Parameters | Why test it | Role |
+Only first-party artifacts are benchmarked and shipped: Qwen-org repositories or
+the ggml-org conversions sanctioned by this plan. Community/third-party GGUF
+conversions (e.g. unsloth, lmstudio-community) are excluded unless explicitly
+approved; a candidate without an official conversion is deferred, not substituted.
+(User decision, 2026-12-25.)
+
+| Candidate | Parameters | Artifact status | Role |
 |---|---:|---|---|
-| Qwen3.5-4B | 4B class | Recent, permissively licensed Qwen weights; official ggml-org GGUF conversion available | First balanced candidate |
-| Qwen3.5-2B | 2B class | Smaller model for low-memory machines | Lightweight challenger |
-| Qwen3-4B-Instruct-2507 | 4B | Text-only instruction model; model config declares 151,936 tokenizer vocabulary slots | Text-only/non-reasoning baseline |
-| Qwen3-4B | 4B | Established multilingual model with official Q4_K_M GGUF (approximately 2.5 GB) | Compatibility fallback/reference |
+| Qwen3.5-4B | 4B class | Official ggml-org GGUF (Q4_K_M ≈ 2.8 GB). Base repo carries mmproj files — text-only use must not load them | First balanced candidate |
+| Qwen3-4B | 4B | Official Qwen GGUF (Q4_K_M ≈ 2.3 GB), text-only; hybrid thinking model requires non-thinking mode for lookup tasks | Compatibility fallback/reference |
+| Qwen3.5-2B | 2B class | **Deferred:** no first-party GGUF exists (community conversions only) | Lightweight challenger — revisit if an official conversion ships |
+| Qwen3-4B-Instruct-2507 | 4B | **Deferred:** no first-party GGUF exists (community conversions only); model config declares 151,936 tokenizer vocabulary slots | Text-only/non-reasoning baseline — revisit if an official conversion ships |
 
 The Qwen family aligns with the bilingual English/Chinese requirement. Qwen3.5 candidates must demonstrate that their text-only use does not require unwanted image components or unnecessary thinking output. Choose a compatible exact model revision and quantization only after testing, not on brand or tokenizer count alone.
 

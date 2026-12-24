@@ -1,8 +1,60 @@
 # Model evaluation
 
-Status: **pending** — no candidate model has been benchmarked yet. Nothing in
-this file is a result; it records the rubric and what must be filled in before
-a model can be recommended (plan §4, §13-M0, §14).
+Status: **M0 machine benchmark complete (2026-12-25)** — both official candidates
+measured. **User confirmed `qwen3.5-4b-q4km` as the primary V1 candidate**
+(2026-12-25); `qwen3-4b-q4km` recorded as low-memory fallback. Human-rated
+bilingual quality review and the full 300-case suite remain outstanding work
+(plan §14).
+
+## Benchmark results (measured, not estimated)
+
+Run: `uv run python -m scripts.evaluate_models` on 2026-12-25 (UTC date in
+artifact filename). Machine-readable per-case data:
+`docs/evaluation-results/m0-benchmark-20261224.json`.
+
+**Environment:** macOS 27.2.1 arm64 dev machine (M5 Max class), llama-server
+`1.2.0-dev (build 13698, commit 38eff1303)`, ctx 4096, temperature 0.1,
+`-ngl 99` (full Metal offload), `--jinja`, `enable_thinking=false` via chat
+template kwargs for both models, structured mode `json_schema` (schema-constrained
+grammar; no json_object fallback needed once thinking was disabled). 18 lookup
+seed cases per model (sentence-translation category skipped — M1 view).
+
+| Metric | qwen3.5-4b-q4km | qwen3-4b-q4km |
+|---|---:|---:|
+| First-attempt schema compliance | **100%** (18/18) | **100%** (18/18) |
+| Latency p50 / p95 | 1682 ms / 3316 ms | **1229 ms / 1554 ms** |
+| Completion throughput | 92.4 tok/s | **104.9 tok/s** |
+| Peak RSS (ps-sampled) | 6519.6 MB | **4019.4 MB** |
+| Cases producing ≥1 sense | 18/18 | 15/18 |
+
+### Qualitative findings (sampled outputs, not yet human-rated)
+
+**qwen3.5-4b-q4km** — richer output: usage notes, more senses on ambiguous
+inputs (打: 4 senses vs 1; bank: 3 vs 2), natural idiomatic Chinese, and it
+genuinely knows the neologism "enshittification" (the plan §8 showcase case).
+Two honesty deviations observed:
+
+1. Invented word "flurbleshooted": returned one all-null empty-shell sense
+   instead of an empty list — no fabricated content, but not a clean unknown.
+2. Misspelling "resilientt": **silently corrected** to headword "resilient"
+   with full senses — violates plan §7's "present alternatives rather than
+   silently choosing a different word" unless the app layer flags
+   `headword != query` as a substitution.
+
+**qwen3-4b-q4km** — strict honesty discipline: empty `{"headword": null,
+"senses": [], "examples": []}` for both negative controls AND for
+"enshittification" (unknown neologism → correctly routes to M2 web retrieval
+by design). Correct but sparser on ambiguous/polysemous inputs; no usage notes.
+
+### Measurement caveats
+
+- Single run per model; 18 cases — p95 is noisy, no variance analysis yet.
+- RSS via `ps` underestimates unified/GPU memory on Metal; treat as a lower
+  bound. The 6.5 GB figure for qwen3.5-4b means it must NOT be advertised for
+  8 GB systems until measured otherwise (plan §4).
+- CPU-only and cold-start numbers not yet recorded independently (plan §14
+  follow-up); time-to-first-token not measured.
+- No human-rated bilingual quality pass yet; rubric above is the instrument.
 
 ## Rules
 
@@ -13,14 +65,32 @@ a model can be recommended (plan §4, §13-M0, §14).
   size, SHA-256, quantization, license/notice metadata, tested llama.cpp
   release, launch flags, context size and measured memory/latency.
 
-## Candidate shortlist (plan §4)
+## Candidate shortlist (plan §4, official artifacts only)
 
-| Candidate | Role | Status |
+Policy (user decision 2026-12-25): benchmark and ship **first-party artifacts
+only** — Qwen-org repos or the ggml-org conversions sanctioned by plan §4.
+Community/third-party GGUF conversions are excluded unless explicitly approved;
+a candidate without an official conversion is deferred, not substituted.
+
+| Candidate | Role | Artifact status |
 |---|---|---|
-| Qwen3.5-4B | first balanced candidate | not evaluated |
-| Qwen3.5-2B | lightweight challenger | not evaluated |
-| Qwen3-4B-Instruct-2507 | text-only baseline | not evaluated |
-| Qwen3-4B | compatibility fallback | not evaluated |
+| Qwen3.5-4B | first balanced candidate | **resolved** — official ggml-org GGUF (below); base repo carries mmproj files, text-only use must not load them |
+| Qwen3-4B | compatibility fallback/reference | **resolved** — official Qwen GGUF (below); hybrid thinking model needs non-thinking mode for lookups |
+| Qwen3.5-2B | lightweight challenger | **deferred** — no first-party GGUF exists; community conversions (unsloth, lmstudio-community) excluded by policy |
+| Qwen3-4B-Instruct-2507 | text-only baseline | **deferred** — no first-party GGUF exists; community conversions excluded by policy |
+
+### Resolved official artifacts (metadata verified 2026-12-25 via HuggingFace API)
+
+| Profile | Repo @ revision | File | Size (bytes) | SHA-256 | License |
+|---|---|---|---:|---|---|
+| `qwen3.5-4b-q4km` | `ggml-org/Qwen3.5-4B-GGUF` @ `8d43d974efc48399cb58957ad49c8b26bf5a109c` | `Qwen3.5-4B-Q4_K_M.gguf` | 3,032,091,584 | `217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14` | Apache-2.0 |
+| `qwen3-4b-q4km` | `Qwen/Qwen3-4B-GGUF` @ `bc640142c66e1fdd12af0bd68f40445458f3869b` | `Qwen3-4B-Q4_K_M.gguf` | 2,497,280,256 | `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` | Apache-2.0 |
+
+Downloads are pinned to the immutable revision above and SHA-256-verified before
+use (`scripts/download_models.py`). Excluded community conversions (recorded for
+traceability, NOT downloaded): `unsloth/Qwen3.5-2B-GGUF` @
+`f6d5376be1edb4d416d56da11e5397a961aca8ae`, `unsloth/Qwen3-4B-Instruct-2507-GGUF`
+@ `a06e946bb6b655725eafa393f4a9745d460374c9`.
 
 ## Evaluation suite (plan §14)
 
@@ -28,6 +98,26 @@ Seed cases: `tests/evaluation/cases_seed.jsonl` (~20 starter cases across the
 plan's categories; full target is 300 human-reviewed cases with rights metadata
 and a held-out subset). Schema validation test:
 `tests/evaluation/test_eval_cases.py`.
+
+## Recommendation (user-confirmed 2026-12-25)
+
+**Primary candidate: `qwen3.5-4b-q4km`** (ggml-org/Qwen3.5-4B-GGUF @
+`8d43d974efc4…`, Q4_K_M, 2.82 GiB, Apache-2.0) — best linguistic quality and
+the only candidate covering the plan's neologism showcase; both observed
+honesty deviations are mitigable in the application layer (empty-shell senses
+fail the core-meaning consistency check → PARTIAL with caveat; headword/query
+mismatch → "did you mean" substitution UI per plan §7).
+
+**Low-memory fallback: `qwen3-4b-q4km`** (Qwen/Qwen3-4B-GGUF @
+`bc640142c66e…`, Q4_K_M, 2.33 GiB, Apache-2.0) — faster, ~2.5 GB less memory,
+strictest unknown-handling; sparser output compensated by lexical-first design
+and M2 retrieval.
+
+User confirmed the primary candidate on 2026-12-25 (plan §17 gate resolved for
+the V1 candidate; final release verification still required in M3/M4).
+Conditions attached to qwen3.5-4b: app-layer substitution flagging for
+headword/query mismatches and empty-shell-sense handling must land with the
+M1 lookup UI.
 
 ## Rubric (initial, to be refined with evidence)
 
