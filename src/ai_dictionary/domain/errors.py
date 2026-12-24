@@ -1,0 +1,41 @@
+"""Specific operational exceptions for the domain and application layers.
+
+Callers must be able to distinguish cancellation, unavailability, timeouts and
+invalid model output without string matching (plan §6).
+"""
+
+
+class AiDictionaryError(Exception):
+    """Base class for all AI Dictionary errors."""
+
+
+class InvalidQueryError(AiDictionaryError):
+    """The user query is empty or otherwise unusable before any lookup starts."""
+
+
+class ResultConsistencyError(AiDictionaryError):
+    """An assembled LookupResult violates domain invariants (plan §6 semantic checks)."""
+
+
+class ProviderError(AiDictionaryError):
+    """Base class for inference/retrieval provider failures."""
+
+
+class InferenceUnavailableError(ProviderError):
+    """The local inference runtime is not installed, started or healthy."""
+
+
+class InferenceTimeoutError(ProviderError):
+    """Generation exceeded its wall-clock budget."""
+
+
+class LookupCancelledError(AiDictionaryError):
+    """A lookup was cancelled by the user or superseded by a newer request."""
+
+
+class InvalidModelOutputError(ProviderError):
+    """Model output failed schema validation or post-validation semantic checks.
+
+    Never silently accept invalid model output (plan §9); this error forces an
+    honest partial/not-found outcome instead.
+    """

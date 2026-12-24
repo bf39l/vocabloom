@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Environments and tooling caches
+.venv/
+.pytest_cache/
+.ruff_cache/
+.pyright_cache/
+
+# Downloaded runtime artifacts (pinned llama.cpp binaries/archives, model weights) — never commit
+tools/llama*
+models/
+*.gguf
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,53 @@
+"""Provider protocols (plan §5, §6, §8).
+
+Infrastructure adapters implement these; the application depends only on the
+protocols. Qt types must never appear here or in anything they reference.
+"""
+
+from typing import Protocol, TypeVar, runtime_checkable
+
+from pydantic import BaseModel
+
+from ai_dictionary.domain.enums import Language
+from ai_dictionary.domain.models import (
+    EvidenceRecord,
+    FetchDictionaryEvidenceRequest,
+    GenerationRequest,
+    LexicalEntry,
+)
+
+T = TypeVar("T", bound=BaseModel)
+
+
+@runtime_checkable
+class LLMProvider(Protocol):
+    """Typed structured-output interface over the local inference runtime.
+
+    Implementations validate raw model JSON against ``response_model`` and
+    raise :class:`~ai_dictionary.domain.errors.InvalidModelOutputError` on
+    failure; they never return unvalidated payloads.
+    """
+
+    async def generate(self, request: GenerationRequest, response_model: type[T]) -> T: ...
+
+    async def close(self) -> None: ...
+
+
+@runtime_checkable
+class LexiconRepository(Protocol):
+    """Read-only access to the bundled lexical database (populated in M1)."""
+
+    async def lookup_exact(self, term: str, language: Language) -> tuple[LexicalEntry, ...]: ...
+
+
+@runtime_checkable
+class EvidenceFetcher(Protocol):
+    """Bounded fetcher for one registered dictionary source (M2).
+
+    The implementation generates URLs from its fixed registry and the
+    URL-encoded term only; it never fetches a model-supplied URL.
+    """
+
+    async def fetch(
+        self, request: FetchDictionaryEvidenceRequest
+    ) -> tuple[EvidenceRecord, ...]: ...

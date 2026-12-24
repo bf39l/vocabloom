@@ -1,0 +1,67 @@
+"""Versioned prompt templates and the application-side prompt engine (plan §9).
+
+Templates live under ``resources/prompts`` and are addressed by versioned file
+name. User input and evidence are always treated as data, never instructions.
+"""
+
+from __future__ import annotations
+
+import functools
+from importlib.resources import as_file, files
+from string import Template
+
+from ai_dictionary.domain.enums import Language
+from ai_dictionary.domain.models import GenerationRequest
+
+#: Fixed role/system instruction shared by lookup generations (v1).
+SYSTEM_PROMPT_V1 = (
+    "You are a bilingual English-Chinese dictionary assistant running offline on the user's "
+    "device. Answer only about the given term. If you do not know it, return an empty senses "
+    "list; never invent meanings, pronunciations or sources. Respond with JSON matching the "
+    "requested schema and nothing else."
+)
+
+#: Bounded output budget for a single word lookup (plan §4: small bounded budgets).
+LOOKUP_MAX_OUTPUT_TOKENS = 512
+
+
+@functools.cache
+def _load_template(name: str) -> Template:
+    resource = files("ai_dictionary").joinpath("resources", "prompts", name)
+    with as_file(resource) as path:
+        return Template(path.read_text(encoding="utf-8"))
+
+
+class PromptEngine:
+    """Renders versioned prompt templates into bounded generation requests."""
+
+    def render_lookup(
+        self, *, term: str, source_language: Language, target_language: Language
+    ) -> GenerationRequest:
+        """Build the word-lookup request for a supported direction.
+
+        Raises ``ValueError`` for unsupported directions; Traditional Chinese
+        output is deferred until quality testing (plan §1).
+        """
+        if source_language is Language.EN and target_language is Language.ZH_HANS:
+            template_name = "dictionary/en_zh_v1.txt"
+        elif (
+            source_language in (Language.ZH_HANS, Language.ZH_HANT)
+            and target_language is Language.EN
+        ):
+            template_name = "dictionary/zh_en_v1.txt"
+        else:
+            raise ValueError(
+                f"unsupported lookup direction {source_language!s} -> {target_language!s}"
+            )
+
+        user_prompt = _load_template(template_name).substitute(
+            term=term,
+            source_language=str(source_language),
+            target_language=str(target_language),
+        )
+        return GenerationRequest(
+            system_prompt=SYSTEM_PROMPT_V1,
+            user_prompt=user_prompt,
+            max_output_tokens=LOOKUP_MAX_OUTPUT_TOKENS,
+        )

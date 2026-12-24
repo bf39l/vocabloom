@@ -1,0 +1,131 @@
+"""Lookup coordinator behaviour: lexical-first, honest failures, cancellation."""
+
+import asyncio
+
+import pytest
+
+from ai_dictionary.application.lookup import LookupCoordinator, normalize_query
+from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
+from ai_dictionary.domain.errors import InvalidQueryError
+from ai_dictionary.domain.models import ModelExampleDraft, ModelLookupDraft, ModelSenseDraft
+from ai_dictionary.testing.fakes import (
+    DEMO_ENTRIES,
+    FakeLLMProvider,
+    InMemoryLexiconRepository,
+    UnavailableProvider,
+)
+
+EN = Language.EN
+ZH = Language.ZH_HANS
+
+
+def _coordinator(
+    provider: FakeLLMProvider | None = None,
+    entries: tuple[object, ...] = DEMO_ENTRIES,
+) -> LookupCoordinator:
+    lexicon = InMemoryLexiconRepository(entries=tuple(entries))  # type: ignore[arg-type]
+    return LookupCoordinator(lexicon=lexicon, provider=provider)
+
+
+class TestNormalization:
+    def test_trim_and_nfc(self) -> None:
+        assert normalize_query("  resilient \n") == "resilient"
+        # NFC composes the decomposed form into a single codepoint sequence.
+        decomposed = "cafe\u0301"
+        assert normalize_query(decomposed) == "caf\u00e9"
+
+
+class TestLexicalPath:
+    async def test_known_word_uses_lexicon_without_provider(self) -> None:
+        provider = FakeLLMProvider()
+        coordinator = _coordinator(provider=provider)
+        result = await coordinator.lookup("resilient", source_language=EN, target_language=ZH)
+
+        assert result.status is LookupStatus.FOUND
+        assert result.headword == "resilient"
+        assert result.senses[0].meaning_zh == ("有韧性的", "能复原的")
+        assert result.ipa_uk == "/rɪˈzɪliənt/"
+        assert all(origin.kind is EvidenceKind.LEXICON for origin in result.origins)
+        # Verified lexical hits must not trigger inference (plan §8).
+        assert provider.calls == []
+
+    async def test_case_insensitive_english_match(self) -> None:
+        coordinator = _coordinator()
+        result = await coordinator.lookup("Apple", source_language=EN, target_language=ZH)
+        assert result.status is LookupStatus.FOUND
+
+    async def test_chinese_lookup(self) -> None:
+        coordinator = _coordinator()
+        result = await coordinator.lookup("你好", source_language=ZH, target_language=EN)
+        assert result.status is LookupStatus.FOUND
+        assert result.pinyin == "nǐ hǎo"
+
+
+class TestModelPath:
+    async def test_unknown_word_uses_model_and_is_labelled_ai(self) -> None:
+        draft = ModelLookupDraft(
+            headword="enshittification",
+            senses=(ModelSenseDraft(meaning_zh=("腐化过程",)),),
+            examples=(ModelExampleDraft(english="x", chinese="y"),),
+        )
+        provider = FakeLLMProvider(drafts=(draft,))
+        coordinator = _coordinator(provider=provider)
+
+        result = await coordinator.lookup(
+            "enshittification", source_language=EN, target_language=ZH
+        )
+
+        assert len(provider.calls) == 1
+        assert "enshittification" in provider.calls[0].user_prompt
+        # AI-only content is PARTIAL with an explicit caveat, never FOUND.
+        assert result.status is LookupStatus.PARTIAL
+        assert result.caveat is not None
+        assert result.origins[0].kind is EvidenceKind.AI_GENERATED
+        assert result.examples[0].generated is True
+
+    async def test_model_empty_draft_is_honest_not_found(self) -> None:
+        provider = FakeLLMProvider(drafts=(ModelLookupDraft(),))
+        coordinator = _coordinator(provider=provider)
+        result = await coordinator.lookup("zzzqqx", source_language=EN, target_language=ZH)
+        assert result.status is LookupStatus.NOT_FOUND
+        assert not result.senses
+        assert not result.examples
+
+    async def test_provider_failure_degrades_to_not_found(self) -> None:
+        coordinator = _coordinator(provider=UnavailableProvider())
+        result = await coordinator.lookup("zzzqqx", source_language=EN, target_language=ZH)
+        assert result.status is LookupStatus.NOT_FOUND
+        assert result.caveat is not None
+
+    async def test_no_provider_means_dictionary_only(self) -> None:
+        coordinator = _coordinator(provider=None)
+        result = await coordinator.lookup("zzzqqx", source_language=EN, target_language=ZH)
+        assert result.status is LookupStatus.NOT_FOUND
+
+
+class TestInputHandling:
+    async def test_empty_query_raises(self) -> None:
+        coordinator = _coordinator()
+        with pytest.raises(InvalidQueryError):
+            await coordinator.lookup("   ", source_language=EN, target_language=ZH)
+
+    async def test_unsupported_direction_rejected_by_prompt_engine(self) -> None:
+        # ZH_HANT output is deferred (plan §1); the engine must refuse it.
+        draft = ModelLookupDraft(headword="x")
+        provider = FakeLLMProvider(drafts=(draft,))
+        coordinator = _coordinator(provider=provider)
+        with pytest.raises(ValueError, match="unsupported lookup direction"):
+            await coordinator.lookup("你好", source_language=EN, target_language=Language.ZH_HANT)
+
+
+class TestCancellation:
+    async def test_cancelled_lookup_propagates_cancellation(self) -> None:
+        provider = FakeLLMProvider(delay_seconds=5.0)
+        coordinator = _coordinator(provider=provider)
+        task = asyncio.create_task(
+            coordinator.lookup("zzzqqx", source_language=EN, target_language=ZH)
+        )
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
