@@ -39,12 +39,15 @@ class LexicalEntry(DomainModel):
     language: Language
     source_id: str = Field(min_length=1, max_length=64)
     part_of_speech: str | None = Field(default=None, max_length=40)
-    definition_en: str | None = Field(default=None, max_length=500)
-    meaning_zh: tuple[str, ...] = Field(default=(), max_length=8)
+    # Generous-but-bounded limits for CURATED PINNED sources (measured against
+    # the 2026-12-25 pinned data: definition_en max 12,343 chars, up to 16
+    # senses per entry). Model-facing DTOs stay strict — see ModelSenseDraft.
+    definition_en: str | None = Field(default=None, max_length=16_384)
+    meaning_zh: tuple[str, ...] = Field(default=(), max_length=32)
     #: Single phonetic representation as published by the source (ECDICT
     #: phonetic / CC-CEDICT pinyin). Sources do not provide UK/US splits;
     #: never fabricate a dialect distinction (plan §7).
-    ipa: str | None = Field(default=None, max_length=64)
+    ipa: str | None = Field(default=None, max_length=128)
     pinyin: str | None = Field(default=None, max_length=128)
 
 
@@ -68,11 +71,15 @@ class Origin(DomainModel):
 
 
 class Sense(DomainModel):
-    """One meaning of a headword, with its provenance."""
+    """One meaning of a headword, with its provenance.
+
+    Display-layer limits mirror LexicalEntry (curated source fidelity);
+    AI-generated senses remain bounded by the strict ModelSenseDraft DTO.
+    """
 
     part_of_speech: str | None = Field(default=None, max_length=40)
-    definition_en: str | None = Field(default=None, max_length=500)
-    meaning_zh: tuple[str, ...] = Field(default=(), max_length=8)
+    definition_en: str | None = Field(default=None, max_length=16_384)
+    meaning_zh: tuple[str, ...] = Field(default=(), max_length=32)
     usage_note: str | None = Field(default=None, max_length=300)
     evidence_ids: tuple[str, ...] = Field(default=(), max_length=16)
 

@@ -113,6 +113,7 @@ ECDICT_FIXTURE = """\
 word,phonetic,definition,translation,pos,exchange,tag
 perceive,pə'si:v,"to notice","v. 察觉",v,d:perceived/p:perceived,web-scrape
 apple,'æpl,"round fruit","n. 苹果\\n[网络] apples",n,s:apples,
+walk,wɔ:k,"move quickly","v. 走；步行",v,s:Walks,
 badrow,,,,,,
 """
 
@@ -123,7 +124,7 @@ class TestEcdictImporter:
         path.write_text(ECDICT_FIXTURE, encoding="utf-8")
         records, report = import_ecdict(path)
 
-        assert report.parsed == 2
+        assert report.parsed == 3
         assert report.rejected == 1  # 'badrow' has no word/translation/definition
 
         perceive = next(r for r in records if r.word == "perceive")
@@ -173,7 +174,7 @@ class TestBuildAndRepository:
             expected_ec_sha256=_sha256(ec),
         )
         assert stats.cc_cedict_parsed == 3
-        assert stats.ecdict_parsed == 2
+        assert stats.ecdict_parsed == 3
         return out, SqliteLexiconRepository(out)
 
     def test_migrations_applied_once(self, built_db: tuple[Path, SqliteLexiconRepository]) -> None:
@@ -220,12 +221,45 @@ class TestBuildAndRepository:
         _, repo = built_db
         assert await repo.lookup_lemma_for("perceived", Language.EN) == "perceive"
         assert await repo.lookup_lemma_for("apples", Language.EN) == "apple"
+        # Source casing must not matter: forms are stored folded.
+        assert await repo.lookup_lemma_for("Walks", Language.EN) == "walk"
+        assert await repo.lookup_lemma_for("WALKS", Language.EN) == "walk"
         assert await repo.lookup_lemma_for("zzzunknown", Language.EN) is None
 
     async def test_language_isolation(self, built_db: tuple[Path, SqliteLexiconRepository]) -> None:
         _, repo = built_db
         # English headword must not surface for a Chinese-direction query.
         assert await repo.lookup_exact("apple", Language.ZH_HANS) == ()
+
+    async def test_long_and_many_sense_records_survive_roundtrip(
+        self, built_db: tuple[Path, SqliteLexiconRepository]
+    ) -> None:
+        # Real-data evidence (2026-12-25): ECDICT definitions reach 12,343
+        # chars and entries carry up to 16 senses; lookups must not crash on
+        # records beyond the old strict limits.
+        db_path, repo = built_db
+        long_definition = "x" * 600
+        many_senses = "\n".join(f"sense {i}" for i in range(10))
+        conn = connect(db_path)
+        try:
+            conn.execute(
+                """
+                INSERT INTO entries (entry_id, headword, language, source_id,
+                                     part_of_speech, definition_en, meaning_zh,
+                                     ipa, pinyin, headword_fold, meta_json)
+                VALUES ('test:long', 'longword', 'en', 'ecdict',
+                        NULL, ?, ?, NULL, NULL, 'longword', NULL)
+                """,
+                (long_definition, many_senses),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        entries = await repo.lookup_exact("longword", Language.EN)
+        assert len(entries) == 1
+        assert entries[0].definition_en == long_definition
+        assert len(entries[0].meaning_zh) == 10
 
     def test_extras_land_in_meta_json(self, built_db: tuple[Path, SqliteLexiconRepository]) -> None:
         db_path, _ = built_db

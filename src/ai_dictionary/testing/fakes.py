@@ -51,14 +51,32 @@ DEMO_ENTRIES: tuple[LexicalEntry, ...] = (
         meaning_zh=("你好",),
         pinyin="nǐ hǎo",
     ),
+    LexicalEntry(
+        entry_id="demo-en-3",
+        headword="run",
+        language=Language.EN,
+        source_id="demo-fixture",
+        part_of_speech="verb",
+        definition_en="to move quickly on foot",
+        meaning_zh=("跑", "奔跑"),
+        ipa="/rʌn/",
+    ),
 )
 
 
 class InMemoryLexiconRepository:
     """Dictionary-backed :class:`~ai_dictionary.domain.protocols.LexiconRepository`."""
 
-    def __init__(self, entries: tuple[LexicalEntry, ...] = ()) -> None:
+    def __init__(
+        self,
+        entries: tuple[LexicalEntry, ...] = (),
+        *,
+        lemma_map: dict[str, str] | None = None,
+    ) -> None:
         self._entries = entries
+        #: Inflected form (casefolded) → lemma headword; mirrors the SQLite
+        #: repository's folded-form matching.
+        self._lemma_map = {key.casefold(): value for key, value in (lemma_map or {}).items()}
         #: Recorded (term, language) calls, for test assertions.
         self.calls: list[tuple[str, Language]] = []
 
@@ -72,9 +90,9 @@ class InMemoryLexiconRepository:
         )
 
     async def lookup_lemma_for(self, form: str, language: Language) -> str | None:
-        # Demo data carries no inflection mapping; the SQLite repository
-        # implements real lemma lookups (M1).
-        return None
+        if language is not Language.EN:
+            return None  # inflection mapping is English-only in current data
+        return self._lemma_map.get(form.casefold())
 
 
 class FakeLLMProvider:

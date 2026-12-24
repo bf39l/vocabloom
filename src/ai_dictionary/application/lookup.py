@@ -69,6 +69,14 @@ class LookupCoordinator:
             raise InvalidQueryError("query is empty after normalization")
 
         entries = await self._lexicon.lookup_exact(normalized, source_language)
+        if not entries and source_language is Language.EN:
+            # Inflected-form fallback (plan §7 lemma/inflection mapping):
+            # resolving "ran" → "run" is standard dictionary behaviour, not a
+            # silent substitution of a different word. The result headword
+            # shows the lemma; ``query`` keeps the user's input.
+            lemma = await self._lexicon.lookup_lemma_for(normalized, source_language)
+            if lemma is not None:
+                entries = await self._lexicon.lookup_exact(lemma, source_language)
         if entries:
             result = self._from_lexical(
                 query=normalized,

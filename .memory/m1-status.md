@@ -25,10 +25,15 @@ type: checkpoint
 - [x] Domain adjustment: `ipa_uk`/`ipa_us` consolidated to single `ipa` —
       sources publish one phonetic representation; never fabricate dialect
       splits (plan §7).
-- [ ] Wire repository + managed llama-server provider into coordinator/UI
-      lookup flow (incl. lemma fallback for inflected forms via
-      `lookup_lemma_for`).
+- [~] **Coordinator/UI wiring — repository side DONE.** Lemma fallback in
+      `LookupCoordinator.lookup` (exact → lemma re-lookup for EN inflected
+      forms; headword shows lemma, query keeps input); `__main__` wires
+      `SqliteLexiconRepository(data/lexicon.sqlite)` by default with
+      `--lexicon` override and `--server-url` for manual AI enrichment
+      (enable_thinking=False). Managed llama-server lifecycle still TODO.
 - [ ] Translation view, history/cache/favourites, offline cache rules (§12).
+- [ ] Managed llama-server lifecycle for the app (plan §10): loopback bind,
+      health checks, idle unload, state machine.
 
 ## Verified findings (data formats)
 
@@ -41,6 +46,16 @@ type: checkpoint
   blobs. Semicolons are punctuation WITHIN one definition — only `/` splits.
 - ECDICT `exchange` format per upstream README: `code:form/…`; codes
   p/d/i/3/r/t/s = inflected forms of this headword, `0` = lemma, `1` unused.
+- **Data-limit evidence (measured on pinned data, 2026-12-25):** ECDICT
+  definition_en max 12,343 chars ("Sex Story"; 1,312 entries >500); up to 16
+  senses/entry ("incitative"); ipa max 62; CC-CEDICT uncapped def join max
+  675 ("训读"); max entries per (fold,language) = 8. Domain limits set from
+  this: definition_en 16,384 / meaning_zh 32 items / ipa 128 on the curated
+  record+display layer; **model-facing DTOs stay strict** (500/8 — prompt
+  contract). Build no longer truncates joins (old [:500]/[:2000] caps lost
+  real data).
+- Inflected forms stored FOLDED in `inflections` (SQLite lacks Unicode
+  casefold collation); repository folds query input to match.
 
 ## Environment notes
 
@@ -52,12 +67,13 @@ type: checkpoint
 
 ## Next actions
 
-1. Coordinator wiring: real `SqliteLexiconRepository` in bootstrap; lemma
-   fallback when exact lookup misses an inflected English form; UI shows
-   lexical results immediately (§8 flow) with provenance labels.
-2. Managed llama-server lifecycle for the app (loopback bind, health checks,
-   idle unload — plan §10) using `LlamaServerProvider` +
+1. Managed llama-server lifecycle for the app (plan §10): process manager with
+   state machine (UNINSTALLED/READY/STARTING/RUNNING/STOPPING/ERROR), loopback
+   bind + free-port selection, health checks, idle unload (~5 min), crash
+   recovery; wire into bootstrap/UI so enrichment works without manual
+   `--server-url`. Use `LlamaServerProvider` +
    `chat_template_kwargs={"enable_thinking": False}` (qwen3.5-4b profile).
-3. Translation view + history/cache (§12 cache-key rules).
+2. Translation view + history/cache (§12 cache-key rules) + favourites.
+3. UI provenance labels for lexical vs AI results (§8/§11 status display).
 
 Related: [[m0-status]], [[decisions]], [[../plans/PLAN-V1.md]] §7, §8, §12, §13

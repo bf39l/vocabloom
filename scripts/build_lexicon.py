@@ -139,7 +139,9 @@ def build_database(
                     Language.ZH_HANS.value,  # canonical simplified; Hant output deferred (§1)
                     "cc-cedict",
                     None,
-                    "; ".join(record.definitions)[:500] or None,
+                    # Uncapped: measured max join length is 675 chars (训读),
+                    # well under the domain limit; truncation would lose data.
+                    "; ".join(record.definitions) or None,
                     None,  # CC-CEDICT provides English definitions, not Chinese translations
                     None,  # no IPA in this source — never fabricate one (§7)
                     record.pinyin,
@@ -191,7 +193,9 @@ def build_database(
                     "ecdict",
                     record.part_of_speech,
                     record.definition_en,
-                    "\n".join(record.meaning_zh_senses)[:2000] or None,
+                    # Uncapped: worst observed case is 16 senses × ~365 chars;
+                    # the earlier [:2000] cap silently truncated real data.
+                    "\n".join(record.meaning_zh_senses) or None,
                     record.phonetic,
                     None,  # no pinyin for English headwords
                     fold_key(headword),
@@ -200,7 +204,10 @@ def build_database(
             )
             for code, form in parse_exchange(record.exchange_raw):
                 if code in EXCHANGE_INFLECTION_CODES:
-                    inflection_rows.append((headword, Language.EN.value, form, code))
+                    # Store folded forms so repository queries (which fold the
+                    # input) match regardless of source casing; SQLite has no
+                    # Unicode casefold collation.
+                    inflection_rows.append((headword, Language.EN.value, fold_key(form), code))
         # Same ordering rule as above: entries before dependent rows.
         for batch_start in range(0, len(entry_rows), _INSERT_BATCH):
             conn.execute("BEGIN")

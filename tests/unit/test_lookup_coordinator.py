@@ -118,6 +118,47 @@ class TestInputHandling:
             await coordinator.lookup("你好", source_language=EN, target_language=Language.ZH_HANT)
 
 
+class TestInflectionFallback:
+    async def test_inflected_form_resolves_to_lemma_entry(self) -> None:
+        lexicon = InMemoryLexiconRepository(entries=DEMO_ENTRIES, lemma_map={"ran": "run"})
+        coordinator = LookupCoordinator(lexicon=lexicon)
+
+        result = await coordinator.lookup("ran", source_language=EN, target_language=ZH)
+
+        assert result.status is LookupStatus.FOUND
+        # Headword shows the resolved lemma; query keeps the user's input.
+        assert result.headword == "run"
+        assert result.query == "ran"
+        assert result.senses[0].meaning_zh == ("跑", "奔跑")
+
+    async def test_case_insensitive_lemma_lookup(self) -> None:
+        lexicon = InMemoryLexiconRepository(entries=DEMO_ENTRIES, lemma_map={"ran": "run"})
+        coordinator = LookupCoordinator(lexicon=lexicon)
+        result = await coordinator.lookup("RAN", source_language=EN, target_language=ZH)
+        assert result.headword == "run"
+
+    async def test_unmapped_form_falls_through_to_not_found(self) -> None:
+        lexicon = InMemoryLexiconRepository(entries=DEMO_ENTRIES)  # no lemma map
+        coordinator = LookupCoordinator(lexicon=lexicon)
+        result = await coordinator.lookup("ran", source_language=EN, target_language=ZH)
+        assert result.status is LookupStatus.NOT_FOUND
+
+    async def test_lemma_without_entry_is_honest_not_found(self) -> None:
+        # Inflection points at a lemma the lexicon does not carry.
+        lexicon = InMemoryLexiconRepository(entries=DEMO_ENTRIES, lemma_map={"ran": "runny"})
+        coordinator = LookupCoordinator(lexicon=lexicon)
+        result = await coordinator.lookup("ran", source_language=EN, target_language=ZH)
+        assert result.status is LookupStatus.NOT_FOUND
+
+    async def test_exact_match_wins_over_lemma_map(self) -> None:
+        # "run" exists as a headword; the lemma map must not interfere.
+        lexicon = InMemoryLexiconRepository(entries=DEMO_ENTRIES, lemma_map={"ran": "run"})
+        coordinator = LookupCoordinator(lexicon=lexicon)
+        result = await coordinator.lookup("run", source_language=EN, target_language=ZH)
+        assert result.headword == "run"
+        assert result.status is LookupStatus.FOUND
+
+
 class TestCancellation:
     async def test_cancelled_lookup_propagates_cancellation(self) -> None:
         provider = FakeLLMProvider(delay_seconds=5.0)

@@ -12,6 +12,7 @@ from ai_dictionary.domain.models import (
     LexicalEntry,
     LookupResult,
     ModelLookupDraft,
+    ModelSenseDraft,
     Origin,
     Sense,
 )
@@ -54,6 +55,33 @@ class TestStrictness:
     def test_bounds_enforced(self) -> None:
         with pytest.raises(ValidationError):
             GenerationRequest(system_prompt="", user_prompt="x", max_output_tokens=10)
+
+    def test_curated_source_limits_are_generous_but_bounded(self) -> None:
+        # Measured against pinned data 2026-12-25: definition_en max 12,343,
+        # up to 16 senses. Limits must admit real records yet stay bounded.
+        entry = LexicalEntry(
+            entry_id="x",
+            headword="w",
+            language=Language.EN,
+            source_id="ecdict",
+            definition_en="d" * 12_343,
+            meaning_zh=tuple(f"s{i}" for i in range(16)),
+        )
+        assert entry.definition_en is not None
+        assert len(entry.definition_en) == 12_343
+        with pytest.raises(ValidationError):
+            LexicalEntry(
+                entry_id="x",
+                headword="w",
+                language=Language.EN,
+                source_id="ecdict",
+                definition_en="d" * 16_385,  # beyond the bounded limit
+            )
+
+    def test_model_dto_stays_strict(self) -> None:
+        # The strict model-facing contract is unchanged: concise senses only.
+        with pytest.raises(ValidationError):
+            ModelSenseDraft(definition_en="d" * 501)
 
 
 class TestConsistencyChecks:
