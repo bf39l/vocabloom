@@ -29,8 +29,7 @@ DEMO_ENTRIES: tuple[LexicalEntry, ...] = (
         part_of_speech="adjective",
         definition_en="able to recover quickly from difficulties",
         meaning_zh=("有韧性的", "能复原的"),
-        ipa_uk="/rɪˈzɪliənt/",
-        ipa_us="/rɪˈzɪliənt/",
+        ipa="/rɪˈzɪliənt/",
     ),
     LexicalEntry(
         entry_id="demo-en-2",
@@ -40,8 +39,7 @@ DEMO_ENTRIES: tuple[LexicalEntry, ...] = (
         part_of_speech="noun",
         definition_en="the round fruit of an apple tree",
         meaning_zh=("苹果",),
-        ipa_uk="/ˈæp.əl/",
-        ipa_us="/ˈæp.əl/",
+        ipa="/ˈæp.əl/",
     ),
     LexicalEntry(
         entry_id="demo-zh-1",
@@ -72,6 +70,11 @@ class InMemoryLexiconRepository:
             for entry in self._entries
             if entry.language is language and entry.headword.casefold() == folded
         )
+
+    async def lookup_lemma_for(self, form: str, language: Language) -> str | None:
+        # Demo data carries no inflection mapping; the SQLite repository
+        # implements real lemma lookups (M1).
+        return None
 
 
 class FakeLLMProvider:

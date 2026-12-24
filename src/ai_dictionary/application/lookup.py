@@ -128,8 +128,7 @@ class LookupCoordinator:
             target_language=target_language,
             status=LookupStatus.FOUND if has_core else LookupStatus.PARTIAL,
             senses=senses,
-            ipa_uk=first.ipa_uk,
-            ipa_us=first.ipa_us,
+            ipa=first.ipa,
             pinyin=first.pinyin,
             origins=origins,
         )

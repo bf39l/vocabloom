@@ -18,8 +18,19 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
   lookups, stale-result discarding by request ID (plan §11).
 - `src/ai_dictionary/bootstrap.py` — composition root; injects adapters.
 - `src/ai_dictionary/testing/` — shipped doubles for tests/demo only.
+- `src/ai_dictionary/infrastructure/storage/` — SQLite connection helpers and
+  explicit versioned SQL migrations (`migrations/NNN_*.sql`, tracked in
+  `schema_version`; plan §12).
+- `src/ai_dictionary/infrastructure/lexicon/` — normalization (NFC + casefold
+  fold keys), source parsers (`importers.py`: CC-CEDICT line format, ECDICT CSV
+  incl. literal-`\n` sense encoding and `exchange` inflection codes), and
+  `SqliteLexiconRepository` (read-only per-query connections via
+  `asyncio.to_thread`; exact → folded → variant lookup order; lemma mapping).
+- `scripts/build_lexicon.py` — pinned-hash verification → migrations → batched
+  import with provenance stamps (`source_id`, deterministic entry IDs) → stats.
+  Dev build: ~896k entries (125,640 CC-CEDICT + 770,611 ECDICT), 0 rejected.
 
-## Implemented at M0
+## Implemented at M0 + M1 (ingestion)
 
 - Strict immutable Pydantic domain models with bounded fields; model-facing DTOs
   (`ModelLookupDraft`) are separate from stored results (`LookupResult`).
@@ -33,8 +44,9 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 
 ## Not yet implemented (by milestone)
 
-- M1: SQLite lexical ingestion/migrations/query normalization; managed
-  llama-server provider; translation view; history/cache/favourites.
+- M1 (remaining): wire `SqliteLexiconRepository` + managed llama-server
+  lifecycle into the coordinator/UI lookup flow; inflection-aware lemma
+  fallback in the coordinator; translation view; history/cache/favourites.
 - M2: lookup coordinator retrieval policy, Wiktionary evidence fetcher, consent
   flow, grounded synthesis with validated evidence IDs.
 - M3: model download/verification/lifecycle UI; offline installer packaging.

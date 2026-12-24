@@ -44,7 +44,7 @@ class TestLexicalPath:
         assert result.status is LookupStatus.FOUND
         assert result.headword == "resilient"
         assert result.senses[0].meaning_zh == ("有韧性的", "能复原的")
-        assert result.ipa_uk == "/rɪˈzɪliənt/"
+        assert result.ipa == "/rɪˈzɪliənt/"
         assert all(origin.kind is EvidenceKind.LEXICON for origin in result.origins)
         # Verified lexical hits must not trigger inference (plan §8).
         assert provider.calls == []

@@ -35,9 +35,16 @@ class LLMProvider(Protocol):
 
 @runtime_checkable
 class LexiconRepository(Protocol):
-    """Read-only access to the bundled lexical database (populated in M1)."""
+    """Read-only access to the bundled lexical database (plan §7).
+
+    Implementations resolve exact case-preserving matches first, then folded
+    keys and registered variants; ``lookup_lemma_for`` backs English
+    lemma/inflection mapping.
+    """
 
     async def lookup_exact(self, term: str, language: Language) -> tuple[LexicalEntry, ...]: ...
+
+    async def lookup_lemma_for(self, form: str, language: Language) -> str | None: ...
 
 
 @runtime_checkable

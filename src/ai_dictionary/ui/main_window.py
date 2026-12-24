@@ -31,16 +31,8 @@ def format_lookup_result(result: LookupResult) -> str:
     """Render a typed result as plain text; retrieved content stays escaped/plain."""
     lines: list[str] = [f"{result.headword}  [{result.status}]"]
 
-    if result.ipa_uk or result.ipa_us:
-        pronunciation = " / ".join(
-            part
-            for part in (
-                f"UK {result.ipa_uk}" if result.ipa_uk else None,
-                f"US {result.ipa_us}" if result.ipa_us else None,
-            )
-            if part
-        )
-        lines.append(pronunciation)
+    if result.ipa:
+        lines.append(f"IPA: {result.ipa}")
     if result.pinyin:
         lines.append(f"Pinyin: {result.pinyin}")
 

@@ -41,8 +41,10 @@ class LexicalEntry(DomainModel):
     part_of_speech: str | None = Field(default=None, max_length=40)
     definition_en: str | None = Field(default=None, max_length=500)
     meaning_zh: tuple[str, ...] = Field(default=(), max_length=8)
-    ipa_uk: str | None = Field(default=None, max_length=64)
-    ipa_us: str | None = Field(default=None, max_length=64)
+    #: Single phonetic representation as published by the source (ECDICT
+    #: phonetic / CC-CEDICT pinyin). Sources do not provide UK/US splits;
+    #: never fabricate a dialect distinction (plan §7).
+    ipa: str | None = Field(default=None, max_length=64)
     pinyin: str | None = Field(default=None, max_length=128)
 
 
@@ -92,8 +94,7 @@ class LookupResult(DomainModel):
     target_language: Language
     status: LookupStatus
     senses: tuple[Sense, ...] = Field(default=(), max_length=12)
-    ipa_uk: str | None = Field(default=None, max_length=64)
-    ipa_us: str | None = Field(default=None, max_length=64)
+    ipa: str | None = Field(default=None, max_length=64)
     pinyin: str | None = Field(default=None, max_length=128)
     examples: tuple[Example, ...] = Field(default=(), max_length=5)
     origins: tuple[Origin, ...] = Field(default=(), max_length=32)

@@ -71,6 +71,9 @@ reportMissingTypeStubs = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Project root on sys.path so tests can import the `scripts` package
+# (build_lexicon end-to-end coverage runs the real build entry point).
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 qt_api = "pyside6"
