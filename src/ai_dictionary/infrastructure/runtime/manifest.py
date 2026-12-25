@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
@@ -175,3 +176,45 @@ def is_verified(profile: ModelProfile, model_file: Path) -> bool:
 
 def mark_verified(profile: ModelProfile, model_file: Path) -> None:
     verified_marker_path(model_file).write_text(f"{profile.expected_size}\n", encoding="ascii")
+
+
+class ArtifactState(StrEnum):
+    """Fast integrity states for a pinned artifact (no hashing required)."""
+
+    MISSING = "missing"
+    #: Present at the expected size, but no verification marker yet.
+    UNVERIFIED = "unverified"
+    #: Size mismatch — re-download/repair required.
+    CORRUPT = "corrupt"
+    #: A full SHA-256 pass passed and was recorded via marker.
+    VERIFIED = "verified"
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactStatus:
+    profile_id: str
+    path: Path
+    state: ArtifactState
+    expected_size: int
+
+
+def artifact_status(profile: ModelProfile, model_file: Path) -> ArtifactStatus:
+    """Cheap integrity snapshot for UI display (stat + marker only).
+
+    Deliberately does NOT hash: a full verification is an explicit operation
+    (:func:`verify`), so status checks stay instant even on multi-GB files.
+    """
+    if not model_file.is_file():
+        state = ArtifactState.MISSING
+    elif model_file.stat().st_size != profile.expected_size:
+        state = ArtifactState.CORRUPT
+    elif is_verified(profile, model_file):
+        state = ArtifactState.VERIFIED
+    else:
+        state = ArtifactState.UNVERIFIED
+    return ArtifactStatus(
+        profile_id=profile.profile_id,
+        path=model_file,
+        state=state,
+        expected_size=profile.expected_size,
+    )

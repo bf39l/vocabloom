@@ -27,7 +27,9 @@ from ai_dictionary.application.lookup import LookupCoordinator
 from ai_dictionary.application.retrieval import RetrievalPolicy
 from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.enums import Language
+from ai_dictionary.domain.errors import ModelDownloadError, ModelVerificationError
 from ai_dictionary.domain.models import FavouriteItem, HistoryItem
+from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 
@@ -118,6 +120,14 @@ class LookupWorker(QObject):
     settings_updated = Signal(bool)
     #: Current online-retrieval opt-in state (§8 default OFF; explicit consent).
     retrieval_updated = Signal(bool)
+    #: Bundle-model integrity state (§13) — emitted on startup and after any
+    #: status/verify/download change. Payload: ArtifactStatus.
+    model_status_updated = Signal(object)
+    #: (bytes_done, total_bytes) during a bundle-model download; throttled by
+    #: the downloader's byte-delta step so signal volume stays bounded.
+    download_progress = Signal(int, int)
+    #: Human-readable message when a model operation fails (not request-keyed).
+    model_operation_failed = Signal(str)
 
     def __init__(
         self,
@@ -126,6 +136,7 @@ class LookupWorker(QObject):
         translation: TranslationCoordinator | None = None,
         app_state: AppStateRepository | None = None,
         retrieval_policy: RetrievalPolicy | None = None,
+        model_management: ModelManagement | None = None,
         on_close: Callable[[], Awaitable[None]] | None = None,
         parent: QObject | None = None,
     ) -> None:
@@ -135,6 +146,12 @@ class LookupWorker(QObject):
         self._app_state = app_state
         #: §8 retrieval policy; mutated on the worker loop only (bridge rule).
         self._retrieval_policy = retrieval_policy
+        #: §13 bundle-model management; None in demo/dictionary-only mode.
+        self._model_management = model_management
+        # Download state — touched only from the worker loop (bridge rule);
+        # cancel_download() schedules onto this loop like lookup cancellation.
+        self._download_cancel: asyncio.Event | None = None
+        self._downloading = False
         #: Optional app-owned cleanup coroutine run on the worker loop at close.
         self._on_close = on_close
         self._thread = _LoopThread(self)
@@ -189,6 +206,27 @@ class LookupWorker(QObject):
         """§8 explicit opt-in/out; persists when storage exists."""
         self._schedule_coro(self._set_retrieval_enabled(enabled))
 
+    # -- Bundle-model management (plan §13) ------------------------------------
+
+    def refresh_model_status(self) -> None:
+        """Emit the current bundle-model integrity state (fast, no hashing)."""
+        if self._model_management is not None:
+            self._schedule_coro(self._refresh_model_status())
+
+    def verify_model(self) -> None:
+        """Run a full SHA-256 verification pass on the worker loop."""
+        if self._model_management is not None:
+            self._schedule_coro(self._verify_model())
+
+    def download_model(self) -> None:
+        """Download/repair the bundle artifact with progress + cancellation."""
+        if self._model_management is not None:
+            self._schedule_coro(self._download_model())
+
+    def cancel_download(self) -> None:
+        """Request cancellation of an in-flight model download (thread-safe)."""
+        self._schedule(self._cancel_download)
+
     def add_favourite(self, headword: str, language: Language) -> None:
         self._schedule_coro(self._add_favourite(headword, language))
 
@@ -209,6 +247,58 @@ class LookupWorker(QObject):
         self._thread.wait()
 
     # -- worker-loop internals -------------------------------------------------
+
+    async def _refresh_model_status(self) -> None:
+        management = self._model_management
+        if management is None:
+            return
+        status = await asyncio.to_thread(management.status)
+        self.model_status_updated.emit(status)
+
+    async def _verify_model(self) -> None:
+        management = self._model_management
+        if management is None:
+            return
+        try:
+            ok = await management.verify()
+        except OSError as exc:
+            self.model_operation_failed.emit(f"verification failed: {exc}")
+            return
+        if not ok:
+            self.model_operation_failed.emit(
+                "integrity check FAILED — the artifact does not match its pinned "
+                "checksum; use Download / repair to replace it"
+            )
+        await self._refresh_model_status()
+
+    async def _download_model(self) -> None:
+        management = self._model_management
+        if management is None or self._downloading:
+            return
+        self._downloading = True
+        cancel_event = asyncio.Event()
+        self._download_cancel = cancel_event
+
+        async def _on_progress(done: int, total: int) -> None:
+            self.download_progress.emit(done, total)
+
+        try:
+            await management.download(on_progress=_on_progress, cancel_event=cancel_event)
+        except ModelDownloadError as exc:
+            # User-initiated cancellation is not an error state (§10 responsive UI).
+            if not cancel_event.is_set():
+                self.model_operation_failed.emit(f"download failed: {exc}")
+        except ModelVerificationError as exc:
+            self.model_operation_failed.emit(str(exc))
+        finally:
+            self._downloading = False
+            self._download_cancel = None
+        await self._refresh_model_status()
+
+    def _cancel_download(self) -> None:
+        """Worker-loop side of cancel_download(): set the cancellation event."""
+        if self._download_cancel is not None:
+            self._download_cancel.set()
 
     def _schedule(self, fn: object, *args: object) -> None:
         loop = self._thread.loop

@@ -26,7 +26,11 @@ from ai_dictionary.application.cache import (
 )
 from ai_dictionary.application.prompts import PROMPT_VERSION
 from ai_dictionary.application.retrieval import RetrievalPolicy
-from ai_dictionary.application.settings import default_app_paths, resolve_lexicon_path
+from ai_dictionary.application.settings import (
+    default_app_paths,
+    resolve_lexicon_path,
+    resolve_model_file,
+)
 from ai_dictionary.bootstrap import build_services
 from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
 from ai_dictionary.domain.protocols import LexiconRepository
@@ -37,7 +41,10 @@ from ai_dictionary.infrastructure.lexicon.repository import (
 from ai_dictionary.infrastructure.retrieval import WiktionaryFetcher
 from ai_dictionary.infrastructure.runtime import (
     ManagedProvider,
+    ModelDownloader,
+    ModelManagement,
     ServerManager,
+    bundle_profile,
     default_profile,
     get_profile,
     is_verified,
@@ -169,6 +176,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             retrieval_policy = RetrievalPolicy(enabled=stored == "1")
             fetcher = WiktionaryFetcher()
 
+        # Bundle-model management (plan §13): Settings-view status/verify/repair.
+        # Dev layout resolves via settings; release roots come with M4 packaging.
+        pinned = bundle_profile()
+        model_management = ModelManagement(
+            profile=pinned,
+            model_file=resolve_model_file(filename=pinned.filename, profile_id=pinned.profile_id),
+            downloader=ModelDownloader(),
+        )
+
         services = build_services(
             lexicon=lexicon,
             provider=provider,
@@ -176,6 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cache_context=cache_context,
             fetcher=fetcher,
             retrieval_policy=retrieval_policy,
+            model_management=model_management,
         )
 
     app = QApplication(list(sys.argv[:1]))

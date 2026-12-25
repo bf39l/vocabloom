@@ -36,20 +36,38 @@ type: checkpoint
       order, pack reader, profile switch); migration-count assertions updated
       for lexicon 002; suite **175 green**, pyright strict + ruff clean.
 
+- [x] **Download/repair UI** (plan §11 "Model setup/settings" + §13): fifth
+      Settings tab — bundle-model status label (missing/unverified/corrupt/
+      verified, fast stat+marker only), Verify integrity / Download-repair /
+      Cancel buttons, throttled progress bar. New infrastructure:
+      `runtime/downloader.py` (streaming from pinned revision URL only,
+      verify-BEFORE-activate, atomic rename, .part cleanup on cancel/error —
+      §10 semantics; HF resolve→CDN redirect required here, unlike retrieval),
+      `runtime/model_management.py` facade (status/verify/download; blocking
+      file work via to_thread). Worker bridge: model_status_updated /
+      download_progress / model_operation_failed signals + loop-confined
+      download state; cancel follows the _schedule(fn) thread-safe pattern.
+      bootstrap carries ModelManagement through ApplicationServices; demo mode
+      shows honest unavailability with disabled controls. +11 tests (downloader
+      MockTransport: success/progress/cancel/verify-fail/network/HTTP-503,
+      status states, facade verify; UI: unavailable-mode + MISSING-status
+      wiring); suite **186 green**. Live check: ModelManagement.verify() True
+      in 0.9 s on the real artifact; boot smoke clean both modes.
+
 ## Next actions (M3 remainder)
 
-1. **Download/repair UI** (plan §13): Settings → Model section showing the
-   installed bundle profile + integrity state; repair re-downloads via manifest
-   pins (DOWNLOADING ServerState reserved); progress on the worker bridge.
-2. **Release packaging script**: archive layout = app + CC BY-SA lexical pack
+1. **Release packaging script**: archive layout = app + CC BY-SA lexical pack
    as separate artifact with license text/attribution + model GGUF;
    THIRD_PARTY_NOTICES (Apache-2.0 model, ECDICT caveat, Wiktionary terms).
-3. **Low-memory failure behavior** (plan §13): ServerManager ERROR path is
+2. **Low-memory failure behavior** (plan §13): ServerManager ERROR path is
    unit-tested with fakes; add an integration-style check that a failed
    sidecar degrades to dictionary-only with honest UI state.
-4. Installer tooling stays in M4 per plan; the packaging script here produces
+3. Installer tooling stays in M4 per plan; the packaging script here produces
    the self-contained archive (M3 exit: non-technical macOS user can install
    and use independently).
+4. Note for M4 unification: __main__ AI wiring uses default_profile() dev
+   layout while model management resolves via settings — same file in dev,
+   release roots must be unified when the installer lands.
 
 ## Environment notes
 

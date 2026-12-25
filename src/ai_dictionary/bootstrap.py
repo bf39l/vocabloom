@@ -20,6 +20,7 @@ from ai_dictionary.domain.protocols import (
     LexiconRepository,
     LLMProvider,
 )
+from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 
@@ -37,6 +38,8 @@ class ApplicationServices:
     app_state: AppStateRepository | None = None
     #: §8 retrieval policy (default OFF); the UI toggle mutates it on the worker loop.
     retrieval_policy: RetrievalPolicy | None = None
+    #: §13 bundle-model management (status/verify/download-repair); None in demo mode.
+    model_management: ModelManagement | None = None
 
 
 def build_services(
@@ -49,6 +52,7 @@ def build_services(
     fetcher: EvidenceFetcher | None = None,
     evidence_cache: EvidenceCacheStore | None = None,
     retrieval_policy: RetrievalPolicy | None = None,
+    model_management: ModelManagement | None = None,
 ) -> ApplicationServices:
     """Construct the application graph.
 
@@ -85,4 +89,5 @@ def build_services(
         translation=translation,
         app_state=app_state,
         retrieval_policy=retrieval_policy,
+        model_management=model_management,
     )

@@ -41,6 +41,14 @@ class RetrievalUnavailableError(AiDictionaryError):
     """
 
 
+class ModelDownloadError(AiDictionaryError):
+    """Network/IO failure while fetching a pinned model artifact (§10)."""
+
+
+class ModelVerificationError(AiDictionaryError):
+    """A downloaded artifact failed size/SHA-256 verification — never activated."""
+
+
 class InvalidModelOutputError(ProviderError):
     """Model output failed schema validation or post-validation semantic checks.
 

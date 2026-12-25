@@ -18,11 +18,13 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QMainWindow,
+    QProgressBar,
     QPushButton,
     QTabWidget,
     QTextEdit,
@@ -38,6 +40,7 @@ from ai_dictionary.domain.models import (
     LookupResult,
     TranslationResult,
 )
+from ai_dictionary.infrastructure.runtime.manifest import ArtifactState, ArtifactStatus
 from ai_dictionary.ui.workers import LookupRequest, LookupWorker, TranslateRequest
 
 #: Direction options shared by the Dictionary and Translate views. The data
@@ -140,6 +143,7 @@ class MainWindow(QMainWindow):
             translation=services.translation,
             app_state=services.app_state,
             retrieval_policy=services.retrieval_policy,
+            model_management=services.model_management,
             on_close=on_close,
         )
         # One request-ID space shared by lookups and translations (plan §11).
@@ -257,12 +261,55 @@ class MainWindow(QMainWindow):
         src_layout.addWidget(retrieval_explanation)
         src_layout.addStretch(1)
 
+        # -- Settings tab (plan §11 "Model setup/settings") -------------------------
+        settings_tab = QWidget(self)
+        set_layout = QVBoxLayout(settings_tab)
+
+        model_group = QGroupBox("Bundle model")
+        mg_layout = QVBoxLayout(model_group)
+        self._model_status_label = QLabel("")
+        self._model_status_label.setWordWrap(True)
+        self._model_progress = QProgressBar()
+        self._model_progress.setVisible(False)
+        self._model_verify_button = QPushButton("Verify integrity")
+        self._model_download_button = QPushButton("Download / repair")
+        self._model_cancel_button = QPushButton("Cancel download")
+        self._model_cancel_button.setVisible(False)
+        mg_layout.addWidget(self._model_status_label)
+        mg_layout.addWidget(self._model_progress)
+        model_buttons = QHBoxLayout()
+        model_buttons.addWidget(self._model_verify_button)
+        model_buttons.addWidget(self._model_download_button)
+        model_buttons.addWidget(self._model_cancel_button)
+        model_buttons.addStretch(1)
+        mg_layout.addLayout(model_buttons)
+
+        model_note = QLabel(
+            "The dictionary works fully offline without a model. AI enrichment and "
+            "translation use the pinned bundle model above; downloads are verified "
+            "against its published checksum before activation (plan §10)."
+        )
+        model_note.setWordWrap(True)
+
+        set_layout.addWidget(model_group)
+        set_layout.addWidget(model_note)
+        set_layout.addStretch(1)
+
+        if services.model_management is None:
+            # Demo / dictionary-only mode: honest unavailability, no dead controls.
+            self._model_status_label.setText(
+                "Model management unavailable in this mode (demo or dictionary-only)."
+            )
+            self._model_verify_button.setEnabled(False)
+            self._model_download_button.setEnabled(False)
+
         # -- Tabs + wiring -----------------------------------------------------------
         self._tabs = QTabWidget(self)
         self._tabs.addTab(dictionary_tab, "Dictionary")
         self._tabs.addTab(translate_tab, "Translate")
         self._tabs.addTab(history_tab, "History & favourites")
         self._tabs.addTab(sources_tab, "Sources & privacy")
+        self._tabs.addTab(settings_tab, "Settings")
         self.setCentralWidget(self._tabs)
 
         self._search_edit.returnPressed.connect(self._on_search)
@@ -289,9 +336,17 @@ class MainWindow(QMainWindow):
         self._worker.favourites_updated.connect(self._populate_favourites)
         self._worker.settings_updated.connect(self._apply_history_setting)
         self._worker.retrieval_updated.connect(self._apply_retrieval_setting)
+        self._worker.model_status_updated.connect(self._apply_model_status)
+        self._worker.download_progress.connect(self._apply_download_progress)
+        self._worker.model_operation_failed.connect(self._on_model_operation_failed)
+        self._model_verify_button.clicked.connect(self._on_verify_model)
+        self._model_download_button.clicked.connect(self._on_download_model)
+        self._model_cancel_button.clicked.connect(self._worker.cancel_download)
 
         # Initial state load (history/favourites/toggle) on the worker loop.
         self._worker.refresh_app_state()
+        # Bundle-model integrity state on startup (fast stat+marker check, §13).
+        self._worker.refresh_model_status()
 
     # -- Dictionary slots -----------------------------------------------------------
 
@@ -413,6 +468,48 @@ class MainWindow(QMainWindow):
 
     def _on_retrieval_toggled(self, checked: bool) -> None:
         self._worker.set_retrieval_enabled(checked)
+
+    # -- Settings tab slots (plan §13 model management) ---------------------------
+
+    def _on_verify_model(self) -> None:
+        self._worker.verify_model()
+
+    def _on_download_model(self) -> None:
+        self._worker.download_model()
+
+    def _apply_model_status(self, status: ArtifactStatus) -> None:
+        size_gb = status.expected_size / 1e9
+        if status.state is ArtifactState.VERIFIED:
+            text = f"Bundle model installed and verified ({size_gb:.2f} GB)."
+        elif status.state is ArtifactState.UNVERIFIED:
+            text = (
+                f"Bundle model installed ({size_gb:.2f} GB) — integrity not yet "
+                "verified; first run checks automatically."
+            )
+        elif status.state is ArtifactState.CORRUPT:
+            text = (
+                "Bundle model artifact is corrupt or the wrong size — download / repair required."
+            )
+        else:  # MISSING
+            text = (
+                f"Model not installed — AI features need a one-time download of "
+                f"about {size_gb:.2f} GB. The dictionary works offline without it."
+            )
+        self._model_status_label.setText(text)
+        self._model_verify_button.setEnabled(status.state is not ArtifactState.MISSING)
+        # Any status emission ends an operation: hide progress + cancel affordances.
+        self._model_progress.setVisible(False)
+        self._model_cancel_button.setVisible(False)
+
+    def _apply_download_progress(self, done: int, total: int) -> None:
+        self._model_progress.setVisible(True)
+        self._model_cancel_button.setVisible(True)
+        if total > 0:
+            self._model_progress.setMaximum(total)
+            self._model_progress.setValue(done)
+
+    def _on_model_operation_failed(self, message: str) -> None:
+        self._model_status_label.setText(f"Error: {message}")
 
     def _on_history_double_clicked(self, _item: object) -> None:
         self._on_reopen_history()

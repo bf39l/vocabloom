@@ -307,6 +307,52 @@ def test_reopen_history_switches_tab(qtbot: QtBot, tmp_path: Path) -> None:
     window.close()
 
 
+def test_settings_tab_unavailable_without_management(qtbot: QtBot, tmp_path: Path) -> None:
+    """Demo/dictionary-only mode: honest unavailability, no dead controls."""
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+        app_state=AppStateRepository(tmp_path / "app.sqlite"),
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    assert window._tabs.count() == 5
+    assert window._model_verify_button.isEnabled() is False
+    assert window._model_download_button.isEnabled() is False
+    assert "unavailable" in window._model_status_label.text().lower()
+    window.close()
+
+
+def test_settings_tab_reflects_missing_bundle_model(qtbot: QtBot, tmp_path: Path) -> None:
+    """Startup status emission drives the Settings view (stat-only, no network)."""
+    from ai_dictionary.infrastructure.runtime.downloader import ModelDownloader
+    from ai_dictionary.infrastructure.runtime.manifest import bundle_profile
+    from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
+
+    management = ModelManagement(
+        profile=bundle_profile(),
+        model_file=tmp_path / "models" / "absent.gguf",  # MISSING — never hashed
+        downloader=ModelDownloader(),
+    )
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+        app_state=AppStateRepository(tmp_path / "app.sqlite"),
+        model_management=management,
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    # The startup refresh emits status; the label must reflect MISSING honestly.
+    qtbot.waitUntil(
+        lambda: "not installed" in window._model_status_label.text().lower(),
+        timeout=5000,
+    )
+    assert window._model_download_button.isEnabled() is True
+    # Nothing to verify while the artifact is absent.
+    assert window._model_verify_button.isEnabled() is False
+    window.close()
+
+
 def test_sources_tab_retrieval_toggle_persists(qtbot: QtBot, tmp_path: Path) -> None:
     """§8 privacy default OFF; explicit opt-in flips policy + persists consent."""
     policy = RetrievalPolicy(enabled=False)
@@ -320,7 +366,7 @@ def test_sources_tab_retrieval_toggle_persists(qtbot: QtBot, tmp_path: Path) -> 
     qtbot.addWidget(window)
 
     # The Sources & privacy tab exists and reflects the disabled default.
-    assert window._tabs.count() == 4
+    assert window._tabs.count() == 5
     with qtbot.waitSignal(window._worker.retrieval_updated, timeout=5000):
         window._worker.refresh_app_state()
     assert window._retrieval_checkbox.isChecked() is False
