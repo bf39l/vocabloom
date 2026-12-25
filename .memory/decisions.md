@@ -140,4 +140,36 @@ entries use `source_id="demo-fixture"` and live in `src/ai_dictionary/testing/`.
 **How to apply:** Real lexical ingestion (M1) must keep provenance fields
 assigned at import time; models never supply them.
 
-Related: [[m0-status]], [[../plans/PLAN-V1.md]] §3, §6, §7, §11, §16
+## Inference runtime: UNIX domain socket sidecar (user decision 2026-12-25)
+
+**Why:** User rejected running llama-server with a TCP port. In-process
+bindings are blocked: llama-cpp-python has zero cp315 wheels (verified PyPI
+2026-12-25) and ggml-org ships no official Python bindings — source-compiling
+C++ per user machine is unacceptable, and it would invalidate M0 benchmark
+evidence tied to b13698. The pinned binary supports `--host <sock>` (UDS);
+httpx has first-class `AsyncHTTPTransport(uds=...)`. Validated end-to-end:
+health over UDS, 401 without key, 200 with key, generation with
+`enable_thinking=False` — no TCP port anywhere.
+
+**How to apply:** ServerManager serves on a UID-scoped socket in tempdir;
+API key per launch via `--api-key-file` (0600), never argv (`ps` visibility).
+Stale sockets unlinked before bind (orphan recovery). Unit tests inject fake
+spawn/probe/clock — CI never launches binaries or binds sockets. Plan §10
+amended accordingly.
+
+## Lite model candidate: Qwen3-1.7B-Q8_0 benchmarked — FAILS gate (2026-12-25)
+
+**Why:** User approved evaluating a smaller official model as low-memory lite
+option (dataset = dictionary of record → graceful degradation). Measured with
+the existing harness: compliance 100%, p50 155ms, RSS 2.9GB — but **empty
+sense lists on 10/16 positive cases** (common words + idioms) where both 4B
+models produce senses. Valid-but-empty JSON defeats the enrichment purpose.
+Q8_0 rules out quantization damage; it is a size-class limit.
+
+**How to apply:** Keep qwen3.5-4b-q4km primary, qwen3-4b-q4km fallback. Do
+NOT offer 1.7B as a lite profile on this evidence. Profile stays pinned in
+download_models.py (sha256 `061b54da…`, verified) for future re-testing after
+prompt iteration or fine-tuning. Full data: docs/model-evaluation.md +
+evaluation-results/m0-benchmark-20261225.json.
+
+Related: [[m0-status]], [[../plans/PLAN-V1.md]] §3, §6, §7, §10, §11, §16

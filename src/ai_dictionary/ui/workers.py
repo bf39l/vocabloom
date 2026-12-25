@@ -14,7 +14,9 @@ Design rules encoded here:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -38,6 +40,20 @@ def _shutdown_loop(loop: asyncio.AbstractEventLoop) -> None:
     for task in asyncio.all_tasks(loop):
         task.cancel()
     loop.stop()
+
+
+async def _graceful_shutdown(
+    loop: asyncio.AbstractEventLoop, hook: Callable[[], Awaitable[None]]
+) -> None:
+    """Run an app-owned cleanup coroutine on the worker loop, then stop it.
+
+    Used for managed-runtime shutdown (plan §10 graceful exit): the hook runs
+    while the loop is still alive; failures never block application exit.
+    """
+    # Best-effort cleanup; orphan recovery (stale-socket cleanup) covers crashes.
+    with contextlib.suppress(Exception):
+        await hook()
+    _shutdown_loop(loop)
 
 
 class _LoopThread(QThread):
@@ -77,9 +93,17 @@ class LookupWorker(QObject):
     #: (request_id, human-readable message) for operational failures.
     failed = Signal(int, str)
 
-    def __init__(self, coordinator: LookupCoordinator, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        coordinator: LookupCoordinator,
+        *,
+        on_close: Callable[[], Awaitable[None]] | None = None,
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
         self._coordinator = coordinator
+        #: Optional app-owned cleanup coroutine run on the worker loop at close.
+        self._on_close = on_close
         self._thread = _LoopThread(self)
         # Touched only from the worker loop (see module docstring).
         self._current_request_id = -1
@@ -102,7 +126,13 @@ class LookupWorker(QObject):
         """Stop the worker loop and join the thread. Idempotent."""
         loop = self._thread.loop
         if loop is not None and loop.is_running():
-            loop.call_soon_threadsafe(_shutdown_loop, loop)
+            if self._on_close is not None:
+                hook = self._on_close
+                loop.call_soon_threadsafe(
+                    lambda: asyncio.create_task(_graceful_shutdown(loop, hook))
+                )
+            else:
+                loop.call_soon_threadsafe(_shutdown_loop, loop)
         self._thread.wait()
 
     # -- worker-loop internals -------------------------------------------------

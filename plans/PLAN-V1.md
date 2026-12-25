@@ -443,7 +443,9 @@ Do not build general chain-of-thought display or require internal reasoning trac
 
 ## 10. Managed inference lifecycle
 
-Distribute a pinned llama-server executable and required runtime libraries per platform. Start the sidecar on demand, bind to loopback (not 0.0.0.0), choose an available private port, and configure an application-controlled random API credential when the pinned server supports it. Never expose inference over LAN or Internet by default.
+Distribute a pinned llama-server executable and required runtime libraries per platform. Start the sidecar on demand serving a **UNIX domain socket** — no TCP port is bound; filesystem permissions gate access — and configure an application-controlled random API credential (delivered via a 0600 key file, never argv) as defence in depth. Never expose inference over LAN or Internet by default.
+
+> **Decision 2026-12-25 (user):** UDS replaces the original loopback-port design. In-process bindings (llama-cpp-python) were rejected: no cp315 wheels exist and there are no official ggml-org Python bindings, so source compilation on user machines is unacceptable; it would also invalidate M0 benchmark evidence tied to llama-server b13698. UDS was validated end-to-end against the pinned binary (health over socket, HTTP 401 without key, generation with `enable_thinking=False`).
 
 - Build platform-specific runtime packages: Metal for macOS ARM64; CPU baseline on all platforms; accelerated CUDA/Vulkan variants only after real hardware compatibility tests.
 - Separate model weights from app code. First-run downloader installs the recommended model (default experience); optionally release a large offline installer that includes model and lexical pack.
@@ -451,7 +453,7 @@ Distribute a pinned llama-server executable and required runtime libraries per p
 - Do not run an arbitrary downloaded binary. Pin and verify release assets; record component licenses; sign distributed builds.
 - Use subprocess APIs without shell interpolation, pass fixed arguments, redact secrets, bound log retention, and manage process ownership.
 - State model: UNINSTALLED, DOWNLOADING, READY, STARTING, RUNNING, STOPPING, ERROR.
-- Health-check readiness, handle port collision and process crash, surface actionable errors, support cancellation.
+- Health-check readiness, handle stale socket files (orphan recovery) and process crash, surface actionable errors, support cancellation.
 - Idle unload (initial setting five minutes, configurable), stop only app-owned processes, clean up on graceful exit and handle orphan recovery safely.
 - Keep UI responsive while downloading, starting, inferring and cancelling. The initial application does not need access to or control over the developer's LM Studio installation.
 

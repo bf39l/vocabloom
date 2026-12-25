@@ -6,6 +6,7 @@ proves the worker bridge, cancellation and stale-result handling end to end.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import cast
 
 from PySide6.QtGui import QCloseEvent
@@ -58,12 +59,20 @@ def format_lookup_result(result: LookupResult) -> str:
 class MainWindow(QMainWindow):
     """Application window wired to the lookup coordinator through a worker."""
 
-    def __init__(self, coordinator: LookupCoordinator, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        coordinator: LookupCoordinator,
+        *,
+        on_close: Callable[[], Awaitable[None]] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("AI Dictionary")
         self.resize(560, 460)
 
-        self._worker = LookupWorker(coordinator)
+        # ``on_close`` runs on the worker loop at shutdown (managed runtime
+        # graceful exit — plan §10); it never blocks application teardown.
+        self._worker = LookupWorker(coordinator, on_close=on_close)
         self._next_request_id = 0
         self._current_request_id = -1
 

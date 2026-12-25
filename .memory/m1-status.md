@@ -31,9 +31,15 @@ type: checkpoint
       `SqliteLexiconRepository(data/lexicon.sqlite)` by default with
       `--lexicon` override and `--server-url` for manual AI enrichment
       (enable_thinking=False). Managed llama-server lifecycle still TODO.
+- [x] **Managed llama-server lifecycle** (plan §10) — UDS variant per user
+      decision 2026-12-25 (no TCP port; see [[decisions]]): `ServerManager`
+      state machine + idle unload + crash→ERROR→explicit retry + stale-socket
+      orphan recovery + per-launch key via 0600 file (never argv);
+      `ManagedProvider` with credential-rotation client rebuild; graceful app
+      exit via worker close hook. Validated against real b13698 over UDS;
+      18 unit tests use injected fakes — CI never launches binaries/ports.
 - [ ] Translation view, history/cache/favourites, offline cache rules (§12).
-- [ ] Managed llama-server lifecycle for the app (plan §10): loopback bind,
-      health checks, idle unload, state machine.
+- [ ] UI provenance labels (lexical vs AI_GENERATED status display).
 
 ## Verified findings (data formats)
 
@@ -56,6 +62,12 @@ type: checkpoint
   real data).
 - Inflected forms stored FOLDED in `inflections` (SQLite lacks Unicode
   casefold collation); repository folds query input to match.
+- **UDS runtime validated against pinned b13698** (2026-12-25): `--host <sock>`
+  works; httpx `AsyncHTTPTransport(uds=...)` is first-class; `/health` is
+  auth-exempt, other endpoints 401 without key. llama-cpp-python rejected:
+  zero cp315 wheels (PyPI verified), no official bindings.
+- Coordinator: lexical hits return immediately (model only consulted for
+  unknown terms) — engine start latency never blocks ordinary lookups (§8).
 
 ## Environment notes
 
@@ -67,13 +79,14 @@ type: checkpoint
 
 ## Next actions
 
-1. Managed llama-server lifecycle for the app (plan §10): process manager with
-   state machine (UNINSTALLED/READY/STARTING/RUNNING/STOPPING/ERROR), loopback
-   bind + free-port selection, health checks, idle unload (~5 min), crash
-   recovery; wire into bootstrap/UI so enrichment works without manual
-   `--server-url`. Use `LlamaServerProvider` +
-   `chat_template_kwargs={"enable_thinking": False}` (qwen3.5-4b profile).
+1. ~~Qwen3-1.7B-Q8_0 lite-candidate benchmark~~ — DONE 2026-12-25: pinned
+   (sha256 `061b54da…`, verified), benchmarked: compliance 100%, p50 155ms,
+   RSS 2.9GB, but **empty senses on 10/16 positive cases → FAILS quality
+   gate**; keep qwen3.5-4b primary + qwen3-4b fallback (see
+   [[decisions]], docs/model-evaluation.md).
 2. Translation view + history/cache (§12 cache-key rules) + favourites.
 3. UI provenance labels for lexical vs AI results (§8/§11 status display).
+4. M3 prep: first-run model downloader (DOWNLOADING state reserved), signed
+   manifests, settings module replacing dev-path resolution.
 
 Related: [[m0-status]], [[decisions]], [[../plans/PLAN-V1.md]] §7, §8, §12, §13

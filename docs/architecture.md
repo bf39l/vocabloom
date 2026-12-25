@@ -29,6 +29,17 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 - `scripts/build_lexicon.py` — pinned-hash verification → migrations → batched
   import with provenance stamps (`source_id`, deterministic entry IDs) → stats.
   Dev build: ~896k entries (125,640 CC-CEDICT + 770,611 ECDICT), 0 rejected.
+- `src/ai_dictionary/infrastructure/runtime/` — managed llama-server lifecycle
+  (plan §10): `ServerManager` state machine (UNINSTALLED/READY/STARTING/
+  RUNNING/STOPPING/ERROR; DOWNLOADING reserved for M3) serving on a **UNIX
+  domain socket** — no TCP port bound anywhere (user decision 2026-12-25;
+  validated against pinned b13698: health, 401-without-key, generation).
+  Per-launch random API key via `--api-key-file` (0600), never argv; stale
+  socket cleanup for orphan recovery; idle unload (~5 min) with explicit
+  `retry()` from ERROR (no restart thrash). Spawn/probe/clock are injectable —
+  unit tests cover every transition without launching binaries or binding
+  sockets. `ManagedProvider` bridges the LLMProvider protocol, rebuilding its
+  client when the credential rotates after an idle restart.
 
 ## Implemented at M0 + M1 (ingestion)
 
@@ -44,9 +55,9 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 
 ## Not yet implemented (by milestone)
 
-- M1 (remaining): wire `SqliteLexiconRepository` + managed llama-server
-  lifecycle into the coordinator/UI lookup flow; inflection-aware lemma
-  fallback in the coordinator; translation view; history/cache/favourites.
+- M1 (remaining): translation view; history/cache/favourites; UI provenance
+  labels for lexical vs AI results. Coordinator wiring + managed runtime are
+  done (lemma fallback, real-lexicon bootstrap, UDS sidecar lifecycle).
 - M2: lookup coordinator retrieval policy, Wiktionary evidence fetcher, consent
   flow, grounded synthesis with validated evidence IDs.
 - M3: model download/verification/lifecycle UI; offline installer packaging.

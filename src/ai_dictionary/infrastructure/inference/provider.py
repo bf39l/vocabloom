@@ -14,6 +14,7 @@ invalid output is never silently accepted (plan §9).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, TypeVar
 
 import httpx
@@ -83,7 +84,12 @@ class LlamaServerProvider:
     """``LLMProvider`` implementation for a pinned llama-server instance.
 
     Parameters:
-        base_url: server root, e.g. ``http://127.0.0.1:<port>`` (loopback only).
+        base_url: TCP server root, e.g. ``http://127.0.0.1:<port>`` (loopback
+            only). Mutually exclusive with ``uds_path``.
+        uds_path: UNIX domain socket path — the managed runtime's default
+            transport (plan §10): no TCP port is bound anywhere. httpx routes
+            every request through the socket transport; ``base_url`` becomes a
+            placeholder host that never reaches the network.
         api_key: optional bearer token when the server requires one.
         temperature: low by default for factual lookup (plan §4); tune per model.
         timeout_seconds: wall-clock budget for a single generation request.
@@ -95,16 +101,23 @@ class LlamaServerProvider:
     def __init__(
         self,
         *,
-        base_url: str,
+        base_url: str | None = None,
+        uds_path: str | Path | None = None,
         api_key: str | None = None,
         temperature: float = 0.1,
         timeout_seconds: float = 60.0,
         structured_mode: StructuredMode = "json_schema",
         chat_template_kwargs: dict[str, bool] | None = None,
     ) -> None:
+        if (base_url is None) == (uds_path is None):
+            raise ValueError("exactly one of base_url / uds_path is required")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        transport = httpx.AsyncHTTPTransport(uds=str(uds_path)) if uds_path is not None else None
         self._client = httpx.AsyncClient(
-            base_url=base_url, headers=headers, timeout=timeout_seconds
+            base_url=base_url or "http://llama-server.uds",
+            transport=transport,
+            headers=headers,
+            timeout=timeout_seconds,
         )
         self._temperature = temperature
         self._structured_mode = structured_mode

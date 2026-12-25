@@ -1,8 +1,9 @@
 """Application entry point.
 
 Default wiring uses the built lexical pack (``data/lexicon.sqlite`` from
-``scripts/build_lexicon.py``) in dictionary-only mode; ``--server-url`` adds
-local AI enrichment against a running llama-server, and ``--demo`` seeds
+``scripts/build_lexicon.py``) plus a managed llama-server sidecar on a UNIX
+domain socket when a pinned model/runtime is installed (plan §10 — no TCP port
+is bound). ``--no-ai`` forces dictionary-only mode; ``--demo`` seeds
 clearly-labelled fixtures with a fake provider for UI exercises without any
 model or dataset.
 """
@@ -19,8 +20,12 @@ from PySide6.QtWidgets import QApplication
 from ai_dictionary.bootstrap import build_services
 from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
 from ai_dictionary.domain.protocols import LexiconRepository
-from ai_dictionary.infrastructure.inference.provider import LlamaServerProvider
 from ai_dictionary.infrastructure.lexicon.repository import SqliteLexiconRepository
+from ai_dictionary.infrastructure.runtime import (
+    ManagedProvider,
+    ServerManager,
+    default_profile,
+)
 from ai_dictionary.testing.fakes import DEMO_ENTRIES, FakeLLMProvider, InMemoryLexiconRepository
 from ai_dictionary.ui.main_window import MainWindow
 
@@ -47,13 +52,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="lexical pack SQLite path (default: repo data/lexicon.sqlite when present)",
     )
     parser.add_argument(
-        "--server-url",
-        default=None,
-        metavar="URL",
-        help="running llama-server base URL for AI enrichment, e.g. http://127.0.0.1:8080",
+        "--no-ai",
+        action="store_true",
+        help="disable local AI enrichment even when a pinned model is installed",
     )
     args = parser.parse_args(argv)
 
+    manager: ServerManager | None = None
     if args.demo:
         draft = ModelLookupDraft(
             headword=None,
@@ -66,14 +71,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         provider = None
-        if args.server_url is not None:
-            # Manual wiring for M1 verification; the managed lifecycle and
-            # per-profile chat-template settings arrive with the M3 model
-            # manifest (plan §10). The current primary profile (qwen3.5-4b)
-            # requires non-thinking mode for lookup tasks (measured in M0).
-            provider = LlamaServerProvider(
-                base_url=args.server_url, chat_template_kwargs={"enable_thinking": False}
-            )
+        if not args.no_ai:
+            # Managed lifecycle (plan §10): the sidecar starts on demand over a
+            # UNIX domain socket and unloads when idle. Non-thinking mode is
+            # required for lookup tasks with the current primary profile
+            # (measured in M0); release manifests (M3) will carry per-profile
+            # chat-template settings formally.
+            profile = default_profile()
+            if profile.installed:
+                manager = ServerManager(profile)
+                provider = ManagedProvider(
+                    manager, chat_template_kwargs=profile.chat_template_kwargs
+                )
+            else:
+                print(
+                    "warning: no pinned model/runtime installed; AI enrichment "
+                    "disabled (dictionary-only mode)",
+                    file=sys.stderr,
+                )
 
         lexicon_path = args.lexicon or _default_lexicon_path()
         if lexicon_path is not None and lexicon_path.is_file():
@@ -90,7 +105,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         services = build_services(lexicon=lexicon, provider=provider)
 
     app = QApplication(list(sys.argv[:1]))
-    window = MainWindow(services.coordinator)
+    window = MainWindow(
+        services.coordinator, on_close=manager.shutdown if manager is not None else None
+    )
     window.show()
     return app.exec()
 
