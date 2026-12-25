@@ -8,10 +8,8 @@ never cached (§12), fail-fast direction validation, and history recording.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TypeVar
 
 import pytest
-from pydantic import BaseModel, ValidationError
 
 from ai_dictionary.application.cache import CacheContext, compute_cache_key
 from ai_dictionary.application.translation import (
@@ -19,49 +17,10 @@ from ai_dictionary.application.translation import (
     normalize_sentence,
 )
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import (
-    InvalidModelOutputError,
-    InvalidQueryError,
-    ProviderError,
-)
-from ai_dictionary.domain.models import (
-    GenerationRequest,
-    ModelLookupDraft,
-    TranslationDraft,
-)
+from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
+from ai_dictionary.domain.models import ModelLookupDraft, TranslationDraft
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-
-T = TypeVar("T", bound=BaseModel)
-
-
-class FakeTranslationProvider:
-    """Queued draft responses; counts calls; optional error.
-
-    Drafts are validated against the requested response model exactly like the
-    real provider does — a wrong-shaped draft raises InvalidModelOutputError.
-    """
-
-    def __init__(
-        self,
-        drafts: tuple[BaseModel, ...] = (TranslationDraft(translation="你好"),),
-        error: Exception | None = None,
-    ) -> None:
-        self._drafts = drafts or (TranslationDraft(translation="你好"),)
-        self._error = error
-        self.calls = 0
-
-    async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
-        if self._error is not None:
-            raise self._error
-        draft = self._drafts[min(self.calls, len(self._drafts) - 1)]
-        self.calls += 1
-        try:
-            return response_model.model_validate(draft.model_dump())
-        except ValidationError as exc:
-            raise InvalidModelOutputError("invalid draft shape") from exc
-
-    async def close(self) -> None:
-        pass
+from ai_dictionary.testing.fakes import FakeTranslationProvider
 
 
 def _context() -> CacheContext:
@@ -98,7 +57,7 @@ def test_normalize_sentence_collapses_whitespace() -> None:
 async def test_happy_path_provenance_and_history(tmp_path: Path) -> None:
     repo = AppStateRepository(tmp_path / "app.sqlite")
     provider = FakeTranslationProvider(
-        (TranslationDraft(translation="你好，世界", note="literal: hello world"),)
+        drafts=(TranslationDraft(translation="你好，世界", note="literal: hello world"),)
     )
     coordinator = TranslationCoordinator(
         provider=provider, cache=repo, history=repo, cache_context=_context()
@@ -125,7 +84,7 @@ async def test_happy_path_provenance_and_history(tmp_path: Path) -> None:
 
 async def test_cache_hit_skips_provider_and_rehistory(tmp_path: Path) -> None:
     repo = AppStateRepository(tmp_path / "app.sqlite")
-    provider = FakeTranslationProvider((TranslationDraft(translation="你好"),))
+    provider = FakeTranslationProvider(drafts=(TranslationDraft(translation="你好"),))
     coordinator = TranslationCoordinator(
         provider=provider, cache=repo, history=repo, cache_context=_context()
     )
@@ -138,7 +97,7 @@ async def test_cache_hit_skips_provider_and_rehistory(tmp_path: Path) -> None:
         "  hello  ", source_language=Language.EN, target_language=Language.ZH_HANS
     )
 
-    assert provider.calls == 1
+    assert len(provider.calls) == 1
     assert not first.cached
     assert second.cached
     assert second.translation == "你好"
@@ -148,7 +107,7 @@ async def test_cache_hit_skips_provider_and_rehistory(tmp_path: Path) -> None:
 
 async def test_cache_key_is_direction_sensitive(tmp_path: Path) -> None:
     repo = AppStateRepository(tmp_path / "app.sqlite")
-    provider = FakeTranslationProvider((TranslationDraft(translation="x"),))
+    provider = FakeTranslationProvider(drafts=(TranslationDraft(translation="x"),))
     coordinator = TranslationCoordinator(
         provider=provider, cache=repo, history=repo, cache_context=_context()
     )
@@ -161,7 +120,7 @@ async def test_cache_key_is_direction_sensitive(tmp_path: Path) -> None:
         "hello", source_language=Language.ZH_HANS, target_language=Language.EN
     )
     assert not result.cached
-    assert provider.calls == 2
+    assert len(provider.calls) == 2
 
 
 # -- honest failures are never cached (§12) -----------------------------------------------------

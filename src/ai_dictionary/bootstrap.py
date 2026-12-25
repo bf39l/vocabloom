@@ -19,11 +19,16 @@ from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
-    """Typed service bundle handed to the UI layer."""
+    """Typed service bundle handed to the UI layer.
+
+    ``app_state`` is None in demo/storage-less mode; the UI degrades
+    gracefully (history/favourites views stay empty).
+    """
 
     lexicon: LexiconRepository
     coordinator: LookupCoordinator
     translation: TranslationCoordinator
+    app_state: AppStateRepository | None = None
 
 
 def build_services(
@@ -60,4 +65,9 @@ def build_services(
         history=app_state,
         cache_context=cache_context,
     )
-    return ApplicationServices(lexicon=lexicon, coordinator=coordinator, translation=translation)
+    return ApplicationServices(
+        lexicon=lexicon,
+        coordinator=coordinator,
+        translation=translation,
+        app_state=app_state,
+    )

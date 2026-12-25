@@ -13,44 +13,20 @@ storage honours the user toggle; no credentials are ever written here.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from ai_dictionary.domain.enums import CacheKind, Language
-from ai_dictionary.domain.models import HistoryRecord
+
+# Read models live in the domain layer (UI/worker signals carry them without
+# the presentation tier importing infrastructure types); re-exported here for
+# callers that already import from this module.
+from ai_dictionary.domain.models import FavouriteItem, HistoryItem, HistoryRecord
 from ai_dictionary.infrastructure.storage.database import (
     MIGRATIONS_APP_PACKAGE,
     apply_migrations,
     connect,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class HistoryItem:
-    """Read model for one history row (list display + reopen)."""
-
-    id: int
-    query: str
-    title: str
-    source_language: str
-    target_language: str
-    kind: str
-    status: str
-    result_json: str
-    created_at_utc: str
-
-
-@dataclass(frozen=True, slots=True)
-class FavouriteItem:
-    """Read model for one favourite row."""
-
-    id: int
-    headword: str
-    language: str
-    source_entry_id: str | None
-    note: str | None
-    created_at_utc: str
 
 
 def _now() -> str:

@@ -11,11 +11,19 @@ from __future__ import annotations
 import asyncio
 from typing import TypeVar, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ai_dictionary.domain.enums import Language
-from ai_dictionary.domain.errors import InferenceUnavailableError
-from ai_dictionary.domain.models import GenerationRequest, LexicalEntry, ModelLookupDraft
+from ai_dictionary.domain.errors import (
+    InferenceUnavailableError,
+    InvalidModelOutputError,
+)
+from ai_dictionary.domain.models import (
+    GenerationRequest,
+    LexicalEntry,
+    ModelLookupDraft,
+    TranslationDraft,
+)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -140,3 +148,43 @@ class UnavailableProvider(FakeLLMProvider):
 
     def __init__(self) -> None:
         super().__init__(error=InferenceUnavailableError("llama-server is not running"))
+
+
+class FakeTranslationProvider:
+    """Canned structured-output provider for translation tasks.
+
+    Returns queued draft responses in order (repeating the last one),
+    validating each against the requested response model exactly like the real
+    provider — a wrong-shaped draft raises InvalidModelOutputError. Optional
+    delay exercises cancellation; ``error`` makes every call raise it.
+    """
+
+    def __init__(
+        self,
+        *,
+        drafts: tuple[BaseModel, ...] = (TranslationDraft(translation="你好"),),
+        delay_seconds: float = 0.0,
+        error: Exception | None = None,
+    ) -> None:
+        if not drafts:
+            raise ValueError("FakeTranslationProvider requires at least one draft")
+        self._drafts = drafts
+        self._delay_seconds = delay_seconds
+        self._error = error
+        #: Recorded requests, for test assertions.
+        self.calls: list[GenerationRequest] = []
+
+    async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+        self.calls.append(request)
+        if self._delay_seconds > 0:
+            await asyncio.sleep(self._delay_seconds)
+        if self._error is not None:
+            raise self._error
+        draft = self._drafts[min(len(self.calls) - 1, len(self._drafts) - 1)]
+        try:
+            return response_model.model_validate(draft.model_dump())
+        except ValidationError as exc:
+            raise InvalidModelOutputError("invalid draft shape") from exc
+
+    async def close(self) -> None:
+        """No resources to release; kept for protocol symmetry."""

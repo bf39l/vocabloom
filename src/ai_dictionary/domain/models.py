@@ -150,6 +150,35 @@ class HistoryRecord(DomainModel):
     result_json: str = Field(min_length=1, max_length=1_048_576)
 
 
+class HistoryItem(DomainModel):
+    """Read model for one history row (list display + reopen).
+
+    Lives in the domain layer so UI/worker signals can carry it without the
+    presentation tier importing infrastructure types.
+    """
+
+    id: int
+    query: str = Field(min_length=1, max_length=4096)
+    title: str = Field(min_length=1, max_length=256)
+    source_language: str
+    target_language: str
+    kind: Literal["lookup", "translation"]
+    status: str
+    result_json: str = Field(min_length=1, max_length=1_048_576)
+    created_at_utc: str
+
+
+class FavouriteItem(DomainModel):
+    """Read model for one favourite row."""
+
+    id: int
+    headword: str = Field(min_length=1, max_length=256)
+    language: str
+    source_entry_id: str | None = None
+    note: str | None = None
+    created_at_utc: str
+
+
 # ---------------------------------------------------------------------------
 # Model-facing request and DTOs (the only shapes a model may produce)
 # ---------------------------------------------------------------------------

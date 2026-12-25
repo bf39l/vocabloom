@@ -48,8 +48,20 @@ type: checkpoint
       AI_GENERATED provenance; honest never-cached failures. Coordinator
       records lookup history + caches model results (`cached=True` replay).
       Smoke-verified end-to-end on real lexicon (135 tests green).
-- [ ] **Qt views**: Dictionary/Translate/History tabs, provenance status
-      display (§11), copy/cancel wiring — backend ready to consume.
+- [x] **Qt views** (M1 COMPLETE): tabbed Dictionary | Translate | History &
+      favourites window; provenance labels (verified lexical / AI-generated—
+      unverified / no result + cached marker, §11); copy buttons; favourite
+      add/remove; history reopen/delete/clear + storage toggle; cancel wiring.
+      143 tests green incl. 9 UI tests (offscreen Qt, real app.sqlite on
+      tmp_path, shipped fakes — no model/network).
+- **Worker-bridge race found & fixed (2026-12-25):** the initial
+      `refresh_app_state()` yields at its first `to_thread` hop; a slow stale
+      read could emit AFTER a later refresh and overwrite populated lists with
+      empty ones (caught via flaky UI tests — emissions observed as 1-item then
+      0-item). Fix: all app-state ops serialised under one asyncio.Lock on the
+      worker loop → each op reads+emits in scheduling order. Rule for future
+      bridge work: any async state read that emits to the UI must be ordered
+      against later mutations.
 
 ## Verified findings (data formats)
 
@@ -87,21 +99,16 @@ type: checkpoint
 - macOS BSD grep misparses some ERE bracket expressions (e.g. `[^]]`) — use
   Python for format archaeology, not shell grep counts.
 
-## Next actions
+## Next actions (M1 complete → M2/M3)
 
-1. ~~Qwen3-1.7B-Q8_0 lite-candidate benchmark~~ — DONE 2026-12-25: pinned
-   (sha256 `061b54da…`, verified), benchmarked: compliance 100%, p50 155ms,
-   RSS 2.9GB, but **empty senses on 10/16 positive cases → FAILS quality
-   gate**; keep qwen3.5-4b primary + qwen3-4b fallback (see
-   [[decisions]], docs/model-evaluation.md).
-2. **Qt views** (the last M1 chunk): tabbed window Dictionary | Translate |
-   History; provenance labels (verified lexical / AI-generated / no result,
-   §11 status display); copy + cancel wiring through the existing worker
-   bridge; favourites UI (add/remove from dictionary view). AppStateRepository
-   already satisfies HistoryStore/LookupCache/TranslationCache protocols;
-   bootstrap wires them when app_state is provided.
-3. M3 prep: first-run model downloader (DOWNLOADING state reserved), signed
-   manifests, settings module replacing dev-path resolution + dataset_version
-   stamping (currently "dev-20261225" placeholder in __main__).
+1. **M2 retrieval** (plan §9/§14): EvidenceFetcher for registered dictionary
+   sources with fixed URL registry, web-cache TTL + provenance (§12),
+   grounded-vs-AI-only distinction in results; Wiktionary terms review first.
+2. **M3 delivery**: first-run model downloader (DOWNLOADING state reserved in
+   ServerState), signed manifests, settings module replacing dev-path
+   resolution + dataset_version stamping (currently "dev-20261225" placeholder
+   in __main__), release packaging of the CC BY-SA lexical pack.
+3. Polish backlog: dark/light theme, keyboard nav/IME audit (§11),
+   human-rated bilingual quality pass on seed cases (M0 follow-up).
 
 Related: [[m0-status]], [[decisions]], [[../plans/PLAN-V1.md]] §7, §8, §12, §13

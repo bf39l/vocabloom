@@ -1,7 +1,11 @@
-"""Minimal M0 main window: search field, direction selector and result view (plan §11).
+"""Main window: Dictionary | Translate | History tabs (plan §11).
 
-The full dictionary/translate/history/settings views land in M1; this window
-proves the worker bridge, cancellation and stale-result handling end to end.
+The presentation tier consumes the typed service bundle and talks to the worker
+bridge exclusively — Qt widgets are never touched from background threads,
+superseded requests are cancelled, and stale results are discarded by request
+ID. Provenance is displayed explicitly (§11/§12): verified local lexical data,
+AI-generated/unverified, or no result; cached replays are marked as such and a
+fetched/AI result is never presented as verified dictionary data.
 """
 
 from __future__ import annotations
@@ -11,26 +15,64 @@ from typing import cast
 
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMainWindow,
     QPushButton,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from ai_dictionary.application.lookup import LookupCoordinator
-from ai_dictionary.domain.enums import Language
-from ai_dictionary.domain.models import LookupResult
-from ai_dictionary.ui.workers import LookupRequest, LookupWorker
+from ai_dictionary.bootstrap import ApplicationServices
+from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
+from ai_dictionary.domain.models import (
+    FavouriteItem,
+    HistoryItem,
+    LookupResult,
+    TranslationResult,
+)
+from ai_dictionary.ui.workers import LookupRequest, LookupWorker, TranslateRequest
+
+#: Direction options shared by the Dictionary and Translate views. The data
+#: payload is a (source, target) Language tuple; Traditional Chinese output is
+#: deferred until quality testing (plan §1).
+_DIRECTIONS: tuple[tuple[str, tuple[Language, Language]], ...] = (
+    ("EN → 中文", (Language.EN, Language.ZH_HANS)),
+    ("中文 → EN", (Language.ZH_HANS, Language.EN)),
+)
+
+
+def provenance_label(result: LookupResult) -> str:
+    """§11 status display derived from evidence — never self-reported by the model."""
+    if result.status is LookupStatus.NOT_FOUND:
+        return "No result"
+    kinds = {origin.kind for origin in result.origins}
+    if kinds == {EvidenceKind.LEXICON}:
+        label = "Verified local dictionary data"
+    elif EvidenceKind.AI_GENERATED in kinds:
+        label = "AI-generated — unverified"
+    elif EvidenceKind.WEB in kinds:  # M2 retrieval path
+        label = "Web-sourced"
+    else:
+        label = f"Status: {result.status}"
+    if result.cached:
+        label += " (cached)"
+    return label
 
 
 def format_lookup_result(result: LookupResult) -> str:
     """Render a typed result as plain text; retrieved content stays escaped/plain."""
-    lines: list[str] = [f"{result.headword}  [{result.status}]"]
+    lines: list[str] = [
+        f"{result.headword}  [{result.status}]",
+        f"Provenance: {provenance_label(result)}",
+    ]
 
     if result.ipa:
         lines.append(f"IPA: {result.ipa}")
@@ -56,31 +98,61 @@ def format_lookup_result(result: LookupResult) -> str:
     return "\n".join(lines)
 
 
+def format_translation_result(result: TranslationResult) -> str:
+    """Render a translation result with its §12 provenance always visible."""
+    label = (
+        "AI-generated — unverified"
+        if result.evidence_kind is EvidenceKind.AI_GENERATED
+        else str(result.evidence_kind)
+    )
+    if result.cached:
+        label += " (cached)"
+    lines: list[str] = [f"[{result.status}]  Provenance: {label}"]
+
+    if result.translation:
+        lines.append(result.translation)
+    if result.note:
+        lines.append(f"Note: {result.note}")
+    if result.caveat:
+        lines.append(f"Caveat: {result.caveat}")
+    return "\n".join(lines)
+
+
 class MainWindow(QMainWindow):
-    """Application window wired to the lookup coordinator through a worker."""
+    """Tabbed window wired to the coordinators through the worker bridge."""
 
     def __init__(
         self,
-        coordinator: LookupCoordinator,
+        services: ApplicationServices,
         *,
         on_close: Callable[[], Awaitable[None]] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("AI Dictionary")
-        self.resize(560, 460)
+        self.resize(640, 520)
 
-        # ``on_close`` runs on the worker loop at shutdown (managed runtime
-        # graceful exit — plan §10); it never blocks application teardown.
-        self._worker = LookupWorker(coordinator, on_close=on_close)
+        self._services = services
+        self._worker = LookupWorker(
+            services.coordinator,
+            translation=services.translation,
+            app_state=services.app_state,
+            on_close=on_close,
+        )
+        # One request-ID space shared by lookups and translations (plan §11).
         self._next_request_id = 0
         self._current_request_id = -1
+        self._current_translation_request_id = -1
+        self._last_result: LookupResult | None = None
+        self._history_items: tuple[HistoryItem, ...] = ()
+        self._favourite_items: tuple[FavouriteItem, ...] = ()
 
+        # -- Dictionary tab ----------------------------------------------------
         self._search_edit = QLineEdit(self)
         self._search_edit.setPlaceholderText("Look up a word…")
         self._direction_box = QComboBox(self)
-        self._direction_box.addItem("EN → 中文", (Language.EN, Language.ZH_HANS))
-        self._direction_box.addItem("中文 → EN", (Language.ZH_HANS, Language.EN))
+        for label, pair in _DIRECTIONS:
+            self._direction_box.addItem(label, pair)
         self._search_button = QPushButton("Search", self)
 
         top_row = QHBoxLayout()
@@ -90,22 +162,115 @@ class MainWindow(QMainWindow):
 
         self._result_view = QTextEdit(self)
         self._result_view.setReadOnly(True)
+
+        self._copy_button = QPushButton("Copy", self)
+        self._favourite_button = QPushButton("☆ Favourite", self)
+        self._favourite_button.setEnabled(False)
+        action_row = QHBoxLayout()
+        action_row.addWidget(self._copy_button)
+        action_row.addWidget(self._favourite_button)
+        action_row.addStretch(1)
+
         self._status_label = QLabel("", self)
 
-        layout = QVBoxLayout()
-        layout.addLayout(top_row)
-        layout.addWidget(self._result_view)
-        layout.addWidget(self._status_label)
-        central = QWidget(self)
-        central.setLayout(layout)
-        self.setCentralWidget(central)
+        dictionary_tab = QWidget(self)
+        dict_layout = QVBoxLayout(dictionary_tab)
+        dict_layout.addLayout(top_row)
+        dict_layout.addWidget(self._result_view)
+        dict_layout.addLayout(action_row)
+        dict_layout.addWidget(self._status_label)
+
+        # -- Translate tab -------------------------------------------------------
+        self._translate_input = QTextEdit(self)
+        self._translate_input.setPlaceholderText("Enter text to translate…")
+        self._translate_output = QTextEdit(self)
+        self._translate_output.setReadOnly(True)
+        self._translate_output.setPlaceholderText("Translation appears here…")
+
+        self._translate_direction_box = QComboBox(self)
+        for label, pair in _DIRECTIONS:
+            self._translate_direction_box.addItem(label, pair)
+        self._translate_button = QPushButton("Translate", self)
+        self._cancel_translate_button = QPushButton("Cancel", self)
+        self._copy_translate_button = QPushButton("Copy", self)
+
+        translate_buttons = QHBoxLayout()
+        translate_buttons.addWidget(self._translate_direction_box)
+        translate_buttons.addWidget(self._translate_button)
+        translate_buttons.addWidget(self._cancel_translate_button)
+        translate_buttons.addStretch(1)
+        translate_buttons.addWidget(self._copy_translate_button)
+
+        self._translate_status = QLabel("", self)
+
+        translate_tab = QWidget(self)
+        trans_layout = QVBoxLayout(translate_tab)
+        trans_layout.addWidget(self._translate_input)
+        trans_layout.addLayout(translate_buttons)
+        trans_layout.addWidget(self._translate_output)
+        trans_layout.addWidget(self._translate_status)
+
+        # -- History & favourites tab ----------------------------------------------
+        self._history_checkbox = QCheckBox("Save lookup history", self)
+        self._history_list = QListWidget(self)
+        self._reopen_button = QPushButton("Reopen", self)
+        self._delete_history_button = QPushButton("Delete", self)
+        self._clear_history_button = QPushButton("Clear all", self)
+
+        history_buttons = QHBoxLayout()
+        history_buttons.addWidget(self._reopen_button)
+        history_buttons.addWidget(self._delete_history_button)
+        history_buttons.addWidget(self._clear_history_button)
+        history_buttons.addStretch(1)
+
+        favourites_label = QLabel("Favourites", self)
+        self._favourites_list = QListWidget(self)
+        self._remove_favourite_button = QPushButton("Remove", self)
+
+        history_tab = QWidget(self)
+        hist_layout = QVBoxLayout(history_tab)
+        hist_layout.addWidget(self._history_checkbox)
+        hist_layout.addWidget(QLabel("History", self))
+        hist_layout.addWidget(self._history_list, stretch=1)
+        hist_layout.addLayout(history_buttons)
+        hist_layout.addWidget(favourites_label)
+        hist_layout.addWidget(self._favourites_list, stretch=1)
+        hist_layout.addWidget(self._remove_favourite_button)
+
+        # -- Tabs + wiring -----------------------------------------------------------
+        self._tabs = QTabWidget(self)
+        self._tabs.addTab(dictionary_tab, "Dictionary")
+        self._tabs.addTab(translate_tab, "Translate")
+        self._tabs.addTab(history_tab, "History & favourites")
+        self.setCentralWidget(self._tabs)
 
         self._search_edit.returnPressed.connect(self._on_search)
         self._search_button.clicked.connect(self._on_search)
+        self._copy_button.clicked.connect(self._on_copy_result)
+        self._favourite_button.clicked.connect(self._on_add_favourite)
+
+        self._translate_button.clicked.connect(self._on_translate)
+        self._cancel_translate_button.clicked.connect(self._on_cancel_translation)
+        self._copy_translate_button.clicked.connect(self._on_copy_translation)
+
+        self._history_list.itemDoubleClicked.connect(self._on_history_double_clicked)
+        self._reopen_button.clicked.connect(self._on_reopen_history)
+        self._delete_history_button.clicked.connect(self._on_delete_history)
+        self._clear_history_button.clicked.connect(self._on_clear_history)
+        self._history_checkbox.toggled.connect(self._on_history_toggled)
+        self._remove_favourite_button.clicked.connect(self._on_remove_favourite)
+
         self._worker.result_ready.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
+        self._worker.translation_ready.connect(self._on_translation_result)
+        self._worker.history_updated.connect(self._populate_history)
+        self._worker.favourites_updated.connect(self._populate_favourites)
+        self._worker.settings_updated.connect(self._apply_history_setting)
 
-    # -- slots -----------------------------------------------------------------
+        # Initial state load (history/favourites/toggle) on the worker loop.
+        self._worker.refresh_app_state()
+
+    # -- Dictionary slots -----------------------------------------------------------
 
     def _on_search(self) -> None:
         query = self._search_edit.text().strip()
@@ -130,15 +295,129 @@ class MainWindow(QMainWindow):
         if request_id != self._current_request_id:
             return  # stale result from a superseded request (plan §11)
         result = cast(LookupResult, payload)
+        self._last_result = result
         self._result_view.setPlainText(format_lookup_result(result))
-        self._status_label.setText(f"Status: {result.status}")
+        self._status_label.setText(provenance_label(result))
+        self._favourite_button.setEnabled(result.status is not LookupStatus.NOT_FOUND)
 
     def _on_failed(self, request_id: int, message: str) -> None:
-        if request_id != self._current_request_id:
-            return
-        self._status_label.setText(f"Lookup failed: {message}")
+        # One shared ID space routes failures to the right view unambiguously.
+        if request_id == self._current_request_id:
+            self._status_label.setText(f"Lookup failed: {message}")
+        elif request_id == self._current_translation_request_id:
+            self._translate_status.setText(f"Translation failed: {message}")
 
-    # -- lifecycle ---------------------------------------------------------------
+    def _on_copy_result(self) -> None:
+        QApplication.clipboard().setText(self._result_view.toPlainText())
+
+    def _on_add_favourite(self) -> None:
+        result = self._last_result
+        if result is None or result.status is LookupStatus.NOT_FOUND:
+            return
+        self._worker.add_favourite(result.headword, result.source_language)
+
+    # -- Translate slots -----------------------------------------------------------------
+
+    def _on_translate(self) -> None:
+        text = self._translate_input.toPlainText().strip()
+        if not text:
+            return
+        self._next_request_id += 1
+        self._current_translation_request_id = self._next_request_id
+        source_language, target_language = cast(
+            "tuple[Language, Language]", self._translate_direction_box.currentData()
+        )
+        self._translate_status.setText("Translating…")
+        self._worker.submit_translation(
+            TranslateRequest(
+                request_id=self._current_translation_request_id,
+                text=text,
+                source_language=source_language,
+                target_language=target_language,
+            )
+        )
+
+    def _on_cancel_translation(self) -> None:
+        self._worker.cancel_translation()
+        self._current_translation_request_id = -1  # discard any late result
+        self._translate_status.setText("Cancelled")
+
+    def _on_translation_result(self, request_id: int, payload: object) -> None:
+        if request_id != self._current_translation_request_id:
+            return  # stale (plan §11)
+        result = cast(TranslationResult, payload)
+        self._translate_output.setPlainText(format_translation_result(result))
+        label = (
+            "AI-generated — unverified" + (" (cached)" if result.cached else "")
+            if result.status is LookupStatus.FOUND
+            else "No result"
+        )
+        self._translate_status.setText(label)
+
+    def _on_copy_translation(self) -> None:
+        QApplication.clipboard().setText(self._translate_output.toPlainText())
+
+    # -- History & favourites slots ----------------------------------------------------------
+
+    def _populate_history(self, payload: object) -> None:
+        items = cast("tuple[HistoryItem, ...]", payload)
+        self._history_items = items
+        self._history_list.clear()
+        for item in items:
+            self._history_list.addItem(f"[{item.kind}] {item.title}")
+
+    def _populate_favourites(self, payload: object) -> None:
+        items = cast("tuple[FavouriteItem, ...]", payload)
+        self._favourite_items = items
+        self._favourites_list.clear()
+        for item in items:
+            self._favourites_list.addItem(f"{item.headword} ({item.language})")
+
+    def _apply_history_setting(self, enabled: bool) -> None:
+        # Block signals so the programmatic update does not re-trigger the toggle.
+        self._history_checkbox.blockSignals(True)
+        self._history_checkbox.setChecked(enabled)
+        self._history_checkbox.blockSignals(False)
+
+    def _on_history_toggled(self, checked: bool) -> None:
+        self._worker.set_history_enabled(checked)
+
+    def _on_history_double_clicked(self, _item: object) -> None:
+        self._on_reopen_history()
+
+    def _on_reopen_history(self) -> None:
+        row = self._history_list.currentRow()
+        if row < 0 or row >= len(self._history_items):
+            return
+        item = self._history_items[row]
+        if item.kind == "lookup":
+            result = LookupResult.model_validate_json(item.result_json)
+            self._last_result = result
+            self._result_view.setPlainText(format_lookup_result(result))
+            self._status_label.setText(provenance_label(result))
+            self._tabs.setCurrentIndex(0)
+        else:
+            result = TranslationResult.model_validate_json(item.result_json)
+            self._translate_output.setPlainText(format_translation_result(result))
+            self._tabs.setCurrentIndex(1)
+
+    def _on_delete_history(self) -> None:
+        row = self._history_list.currentRow()
+        if row < 0 or row >= len(self._history_items):
+            return
+        self._worker.delete_history_item(self._history_items[row].id)
+
+    def _on_clear_history(self) -> None:
+        self._worker.clear_history()
+
+    def _on_remove_favourite(self) -> None:
+        row = self._favourites_list.currentRow()
+        if row < 0 or row >= len(self._favourite_items):
+            return
+        item = self._favourite_items[row]
+        self._worker.remove_favourite(item.headword, Language(item.language))
+
+    # -- lifecycle ------------------------------------------------------------------------
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._worker.close()

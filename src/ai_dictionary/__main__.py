@@ -146,9 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     app = QApplication(list(sys.argv[:1]))
-    window = MainWindow(
-        services.coordinator, on_close=manager.shutdown if manager is not None else None
-    )
+    window = MainWindow(services, on_close=manager.shutdown if manager is not None else None)
     window.show()
     return app.exec()
 

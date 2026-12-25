@@ -72,10 +72,14 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 
 ## Not yet implemented (by milestone)
 
-- M1 (remaining): the Qt views themselves — Dictionary/Translate/History tabs,
-  provenance status display (§11), copy/cancel wiring. Backend is complete:
-  translation use case, history/favourites/cache persistence, managed runtime,
-  lemma fallback, real-lexicon bootstrap.
+- `src/ai_dictionary/ui/main_window.py` — **M1 views complete**: tabbed
+  Dictionary | Translate | History & favourites window. Provenance is always
+  displayed (§11): verified local lexical data / AI-generated—unverified /
+  web-sourced (M2) / no result, with cached-replay markers; copy buttons;
+  favourite add/remove; history reopen/delete/clear + storage toggle.
+  All SQLite I/O and coordination run on the worker loop; app-state ops are
+  serialised under one lock so a slow earlier read can never emit stale state
+  over newer results (race caught by flaky UI tests, fixed 2026-12-25).
 - M2: lookup coordinator retrieval policy, Wiktionary evidence fetcher, consent
   flow, grounded synthesis with validated evidence IDs.
 - M3: model download/verification/lifecycle UI; offline installer packaging.
