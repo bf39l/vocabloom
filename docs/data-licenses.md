@@ -9,7 +9,7 @@ cleared rights beyond what is cited below.
 |---|---|---|---|
 | CC-CEDICT | Chinese headwords (simplified/traditional), pinyin, English senses | **CC BY-SA 4.0 — VERIFIED**; share-alike extends to derived dictionary/search files | ✅ verified; ingestion obligations defined below |
 | ECDICT | Candidate English headwords, Chinese translations, phonetics, inflection metadata | Repo LICENSE is MIT (no data carve-out); field-level upstream provenance of compiled content NOT documented | ✅ **approved for inclusion with attribution + caveat (user, 2026-12-25)**; obligations below |
-| Wiktionary / Wiktextract | Broader English vocabulary via retrieval (M2) | Review applicable data terms, attribution and source revision; scraper code license does not cover extracted content | M2 retrieval only until reviewed |
+| Wiktionary / Wiktextract | Broader English vocabulary via retrieval (M2) | Review applicable data terms, attribution and source revision; scraper code license does not cover extracted content | Retrieval live 2026-12-25 with attribution obligations documented in docs/retrieval-sources.md; redistribution beyond cache-with-attribution still pending terms review |
 
 ## CC-CEDICT — verification evidence (2026-12-25)
 

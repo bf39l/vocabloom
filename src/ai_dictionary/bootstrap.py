@@ -12,8 +12,14 @@ from dataclasses import dataclass
 from ai_dictionary.application.cache import CacheContext
 from ai_dictionary.application.lookup import LookupCoordinator
 from ai_dictionary.application.prompts import PromptEngine
+from ai_dictionary.application.retrieval import RetrievalPolicy
 from ai_dictionary.application.translation import TranslationCoordinator
-from ai_dictionary.domain.protocols import LexiconRepository, LLMProvider
+from ai_dictionary.domain.protocols import (
+    EvidenceCacheStore,
+    EvidenceFetcher,
+    LexiconRepository,
+    LLMProvider,
+)
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 
@@ -29,6 +35,8 @@ class ApplicationServices:
     coordinator: LookupCoordinator
     translation: TranslationCoordinator
     app_state: AppStateRepository | None = None
+    #: §8 retrieval policy (default OFF); the UI toggle mutates it on the worker loop.
+    retrieval_policy: RetrievalPolicy | None = None
 
 
 def build_services(
@@ -38,6 +46,9 @@ def build_services(
     prompts: PromptEngine | None = None,
     app_state: AppStateRepository | None = None,
     cache_context: CacheContext | None = None,
+    fetcher: EvidenceFetcher | None = None,
+    evidence_cache: EvidenceCacheStore | None = None,
+    retrieval_policy: RetrievalPolicy | None = None,
 ) -> ApplicationServices:
     """Construct the application graph.
 
@@ -57,6 +68,9 @@ def build_services(
         history=app_state,
         lookup_cache=app_state,
         cache_context=cache_context,
+        fetcher=fetcher,
+        evidence_cache=evidence_cache if evidence_cache is not None else app_state,
+        retrieval_policy=retrieval_policy,
     )
     translation = TranslationCoordinator(
         provider=provider,
@@ -70,4 +84,5 @@ def build_services(
         coordinator=coordinator,
         translation=translation,
         app_state=app_state,
+        retrieval_policy=retrieval_policy,
     )

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QThread, Signal
 
 from ai_dictionary.application.lookup import LookupCoordinator
+from ai_dictionary.application.retrieval import RetrievalPolicy
 from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.enums import Language
 from ai_dictionary.domain.models import FavouriteItem, HistoryItem
@@ -115,6 +116,8 @@ class LookupWorker(QObject):
     favourites_updated = Signal(object)
     #: Current history-storage toggle state (§12 user control).
     settings_updated = Signal(bool)
+    #: Current online-retrieval opt-in state (§8 default OFF; explicit consent).
+    retrieval_updated = Signal(bool)
 
     def __init__(
         self,
@@ -122,6 +125,7 @@ class LookupWorker(QObject):
         *,
         translation: TranslationCoordinator | None = None,
         app_state: AppStateRepository | None = None,
+        retrieval_policy: RetrievalPolicy | None = None,
         on_close: Callable[[], Awaitable[None]] | None = None,
         parent: QObject | None = None,
     ) -> None:
@@ -129,6 +133,8 @@ class LookupWorker(QObject):
         self._coordinator = coordinator
         self._translation = translation
         self._app_state = app_state
+        #: §8 retrieval policy; mutated on the worker loop only (bridge rule).
+        self._retrieval_policy = retrieval_policy
         #: Optional app-owned cleanup coroutine run on the worker loop at close.
         self._on_close = on_close
         self._thread = _LoopThread(self)
@@ -178,6 +184,10 @@ class LookupWorker(QObject):
 
     def set_history_enabled(self, enabled: bool) -> None:
         self._schedule_coro(self._set_history_enabled(enabled))
+
+    def set_retrieval_enabled(self, enabled: bool) -> None:
+        """§8 explicit opt-in/out; persists when storage exists."""
+        self._schedule_coro(self._set_retrieval_enabled(enabled))
 
     def add_favourite(self, headword: str, language: Language) -> None:
         self._schedule_coro(self._add_favourite(headword, language))
@@ -282,6 +292,9 @@ class LookupWorker(QObject):
         items = await self._app_state.list_history()
         favourites = await self._app_state.list_favourites()
         self.settings_updated.emit(enabled)
+        self.retrieval_updated.emit(
+            self._retrieval_policy.enabled if self._retrieval_policy is not None else False
+        )
         self.history_updated.emit(items)
         self.favourites_updated.emit(favourites)
 
@@ -311,6 +324,19 @@ class LookupWorker(QObject):
         if self._app_state is not None:
             await self._app_state.set_setting("history_enabled", "1" if enabled else "0")
         self.settings_updated.emit(enabled)
+
+    async def _set_retrieval_enabled(self, enabled: bool) -> None:
+        async with self._app_state_lock:
+            await self._set_retrieval_enabled_locked(enabled)
+
+    async def _set_retrieval_enabled_locked(self, enabled: bool) -> None:
+        if self._retrieval_policy is not None:
+            # Worker-loop mutation only — the coordinator reads this flag on
+            # the same loop (bridge rule; no cross-thread mutable state).
+            self._retrieval_policy.enabled = enabled
+        if self._app_state is not None:
+            await self._app_state.set_setting("retrieval_enabled", "1" if enabled else "0")
+        self.retrieval_updated.emit(enabled)
 
     async def _add_favourite(self, headword: str, language: Language) -> None:
         async with self._app_state_lock:

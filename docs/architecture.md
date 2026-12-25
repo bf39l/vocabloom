@@ -80,6 +80,21 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
   All SQLite I/O and coordination run on the worker loop; app-state ops are
   serialised under one lock so a slow earlier read can never emit stale state
   over newer results (race caught by flaky UI tests, fixed 2026-12-25).
+- `src/ai_dictionary/infrastructure/retrieval/` — **M2 bounded retrieval**
+  (plan §8): fixed source registry + WiktionaryFetcher on the MediaWiki action
+  API (`prop=extracts&explaintext` — plain text, no HTML parsing). Stable UA
+  enforced per request; redirects rejected; response size capped; bounded
+  retries with backoff; throttling; non-English terms skipped. Live-validated
+  against production 2026-12-25; obligations in docs/retrieval-sources.md.
+- `src/ai_dictionary/application/retrieval.py` — RetrievalPolicy (default OFF,
+  explicit opt-in persisted as consent) + evidence-cache keys. Web cache lives
+  in app.sqlite (`migrations_app/002`) with TTLs: positive 7 d, negative 24 h
+  (§12 — negatives never permanently suppress new words).
+- Grounded synthesis flow (coordinator): lexicon miss → opt-in retrieval →
+  `dictionary/grounded_v1.txt` prompt with delimited untrusted evidence →
+  PARTIAL result carrying WEB + AI_GENERATED origins and an attribution caveat
+  (title/link/date/license). Distinct §12 task key (`lookup_grounded`) and
+  CacheKind.GROUNDED so grounded results never replay as plain AI-only.
 - M2: lookup coordinator retrieval policy, Wiktionary evidence fetcher, consent
   flow, grounded synthesis with validated evidence IDs.
 - M3: model download/verification/lifecycle UI; offline installer packaging.

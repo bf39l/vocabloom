@@ -179,6 +179,17 @@ class FavouriteItem(DomainModel):
     created_at_utc: str
 
 
+class CachedEvidence(DomainModel):
+    """One web-evidence cache row read model (plan §8/§12 TTL + provenance).
+
+    ``status='missing'`` rows are negative-cache entries with a short TTL —
+    they never permanently suppress new words (§12).
+    """
+
+    status: Literal["found", "missing"]
+    evidence_json: str | None = None
+
+
 # ---------------------------------------------------------------------------
 # Model-facing request and DTOs (the only shapes a model may produce)
 # ---------------------------------------------------------------------------

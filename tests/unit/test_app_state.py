@@ -46,7 +46,10 @@ def test_app_migrations_are_separate_from_lexicon_pack() -> None:
     lexicon = load_migrations()
     app = load_migrations(MIGRATIONS_APP_PACKAGE)
     assert [m.version for m in lexicon] == [1]  # only the lexicon init
-    assert [m.name for m in app] == ["001_app_state_init.sql"]
+    assert [m.name for m in app] == [
+        "001_app_state_init.sql",
+        "002_web_cache.sql",
+    ]
     # App-state migrations must never create lexicon-pack tables.
     assert not any("CREATE TABLE IF NOT EXISTS entries" in m.sql for m in app)
 

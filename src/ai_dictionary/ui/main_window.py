@@ -56,10 +56,12 @@ def provenance_label(result: LookupResult) -> str:
     kinds = {origin.kind for origin in result.origins}
     if kinds == {EvidenceKind.LEXICON}:
         label = "Verified local dictionary data"
+    elif EvidenceKind.WEB in kinds:
+        # §8 grounded synthesis: web evidence + AI explanation — the WEB class
+        # takes precedence so retrieved content is never labelled plain AI-only.
+        label = "Web-sourced — AI explanation"
     elif EvidenceKind.AI_GENERATED in kinds:
         label = "AI-generated — unverified"
-    elif EvidenceKind.WEB in kinds:  # M2 retrieval path
-        label = "Web-sourced"
     else:
         label = f"Status: {result.status}"
     if result.cached:
@@ -137,6 +139,7 @@ class MainWindow(QMainWindow):
             services.coordinator,
             translation=services.translation,
             app_state=services.app_state,
+            retrieval_policy=services.retrieval_policy,
             on_close=on_close,
         )
         # One request-ID space shared by lookups and translations (plan §11).
@@ -237,11 +240,29 @@ class MainWindow(QMainWindow):
         hist_layout.addWidget(self._favourites_list, stretch=1)
         hist_layout.addWidget(self._remove_favourite_button)
 
+        # -- Sources & privacy tab (§8/§11: retrieval is opt-in) -------------------
+        self._retrieval_checkbox = QCheckBox("Allow online dictionary lookups", self)
+        retrieval_explanation = QLabel(
+            "When enabled, a term missing from the local dictionary is sent to "
+            "en.wiktionary.org (MediaWiki API) to retrieve its definition. Only "
+            "the searched word leaves the machine — never history or prompts. "
+            "Definitions © Wiktionary contributors, CC BY-SA 4.0.",
+            self,
+        )
+        retrieval_explanation.setWordWrap(True)
+
+        sources_tab = QWidget(self)
+        src_layout = QVBoxLayout(sources_tab)
+        src_layout.addWidget(self._retrieval_checkbox)
+        src_layout.addWidget(retrieval_explanation)
+        src_layout.addStretch(1)
+
         # -- Tabs + wiring -----------------------------------------------------------
         self._tabs = QTabWidget(self)
         self._tabs.addTab(dictionary_tab, "Dictionary")
         self._tabs.addTab(translate_tab, "Translate")
         self._tabs.addTab(history_tab, "History & favourites")
+        self._tabs.addTab(sources_tab, "Sources & privacy")
         self.setCentralWidget(self._tabs)
 
         self._search_edit.returnPressed.connect(self._on_search)
@@ -258,6 +279,7 @@ class MainWindow(QMainWindow):
         self._delete_history_button.clicked.connect(self._on_delete_history)
         self._clear_history_button.clicked.connect(self._on_clear_history)
         self._history_checkbox.toggled.connect(self._on_history_toggled)
+        self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
         self._remove_favourite_button.clicked.connect(self._on_remove_favourite)
 
         self._worker.result_ready.connect(self._on_result)
@@ -266,6 +288,7 @@ class MainWindow(QMainWindow):
         self._worker.history_updated.connect(self._populate_history)
         self._worker.favourites_updated.connect(self._populate_favourites)
         self._worker.settings_updated.connect(self._apply_history_setting)
+        self._worker.retrieval_updated.connect(self._apply_retrieval_setting)
 
         # Initial state load (history/favourites/toggle) on the worker loop.
         self._worker.refresh_app_state()
@@ -381,6 +404,15 @@ class MainWindow(QMainWindow):
 
     def _on_history_toggled(self, checked: bool) -> None:
         self._worker.set_history_enabled(checked)
+
+    def _apply_retrieval_setting(self, enabled: bool) -> None:
+        # Block signals so the programmatic update does not re-trigger the toggle.
+        self._retrieval_checkbox.blockSignals(True)
+        self._retrieval_checkbox.setChecked(enabled)
+        self._retrieval_checkbox.blockSignals(False)
+
+    def _on_retrieval_toggled(self, checked: bool) -> None:
+        self._worker.set_retrieval_enabled(checked)
 
     def _on_history_double_clicked(self, _item: object) -> None:
         self._on_reopen_history()

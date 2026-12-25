@@ -4,12 +4,13 @@ Infrastructure adapters implement these; the application depends only on the
 protocols. Qt types must never appear here or in anything they reference.
 """
 
-from typing import Protocol, TypeVar, runtime_checkable
+from typing import Literal, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
 
 from ai_dictionary.domain.enums import CacheKind, Language
 from ai_dictionary.domain.models import (
+    CachedEvidence,
     EvidenceRecord,
     FetchDictionaryEvidenceRequest,
     GenerationRequest,
@@ -54,7 +55,12 @@ class EvidenceFetcher(Protocol):
 
     The implementation generates URLs from its fixed registry and the
     URL-encoded term only; it never fetches a model-supplied URL.
+    ``source_id`` identifies the registry entry so cache keys stay
+    source-agnostic (§8/§12).
     """
+
+    @property
+    def source_id(self) -> str: ...
 
     async def fetch(
         self, request: FetchDictionaryEvidenceRequest
@@ -88,3 +94,27 @@ class TranslationCache(Protocol):
     async def get_cached_translation(self, cache_key: str) -> str | None: ...
 
     async def cache_translation(self, cache_key: str, result_json: str) -> None: ...
+
+
+@runtime_checkable
+class EvidenceCacheStore(Protocol):
+    """Web-evidence cache with TTL semantics (plan §8/§12).
+
+    Expired rows read as absent; negative ('missing') entries use short TTLs.
+    Only completed successful fetches are stored — failures/cancellations never
+    are (§12).
+    """
+
+    async def get_cached_evidence(self, cache_key: str) -> CachedEvidence | None: ...
+
+    async def put_cached_evidence(
+        self,
+        cache_key: str,
+        *,
+        source_id: str,
+        term: str,
+        language: Language,
+        status: Literal["found", "missing"],
+        evidence_json: str | None,
+        ttl_seconds: float,
+    ) -> None: ...

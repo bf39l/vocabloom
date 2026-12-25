@@ -11,6 +11,7 @@ model or dataset.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sqlite3
 import sys
 from collections.abc import Sequence
@@ -24,10 +25,12 @@ from ai_dictionary.application.cache import (
     CacheContext,
 )
 from ai_dictionary.application.prompts import PROMPT_VERSION
+from ai_dictionary.application.retrieval import RetrievalPolicy
 from ai_dictionary.bootstrap import build_services
 from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
 from ai_dictionary.domain.protocols import LexiconRepository
 from ai_dictionary.infrastructure.lexicon.repository import SqliteLexiconRepository
+from ai_dictionary.infrastructure.retrieval import WiktionaryFetcher
 from ai_dictionary.infrastructure.runtime import (
     ManagedProvider,
     ServerManager,
@@ -67,6 +70,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     manager: ServerManager | None = None
+    fetcher: WiktionaryFetcher | None = None
     if args.demo:
         draft = ModelLookupDraft(
             headword=None,
@@ -128,6 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
         cache_context = None
+        retrieval_policy: RetrievalPolicy | None = None
         if app_state is not None:
             cache_context = CacheContext(
                 model_fingerprint=model_fingerprint,
@@ -137,16 +142,35 @@ def main(argv: Sequence[str] | None = None) -> int:
                 # pack / release manifest so rebuilt packs invalidate caches.
                 dataset_version="dev-20261225",
             )
+            # §8: retrieval is opt-in; seed the policy from persisted consent.
+            # Without user-state storage there is no way to persist or cache
+            # consent, so online retrieval stays unavailable entirely.
+            stored = asyncio.run(app_state.get_setting("retrieval_enabled", "0"))
+            retrieval_policy = RetrievalPolicy(enabled=stored == "1")
+            fetcher = WiktionaryFetcher()
 
         services = build_services(
             lexicon=lexicon,
             provider=provider,
             app_state=app_state,
             cache_context=cache_context,
+            fetcher=fetcher,
+            retrieval_policy=retrieval_policy,
         )
 
     app = QApplication(list(sys.argv[:1]))
-    window = MainWindow(services, on_close=manager.shutdown if manager is not None else None)
+
+    async def _shutdown_all() -> None:
+        """Graceful exit (plan §10): stop the sidecar, close the retrieval client."""
+        if manager is not None:
+            await manager.shutdown()
+        if fetcher is not None:
+            await fetcher.close()
+
+    window = MainWindow(
+        services,
+        on_close=_shutdown_all if (manager is not None or fetcher is not None) else None,
+    )
     window.show()
     return app.exec()
 

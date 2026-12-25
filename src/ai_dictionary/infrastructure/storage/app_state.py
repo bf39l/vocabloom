@@ -13,15 +13,21 @@ storage honours the user toggle; no credentials are ever written here.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from ai_dictionary.domain.enums import CacheKind, Language
 
 # Read models live in the domain layer (UI/worker signals carry them without
 # the presentation tier importing infrastructure types); re-exported here for
 # callers that already import from this module.
-from ai_dictionary.domain.models import FavouriteItem, HistoryItem, HistoryRecord
+from ai_dictionary.domain.models import (
+    CachedEvidence,
+    FavouriteItem,
+    HistoryItem,
+    HistoryRecord,
+)
 from ai_dictionary.infrastructure.storage.database import (
     MIGRATIONS_APP_PACKAGE,
     apply_migrations,
@@ -246,6 +252,82 @@ class AppStateRepository:
                     " (cache_key, result_json, kind, created_at_utc) VALUES (?, ?, ?, ?)",
                     (cache_key, result_json, kind, _now()),
                 )
+            conn.commit()
+        finally:
+            conn.close()
+
+    # -- web evidence cache (§8/§12: TTL + source provenance) --------------------------
+
+    async def get_cached_evidence(self, cache_key: str) -> CachedEvidence | None:
+        """Return the row when present AND unexpired; expired reads as absent."""
+        return await asyncio.to_thread(self._get_cached_evidence_sync, cache_key)
+
+    def _get_cached_evidence_sync(self, cache_key: str) -> CachedEvidence | None:
+        conn = connect(self._path)
+        try:
+            row = conn.execute(
+                "SELECT status, evidence_json FROM web_cache"
+                " WHERE cache_key = ? AND expires_at_utc > ?",
+                (cache_key, _now()),
+            ).fetchone()
+            if row is None:
+                return None
+            return CachedEvidence(**dict(row))
+        finally:
+            conn.close()
+
+    async def put_cached_evidence(
+        self,
+        cache_key: str,
+        *,
+        source_id: str,
+        term: str,
+        language: Language,
+        status: Literal["found", "missing"],
+        evidence_json: str | None,
+        ttl_seconds: float,
+    ) -> None:
+        await asyncio.to_thread(
+            self._put_cached_evidence_sync,
+            cache_key,
+            source_id,
+            term,
+            language,
+            status,
+            evidence_json,
+            ttl_seconds,
+        )
+
+    def _put_cached_evidence_sync(
+        self,
+        cache_key: str,
+        source_id: str,
+        term: str,
+        language: Language,
+        status: Literal["found", "missing"],
+        evidence_json: str | None,
+        ttl_seconds: float,
+    ) -> None:
+        now = datetime.now(UTC)
+        expires = (now + timedelta(seconds=ttl_seconds)).isoformat(timespec="seconds")
+        conn = connect(self._path)
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO web_cache"
+                " (cache_key, source_id, term, language, status, evidence_json,"
+                "  fetched_at_utc, expires_at_utc)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cache_key,
+                    source_id,
+                    term,
+                    str(language),
+                    status,
+                    evidence_json,
+                    now.isoformat(timespec="seconds"),
+                    expires,
+                ),
+            )
             conn.commit()
         finally:
             conn.close()

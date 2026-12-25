@@ -11,7 +11,7 @@ from importlib.resources import as_file, files
 from string import Template
 
 from ai_dictionary.domain.enums import Language
-from ai_dictionary.domain.models import GenerationRequest
+from ai_dictionary.domain.models import EvidenceRecord, GenerationRequest
 
 #: Fixed role/system instruction shared by lookup generations (v1).
 SYSTEM_PROMPT_V1 = (
@@ -111,4 +111,40 @@ class PromptEngine:
             system_prompt=TRANSLATION_SYSTEM_PROMPT_V1,
             user_prompt=user_prompt,
             max_output_tokens=TRANSLATION_MAX_OUTPUT_TOKENS,
+        )
+
+    def render_grounded_lookup(
+        self,
+        *,
+        term: str,
+        source_language: Language,
+        target_language: Language,
+        evidence: tuple[EvidenceRecord, ...],
+    ) -> GenerationRequest:
+        """Grounded synthesis request (plan §8/§9): the model explains a term
+        using ONLY retrieved evidence, delivered as delimited untrusted data.
+
+        Evidence IDs travel with each block so provenance can be validated;
+        attribution itself is assigned by the application layer, never the model.
+        """
+        if not (source_language is Language.EN and target_language is Language.ZH_HANS):
+            raise ValueError(
+                f"unsupported grounded direction {source_language!s} -> {target_language!s}"
+            )
+        blocks = [
+            f"[{rec.evidence_id}] {rec.entry_title} — {rec.source_url}\n"
+            f"(retrieved {rec.retrieved_at_utc}; license {rec.license_id})\n"
+            f"{rec.definition_excerpt}"
+            for rec in evidence
+        ]
+        user_prompt = _load_template("dictionary/grounded_v1.txt").substitute(
+            term=term,
+            source_language=str(source_language),
+            target_language=str(target_language),
+            evidence_block="\n\n".join(blocks),
+        )
+        return GenerationRequest(
+            system_prompt=SYSTEM_PROMPT_V1,
+            user_prompt=user_prompt,
+            max_output_tokens=LOOKUP_MAX_OUTPUT_TOKENS,
         )

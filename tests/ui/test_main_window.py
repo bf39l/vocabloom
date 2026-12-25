@@ -10,12 +10,14 @@ model binary or network is involved.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TypeVar, cast
 
 from pydantic import BaseModel
 from pytestqt.qtbot import QtBot
 
+from ai_dictionary.application.retrieval import RetrievalPolicy
 from ai_dictionary.bootstrap import ApplicationServices, build_services
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
 from ai_dictionary.domain.models import (
@@ -302,4 +304,30 @@ def test_reopen_history_switches_tab(qtbot: QtBot, tmp_path: Path) -> None:
     window._on_reopen_history()
     assert window._tabs.currentIndex() == 0
     assert "resilient" in window._result_view.toPlainText()
+    window.close()
+
+
+def test_sources_tab_retrieval_toggle_persists(qtbot: QtBot, tmp_path: Path) -> None:
+    """§8 privacy default OFF; explicit opt-in flips policy + persists consent."""
+    policy = RetrievalPolicy(enabled=False)
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+        app_state=app_state,
+        retrieval_policy=policy,
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    # The Sources & privacy tab exists and reflects the disabled default.
+    assert window._tabs.count() == 4
+    with qtbot.waitSignal(window._worker.retrieval_updated, timeout=5000):
+        window._worker.refresh_app_state()
+    assert window._retrieval_checkbox.isChecked() is False
+
+    # Opt in → policy flips on the worker loop and consent persists (§8).
+    window._retrieval_checkbox.setChecked(True)
+    qtbot.waitUntil(lambda: policy.enabled, timeout=5000)
+    stored = asyncio.run(app_state.get_setting("retrieval_enabled", "0"))
+    assert stored == "1"
     window.close()

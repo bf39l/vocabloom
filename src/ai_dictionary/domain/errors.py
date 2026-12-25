@@ -33,6 +33,14 @@ class LookupCancelledError(AiDictionaryError):
     """A lookup was cancelled by the user or superseded by a newer request."""
 
 
+class RetrievalUnavailableError(AiDictionaryError):
+    """Online evidence retrieval failed, timed out, or was rejected (§8).
+
+    Callers show verified local data and explain that online evidence was
+    unavailable — never invent a reference to fill the gap.
+    """
+
+
 class InvalidModelOutputError(ProviderError):
     """Model output failed schema validation or post-validation semantic checks.
 
