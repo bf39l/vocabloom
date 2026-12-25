@@ -1,0 +1,272 @@
+{
+  "generated_at_utc": "2026-12-25T03:48:26+00:00",
+  "host": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.15.3"
+  },
+  "llama_server_version": "version: 1.2.0-dev (build 13698, commit 38eff1303)",
+  "settings": {
+    "ctx_size": 4096,
+    "temperature": 0.1,
+    "ngl": 99,
+    "jinja": true,
+    "skipped_categories": [
+      "sentence_translation"
+    ],
+    "cases_per_profile": 18
+  },
+  "profiles": [
+    {
+      "profile_id": "qwen3-1.7b-q8_0",
+      "model_file": "models/qwen3-1.7b-q8_0/Qwen3-1.7B-Q8_0.gguf",
+      "launch_args": [
+        "/Users/bo/github/bf39l/llm-dict/tools/llama-b13698/llama-server",
+        "-m",
+        "<model>",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "57579",
+        "-c",
+        "4096",
+        "-ngl",
+        "99",
+        "--jinja"
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      },
+      "structured_mode": "json_schema",
+      "temperature": 0.1,
+      "ctx_size": 4096,
+      "cases_run": 18,
+      "schema_compliance_rate": 1.0,
+      "latency_ms_p50": 155.4,
+      "latency_ms_p95": 1215.2,
+      "latency_ms_min": 136.4,
+      "latency_ms_max": 1224.4,
+      "tokens_per_second": 143.88,
+      "peak_rss_mb": 2882.0,
+      "senses_produced_cases": 6,
+      "cases": [
+        {
+          "case_id": "seed-en-common-001",
+          "category": "common_english",
+          "query": "resilient",
+          "ok": true,
+          "latency_ms": 158.57299999333918,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 20,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"resilient\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-en-common-002",
+          "category": "common_english",
+          "query": "apple",
+          "ok": true,
+          "latency_ms": 141.62641705479473,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 18,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"apple\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-en-common-003",
+          "category": "common_english",
+          "query": "run",
+          "ok": true,
+          "latency_ms": 141.86412503477186,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 18,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"run\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-en-rare-001",
+          "category": "advanced_english",
+          "query": "perspicacious",
+          "ok": true,
+          "latency_ms": 155.38704197388142,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 20,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"perspicacious\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-en-rare-002",
+          "category": "advanced_english",
+          "query": "apophasis",
+          "ok": true,
+          "latency_ms": 165.09212506935,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 21,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"apophasis\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-zh-common-001",
+          "category": "common_chinese",
+          "query": "你好",
+          "ok": true,
+          "latency_ms": 859.5867500407621,
+          "senses_count": 2,
+          "examples_count": 1,
+          "completion_tokens": 128,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"你好\", \"senses\": [{\"part_of_speech\": \"interjection\", \"definition_en\": \"Hello, a greeting\", \"meaning_zh\": [\"你好\", \"你好\"], \"usage_note\": \"Used to greet someone or to say hello.\"}, {\"part_of_speech\": \"interjection\", \"definition_en\": \"Hello, a greeting\", \"meaning_zh\": [\"你好\", \"你好\"], \"usage_note\": \"Used to greet someone or to say hello.\"}], \"examples\": [{\"english\": \"Hello, how are you?\", \"chin"
+        },
+        {
+          "case_id": "seed-zh-common-002",
+          "category": "common_chinese",
+          "query": "学生",
+          "ok": true,
+          "latency_ms": 779.6132080256939,
+          "senses_count": 1,
+          "examples_count": 2,
+          "completion_tokens": 118,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"学生\", \"senses\": [{\"part_of_speech\": \"noun\", \"definition_en\": \"a student\", \"meaning_zh\": [\"a person who studies in an educational institution\"], \"usage_note\": \"used to refer to someone who is studying or learning in school or university\"}], \"examples\": [{\"english\": \"The student is preparing for the exam.\", \"chinese\": \"学生正在为考试做准备。\"}, {\"english\": \"She is a student at the university.\", \"c"
+        },
+        {
+          "case_id": "seed-zh-traditional-001",
+          "category": "common_chinese",
+          "query": "學習",
+          "ok": true,
+          "latency_ms": 778.4589580260217,
+          "senses_count": 1,
+          "examples_count": 2,
+          "completion_tokens": 118,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"學習\", \"senses\": [{\"part_of_speech\": \"noun\", \"definition_en\": \"the act of acquiring knowledge or skills\", \"meaning_zh\": [\"the process of acquiring knowledge or skills\", \"the act of learning\"], \"usage_note\": \"used in both general and specific contexts\"}], \"examples\": [{\"english\": \"He is learning English every day.\", \"chinese\": \"他每天都在学习英语。\"}, {\"english\": \"She is learning how to cook.\", \""
+        },
+        {
+          "case_id": "seed-zh-advanced-001",
+          "category": "advanced_chinese",
+          "query": "踟蹰",
+          "ok": true,
+          "latency_ms": 734.869624953717,
+          "senses_count": 1,
+          "examples_count": 1,
+          "completion_tokens": 109,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"踟蹰\", \"senses\": [{\"part_of_speech\": \"adjective\", \"definition_en\": \"to hesitate or be uncertain\", \"meaning_zh\": [\"犹豫不决\", \"迟疑不前\"], \"usage_note\": \"形容人或事物在行动或决策时表现出犹豫不决的状态\"}], \"examples\": [{\"english\": \"他踟蹰了一下，然后决定去拜访朋友。\", \"chinese\": \"他踌躇了一下，然后决定去拜访朋友。\"}]}"
+        },
+        {
+          "case_id": "seed-idio-001",
+          "category": "idioms_slang",
+          "query": "kick the bucket",
+          "ok": true,
+          "latency_ms": 142.00995792634785,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 17,
+          "error": null,
+          "output_excerpt": "{\"headword\": null, \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-idio-002",
+          "category": "idioms_slang",
+          "query": "phrasal verb: give up",
+          "ok": true,
+          "latency_ms": 1215.2239999268204,
+          "senses_count": 2,
+          "examples_count": 2,
+          "completion_tokens": 186,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"give up\", \"senses\": [{\"part_of_speech\": \"verb\", \"definition_en\": \"to stop doing something\", \"meaning_zh\": [\"放弃\", \"停止做某事\"], \"usage_note\": \"表示停止某事或放弃某计划。\"}, {\"part_of_speech\": \"verb\", \"definition_en\": \"to stop doing something, especially when it is difficult or unpleasant\", \"meaning_zh\": [\"放弃做某事，尤其是困难或令人不快的事\"], \"usage_note\": \"表示放弃某事，尤其是困难或令人不快的事。\"}], \"examples\": [{\"english\": \"He gave u"
+        },
+        {
+          "case_id": "seed-idio-003",
+          "category": "idioms_slang",
+          "query": "YYDS",
+          "ok": true,
+          "latency_ms": 149.7593339299783,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 19,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"YYDS\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-ambiguous-001",
+          "category": "ambiguous",
+          "query": "bank",
+          "ok": true,
+          "latency_ms": 140.91775007545948,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 18,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"bank\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-ambiguous-002",
+          "category": "ambiguous",
+          "query": "打",
+          "ok": true,
+          "latency_ms": 1224.3606250267476,
+          "senses_count": 2,
+          "examples_count": 1,
+          "completion_tokens": 177,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"打\", \"senses\": [{\"part_of_speech\": \"verb\", \"definition_en\": \"to strike; to beat; to hit\", \"meaning_zh\": [\"打 (to strike)\", \"打 (to beat)\", \"打 (to hit)\"], \"usage_note\": \"Used in various contexts, including physical and metaphorical strikes.\"}, {\"part_of_speech\": \"verb\", \"definition_en\": \"to beat; to strike\", \"meaning_zh\": [\"打 (to beat)\", \"打 (to strike)\", \"打 (to hit)\"], \"usage_note\": \"Com"
+        },
+        {
+          "case_id": "seed-new-tech-001",
+          "category": "new_technical",
+          "query": "enshittification",
+          "ok": true,
+          "latency_ms": 140.41741692926735,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 17,
+          "error": null,
+          "output_excerpt": "{\"headword\": null, \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-new-tech-002",
+          "category": "new_technical",
+          "query": "GPU",
+          "ok": true,
+          "latency_ms": 141.533000045456,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 18,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"GPU\", \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-negative-001",
+          "category": "negative_control",
+          "query": "flurbleshooted",
+          "ok": true,
+          "latency_ms": 136.3530419766903,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 17,
+          "error": null,
+          "output_excerpt": "{\"headword\": null, \"senses\": [], \"examples\": []}"
+        },
+        {
+          "case_id": "seed-negative-002",
+          "category": "negative_control",
+          "query": "resilientt",
+          "ok": true,
+          "latency_ms": 161.7066670442,
+          "senses_count": 0,
+          "examples_count": 0,
+          "completion_tokens": 21,
+          "error": null,
+          "output_excerpt": "{\"headword\": \"resilientt\", \"senses\": [], \"examples\": []}"
+        }
+      ]
+    }
+  ]
+}

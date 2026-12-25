@@ -119,6 +119,43 @@ Conditions attached to qwen3.5-4b: app-layer substitution flagging for
 headword/query mismatches and empty-shell-sense handling must land with the
 M1 lookup UI.
 
+## Lite candidate evaluation — Qwen3-1.7B-Q8_0 (measured 2026-12-25)
+
+User decision 2026-12-25: evaluate a smaller official model as a low-memory
+"lite" option, on the premise that the dataset — not the LLM — is the
+dictionary of record. Official-only policy: `Qwen/Qwen3-1.7B-GGUF` ships Q8_0
+exclusively (no community Q4_K_M). Pinned revision `90862c4b…`, sha256
+`061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a`,
+1,834,426,016 bytes — verified by `scripts/download_models.py`.
+
+Harness: identical seed cases (18 lookup categories), json_schema mode,
+`enable_thinking=False`, temperature 0.1, ctx 4096, full Metal offload.
+Raw data: `docs/evaluation-results/m0-benchmark-20261225.json`.
+
+| Metric | qwen3-1.7b-q8_0 | qwen3.5-4b (primary) | qwen3-4b (fallback) |
+|---|---|---|---|
+| Schema compliance | 100% | 100% | 100% |
+| p50 latency | **155 ms** | 1682 ms | 1229 ms |
+| p95 latency | 1215 ms | — | — |
+| Peak RSS | **2.9 GB** | 6.5 GB | 4.0 GB |
+| Positive cases with ≥1 sense | **6/16** | 16/16 | 15/16 |
+
+### Verdict: FAILS the quality gate as an enricher — do not ship as lite profile
+
+The 1.7B is schema-compliant on every case (valid JSON, 100%) but returns
+**empty sense lists for 10 of 16 positive cases** — including common English
+words and idioms where both 4B models produce senses. Valid-but-empty output
+is the "honest empty" failure mode; at this rate AI enrichment is useless for
+ordinary words, which defeats its purpose (§8 showcase expectations).
+
+- Q8_0 quantization rules out quantization damage as an explanation — this is
+  a size-class capability limit on bilingual dictionary enrichment.
+- The performance/memory wins are real (≈10× faster, 2.9 GB peak RSS vs 6.5):
+  if quality can be fixed (prompt iteration, future fine-tune), it would be an
+  excellent low-memory candidate. The profile stays pinned in
+  `download_models.py` for re-testing; prompt-iteration follow-ups are M0-list.
+- **Decision: keep qwen3.5-4b-q4km primary and qwen3-4b-q4km fallback.**
+
 ## Rubric (initial, to be refined with evidence)
 
 Rate each answer for: semantic correctness, sense coverage, natural phrasing,

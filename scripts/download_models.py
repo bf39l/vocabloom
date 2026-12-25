@@ -65,6 +65,19 @@ PROFILES: tuple[ModelProfile, ...] = (
         notes="Official Qwen GGUF; hybrid thinking model — benchmark must use "
         "non-thinking mode for lookup tasks.",
     ),
+    ModelProfile(
+        profile_id="qwen3-1.7b-q8_0",
+        repo="Qwen/Qwen3-1.7B-GGUF",
+        revision="90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+        filename="Qwen3-1.7B-Q8_0.gguf",
+        expected_size=1_834_426_016,
+        expected_sha256=("061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"),
+        license_id="apache-2.0",
+        notes="Official Qwen GGUF; Q8_0 is the ONLY official quantization "
+        "(community Q4_K_M excluded by official-only policy). Lite candidate "
+        "for low-memory machines — benchmarked 2026-12-25, see "
+        "docs/model-evaluation.md.",
+    ),
 )
 
 _CHUNK = 1 << 20  # 1 MiB

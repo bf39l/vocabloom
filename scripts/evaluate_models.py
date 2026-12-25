@@ -67,14 +67,15 @@ SKIPPED_CATEGORIES = frozenset({"sentence_translation"})
 #: Per-profile generation configuration (plan §4 — use each model's supported
 #: non-thinking setting, verified empirically, not a universal parameter).
 #:
-#: Both candidates are hybrid thinking models whose GGUF chat templates expose
-#: ``enable_thinking`` (verified via llama-server /props on 2026-12-25). With
-#: thinking left enabled, Qwen3.5-4B returned EMPTY message.content for every
-#: request (all output went to the reasoning channel) — measured failure mode,
-#: recorded in docs/model-evaluation.md.
+#: All candidates are hybrid thinking models whose GGUF chat templates expose
+#: ``enable_thinking`` (verified via llama-server /props on 2026-12-25 for the
+#: Qwen3/Qwen3.5 family). With thinking left enabled, Qwen3.5-4B returned EMPTY
+#: message.content for every request (all output went to the reasoning channel)
+#: — measured failure mode, recorded in docs/model-evaluation.md.
 PROFILE_CHAT_KWARGS: dict[str, dict[str, bool]] = {
     "qwen3-4b-q4km": {"enable_thinking": False},
     "qwen3.5-4b-q4km": {"enable_thinking": False},
+    "qwen3-1.7b-q8_0": {"enable_thinking": False},
 }
 
 
