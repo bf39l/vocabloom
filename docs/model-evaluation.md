@@ -101,6 +101,10 @@ and a held-out subset). Schema validation test:
 
 ## Recommendation (user-confirmed 2026-12-25)
 
+> **Superseded for release bundling** by the community investigation below
+> (user decision 2026-12-25): UD-Q3_K_XL ships in V1; qwen3.5-4b remains an
+> optional quality upgrade, not bundled.
+
 **Primary candidate: `qwen3.5-4b-q4km`** (ggml-org/Qwen3.5-4B-GGUF @
 `8d43d974efc4…`, Q4_K_M, 2.82 GiB, Apache-2.0) — best linguistic quality and
 the only candidate covering the plan's neologism showcase; both observed
@@ -173,6 +177,73 @@ match.
 - Local indexed lookup p95 < 150 ms (warm DB, reference hardware).
 - Warm short AI lookup < 5 s on the reference M5 Max; record cold start and
   CPU-only results independently.
+
+## Translation benchmark (M2 — measured 2026-12-25)
+
+Harness: `scripts/evaluate_translation.py` (reuses M0 machinery; exercises the
+app's REAL prompt path via `PromptEngine.render_translation` +
+`TranslationDraft`). Cases: `tests/evaluation/cases_translation.jsonl` — 14
+cases, EN→ZH and ZH→EN across everyday / idiom / technical / polysemy /
+literary / numbers+proper-nouns / colloquial. Results:
+`docs/evaluation-results/m2-translation-benchmark-*.json`.
+
+| Profile | File | Compliance | Sanity* | p50 ms | RSS MB (translation) |
+|---|---|---|---|---|---|
+| qwen3.5-4b-q4km | 3.03 GB | 14/14 | 14/14 | 334 | 3786 |
+| qwen3-4b-q4km | 2.50 GB | 14/14 | 14/14 | 337 | 3156 |
+| qwen3-1.7b-q8_0 | 1.83 GB | 14/14 | 13/14† | 230 | 2393 |
+
+\* Script-presence heuristic only (CJK/Latin ratio) — NOT a fluency judgement;
+human review of the recorded outputs is the quality evidence.
+† False positive: the flagged output was an excellent translation whose CJK
+ratio dropped below threshold because an untranslated brand name dominates
+character count.
+
+Quality highlights (human-reviewed samples): qwen3.5-4b best idiom register
+(付诸东流) and literary elegance; 1.7B-Q8 broke classical Chinese with an
+untranslated character plus hallucinated imagery ("solitary willows" for 孤鹜);
+all three stumbled on the second clause of the 借 lend/borrow polysemy case
+(qwen3-4b worst — ungrammatical "borrowed money for his brother").
+
+## Community quantization investigation & M3 bundle decision (measured 2026-12-25)
+
+Official-only policy WITHDRAWN by user during this investigation (recorded in
+`.memory/decisions.md`). Goal: the smallest model passing BOTH gates (M0 lookup
+gate + translation benchmark) for release bundling — AI features with no extra
+download.
+
+Candidates: `unsloth/Qwen3-4B-GGUF` @ revision
+`22c9fc8a8c7700b76a1789366280a6a5a1ad1120` (Apache-2.0 per cardData; base =
+the proven Qwen3-4B). Three quants probed across the size curve, each run
+through translation cases AND the M0 lookup seed gate:
+
+| Quant | File | Translation | Lookup gate | Verdict |
+|---|---|---|---|---|
+| UD-IQ1_S | 1.08 GB | 0/14 compliance | 0/18 senses (all empty) | DEAD — cannot produce structured output |
+| UD-IQ2_M | 1.53 GB | 14/14 | ❌ hallucinates 8 senses for invented word "flurbleshooted"; silently corrects misspelling | DISQUALIFIED — violates §7 honesty discipline |
+| **UD-Q3_K_XL** | **2.13 GB** | 14/14; best polysemy of all six models tested (only model getting both 借 clauses right); clean literary, no hallucination | ✅ 100% compliance, honest empties on negatives, rich senses+examples on positives; p50 1303 ms; RSS 3.7 GB | **CONFIRMED BUNDLE (user 2026-12-25)** |
+
+Comparison anchors: official qwen3-4b-q4km (2.50 GB, RSS 4.0) is now DOMINATED
+by UD-Q3_K_XL — smaller file, lower RSS, equal-or-better translation. Official
+qwen3.5-4b (3.03 GB, RSS 6.5) retains the best idiom/literary elegance and
+remains an optional quality upgrade, not bundled in V1.
+
+**The honest floor is ~2.1 GB**: below it, models either cannot produce valid
+structured output (IQ1_S) or fabricate dictionary content for non-existent
+words (IQ2_M) — both disqualifying for a provenance-disciplined dictionary.
+Raw schema compliance alone is NOT sufficient evidence: IQ2_M scored 14/14 on
+translation while failing the honesty gate. Negative-control cases are load-
+bearing in the seed suite for exactly this reason.
+
+Provenance & obligations: revision pinned above; SHA-256s recorded in
+`scripts/download_models.py` profiles and results JSONs; Apache-2.0 weights —
+redistribution OK with license text + attribution (THIRD_PARTY_NOTICES at M3
+packaging). UD quants are mixed-precision: re-verify on llama.cpp upgrades.
+
+Remaining wiring (M3 delivery): the release manifest + settings module must
+point the shipping default profile at `eval-qwen3-4b-ud-q3kxl` (the dev entry
+currently resolves `default_profile()`); promote/rename the profile id when
+the manifest lands.
 
 ## Runtime pinning status
 

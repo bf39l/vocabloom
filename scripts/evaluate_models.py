@@ -76,6 +76,10 @@ PROFILE_CHAT_KWARGS: dict[str, dict[str, bool]] = {
     "qwen3-4b-q4km": {"enable_thinking": False},
     "qwen3.5-4b-q4km": {"enable_thinking": False},
     "qwen3-1.7b-q8_0": {"enable_thinking": False},
+    # Eval-only community candidates (same Qwen3 base → same template flag):
+    "eval-qwen3-4b-ud-iq1s": {"enable_thinking": False},
+    "eval-qwen3-4b-ud-iq2m": {"enable_thinking": False},
+    "eval-qwen3-4b-ud-q3kxl": {"enable_thinking": False},
 }
 
 

@@ -30,7 +30,11 @@ MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
 @dataclass(frozen=True, slots=True)
 class ModelProfile:
-    """A pinned official GGUF artifact (metadata verified 2026-12-25)."""
+    """A pinned GGUF artifact — official or vetted community conversion.
+
+    Metadata (revision, size, SHA-256) is verified at pin time; eval-only
+    candidates are marked in ``notes`` and are not shipping-manifest entries.
+    """
 
     profile_id: str
     repo: str
@@ -73,10 +77,49 @@ PROFILES: tuple[ModelProfile, ...] = (
         expected_size=1_834_426_016,
         expected_sha256=("061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"),
         license_id="apache-2.0",
-        notes="Official Qwen GGUF; Q8_0 is the ONLY official quantization "
-        "(community Q4_K_M excluded by official-only policy). Lite candidate "
-        "for low-memory machines — benchmarked 2026-12-25, see "
+        notes="Official Qwen GGUF; Q8_0 is the ONLY official quantization. "
+        "Lite candidate for low-memory machines — benchmarked 2026-12-25, see "
         "docs/model-evaluation.md.",
+    ),
+    # -- Eval-only community candidates (M3 bundling investigation) ------------
+    # Official-only policy withdrawn by user 2026-12-25; these probe the
+    # quality-vs-size curve of the proven Qwen3-4B base at smaller quants.
+    ModelProfile(
+        profile_id="eval-qwen3-4b-ud-iq1s",
+        repo="unsloth/Qwen3-4B-GGUF",
+        revision="22c9fc8a8c7700b76a1789366280a6a5a1ad1120",
+        filename="Qwen3-4B-UD-IQ1_S.gguf",
+        expected_size=1_083_150_112,
+        expected_sha256=("bdc1138cb754d50dd4cc226597d307dd1f011710a8ddf8c68bb25e7fd215e470"),
+        license_id="apache-2.0",
+        notes="DEAD END (measured 2026-12-25): no structured-output capability "
+        "(0/14 translation compliance, 0/18 lookup senses). Smallest-bundle "
+        "probe; kept for the record.",
+    ),
+    ModelProfile(
+        profile_id="eval-qwen3-4b-ud-iq2m",
+        repo="unsloth/Qwen3-4B-GGUF",
+        revision="22c9fc8a8c7700b76a1789366280a6a5a1ad1120",
+        filename="Qwen3-4B-UD-IQ2_M.gguf",
+        expected_size=1_532_931_872,
+        expected_sha256=("c9ae27462f4edf0fdce39d41f6c129be7907d1c4ebe26c1298b30bc1bbac6c9f"),
+        license_id="apache-2.0",
+        notes="DISQUALIFIED (measured 2026-12-25): hallucinates senses for "
+        "invented words + silent typo-correction — violates §7 honesty "
+        "discipline despite passing raw compliance. Size-curve probe.",
+    ),
+    ModelProfile(
+        profile_id="eval-qwen3-4b-ud-q3kxl",
+        repo="unsloth/Qwen3-4B-GGUF",
+        revision="22c9fc8a8c7700b76a1789366280a6a5a1ad1120",
+        filename="Qwen3-4B-UD-Q3_K_XL.gguf",
+        expected_size=2_131_692_832,
+        expected_sha256=("fd11f2a0741a8bad10d6892bac438326460844c09d8eaeb27419fb89360c8f55"),
+        license_id="apache-2.0",
+        notes="CONFIRMED M3 BUNDLE MODEL (user 2026-12-25): passes lookup + "
+        "translation gates with honest behavior; lowest RSS of any gate-passer. "
+        "Evidence: docs/model-evaluation.md. Unsloth dynamic 3-bit-class quant "
+        "of the Qwen3-4B base.",
     ),
 )
 

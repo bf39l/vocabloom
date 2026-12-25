@@ -68,13 +68,18 @@ worker's `failed` signal is reserved for exceptions escaping the coordinator
 **How to apply:** M1 translation/history workers follow the same pattern; never
 mutate widgets off the UI thread.
 
-## Official-models-only policy (user decision 2026-12-25)
+## Official-models-only policy — WITHDRAWN 2026-12-25 (superseded below)
 
-**Why:** User directed "update plan only use official models" during M0 benchmark
-setup. Only first-party artifacts are benchmarked/shipped: Qwen-org repos or the
-ggml-org conversions sanctioned by plan §4. Community GGUF conversions (unsloth,
-lmstudio-community, …) are excluded unless explicitly approved; a candidate
-without an official conversion is deferred, not substituted.
+**Original Why:** User directed "update plan only use official models" during M0
+benchmark setup. Only first-party artifacts were benchmarked/shipped: Qwen-org
+repos or the ggml-org conversions sanctioned by plan §4.
+
+**Withdrawal:** During M3 bundling discussion (translation benchmark), user said
+"try some community models? withdraw the official models only" — community
+conversions and non-official model families are now in scope for evaluation and
+bundling. Licensing/redistribution due diligence still applies per candidate
+(weights license must permit redistribution; conversion repo terms noted).
+Original M0 evidence (official candidates) remains valid as measured history.
 
 **Effect:** Qwen3.5-2B and Qwen3-4B-Instruct-2507 have NO first-party GGUF in
 this environment (verified via HF API + search 2026-12-25) → deferred. Benchmark
@@ -82,9 +87,11 @@ covers qwen3.5-4b-q4km (ggml-org) and qwen3-4b-q4km (Qwen), both Apache-2.0.
 Resolved metadata pinned in `docs/model-evaluation.md` and
 `scripts/download_models.py`.
 
-**How to apply:** Never download or ship a community conversion without asking
-the user first. If an official conversion for a deferred candidate appears
-upstream, revisit then.
+**How to apply (superseded):** Community models may be evaluated and bundled
+after per-candidate license verification; record the verification evidence in
+docs/data-licenses.md or docs/model-evaluation.md before shipping. Deferred
+candidates (Qwen3.5-2B, Qwen3-4B-Instruct-2507) may now be reconsidered via
+community conversions if they pass gates.
 
 ## V1 primary model: qwen3.5-4b-q4km (user-confirmed 2026-12-25)
 
@@ -101,6 +108,10 @@ core meaning. Do NOT advertise for 8 GB systems: measured peak RSS 6.5 GB
 
 **Fallback:** qwen3-4b-q4km (p50 1229ms, RSS 4.0GB, strict honest empties) for
 low-memory machines.
+
+**Update 2026-12-25 (M3 bundling):** superseded as the SHIPPING model — user
+confirmed UD-Q3_K_XL community quant as the release bundle (entry below);
+qwen3.5-4b remains an optional quality upgrade, not bundled in V1.
 
 **How to apply:** M1 wires LlamaServerProvider with chat_template_kwargs
 {"enable_thinking": False} for this profile; release manifest (M3) must carry
@@ -156,6 +167,31 @@ API key per launch via `--api-key-file` (0600), never argv (`ps` visibility).
 Stale sockets unlinked before bind (orphan recovery). Unit tests inject fake
 spawn/probe/clock — CI never launches binaries or binds sockets. Plan §10
 amended accordingly.
+
+## M3 bundle model: UD-Q3_K_XL community quant (user-confirmed 2026-12-25)
+
+**Why:** User withdrew official-only policy and asked for the best small model
+for EN↔CN translation. Measured BOTH gates on three unsloth quants of the
+proven Qwen3-4B base: IQ1_S (1.08 GB) dead — no structured output; IQ2_M
+(1.53 GB) disqualified — hallucinates senses for invented words + silent
+typo-correction (§7 honesty violation despite 14/14 raw compliance); UD-Q3_K_XL
+(2.13 GB) passes both with honest behavior, best polysemy translation of six
+models tested, lowest RSS of any gate-passer (3.7 GB → fits 8 GB machines).
+Dominates official qwen3-4b on size and RAM at equal-or-better quality.
+Evidence: docs/model-evaluation.md + docs/evaluation-results/m2-*20261225*.json.
+
+**Conditions:** Pin revision `22c9fc8a…` + sha256 `fd11f2a0…`
+(scripts/download_models.py); Apache-2.0 attribution in THIRD_PARTY_NOTICES at
+packaging; re-verify the UD quant on llama.cpp upgrades (mixed precision).
+qwen3.5-4b official = optional quality upgrade (not bundled); qwen3-4b official
++ 1.7B deferred/superseded by this evidence.
+
+**How to apply:** M3 manifest/settings point the shipping default at the
+Q3_K_XL profile; dev `default_profile()` switch is part of that work, not done
+yet. Lesson recorded: raw schema compliance is NOT sufficient gate evidence —
+negative-control cases caught IQ2_M's hallucination.
+
+Related: [[m2-status]], docs/model-evaluation.md, official-models-only entry above (withdrawn)
 
 ## Lite model candidate: Qwen3-1.7B-Q8_0 benchmarked — FAILS gate (2026-12-25)
 
