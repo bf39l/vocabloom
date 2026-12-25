@@ -21,8 +21,24 @@ SYSTEM_PROMPT_V1 = (
     "requested schema and nothing else."
 )
 
+#: Prompt template lineage — part of every §12 cache key. Bump when any
+#: shipped template changes semantics.
+PROMPT_VERSION = "v1"
+
 #: Bounded output budget for a single word lookup (plan §4: small bounded budgets).
 LOOKUP_MAX_OUTPUT_TOKENS = 512
+
+#: Fixed role/system instruction shared by translation generations (v1).
+TRANSLATION_SYSTEM_PROMPT_V1 = (
+    "You are a bilingual English-Chinese translation assistant running offline on the user's "
+    "device. Translate the given text faithfully and naturally between English and Chinese. "
+    "Preserve proper nouns, numbers and code-switching where appropriate; do not add "
+    "commentary beyond an optional brief note. Respond with JSON matching the requested "
+    "schema and nothing else."
+)
+
+#: Bounded output budget for a single sentence/paragraph translation.
+TRANSLATION_MAX_OUTPUT_TOKENS = 1024
 
 
 @functools.cache
@@ -64,4 +80,35 @@ class PromptEngine:
             system_prompt=SYSTEM_PROMPT_V1,
             user_prompt=user_prompt,
             max_output_tokens=LOOKUP_MAX_OUTPUT_TOKENS,
+        )
+
+    def render_translation(
+        self, *, text: str, source_language: Language, target_language: Language
+    ) -> GenerationRequest:
+        """Build the sentence-translation request for a supported direction.
+
+        Raises ``ValueError`` for unsupported directions; Traditional Chinese
+        output is deferred until quality testing (plan §1).
+        """
+        if source_language is Language.EN and target_language is Language.ZH_HANS:
+            template_name = "translation/en_zh_v1.txt"
+        elif (
+            source_language in (Language.ZH_HANS, Language.ZH_HANT)
+            and target_language is Language.EN
+        ):
+            template_name = "translation/zh_en_v1.txt"
+        else:
+            raise ValueError(
+                f"unsupported translation direction {source_language!s} -> {target_language!s}"
+            )
+
+        user_prompt = _load_template(template_name).substitute(
+            text=text,
+            source_language=str(source_language),
+            target_language=str(target_language),
+        )
+        return GenerationRequest(
+            system_prompt=TRANSLATION_SYSTEM_PROMPT_V1,
+            user_prompt=user_prompt,
+            max_output_tokens=TRANSLATION_MAX_OUTPUT_TOKENS,
         )

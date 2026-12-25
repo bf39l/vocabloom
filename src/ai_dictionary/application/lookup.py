@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import unicodedata
 
+from ai_dictionary.application.cache import CacheContext, compute_cache_key
 from ai_dictionary.application.prompts import PromptEngine
 from ai_dictionary.domain.consistency import check_lookup_result_consistency
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
+from ai_dictionary.domain.enums import CacheKind, EvidenceKind, Language, LookupStatus
 from ai_dictionary.domain.errors import (
     InvalidModelOutputError,
     InvalidQueryError,
@@ -20,13 +21,19 @@ from ai_dictionary.domain.errors import (
 )
 from ai_dictionary.domain.models import (
     Example,
+    HistoryRecord,
     LexicalEntry,
     LookupResult,
     ModelLookupDraft,
     Origin,
     Sense,
 )
-from ai_dictionary.domain.protocols import LexiconRepository, LLMProvider
+from ai_dictionary.domain.protocols import (
+    HistoryStore,
+    LexiconRepository,
+    LLMProvider,
+    LookupCache,
+)
 
 #: Provenance label for AI-generated content. M3 replaces this with the real
 #: model-manifest profile ID; it is an internal label, never a source claim.
@@ -51,10 +58,16 @@ class LookupCoordinator:
         lexicon: LexiconRepository,
         provider: LLMProvider | None = None,
         prompts: PromptEngine | None = None,
+        history: HistoryStore | None = None,
+        lookup_cache: LookupCache | None = None,
+        cache_context: CacheContext | None = None,
     ) -> None:
         self._lexicon = lexicon
         self._provider = provider
         self._prompts = prompts if prompts is not None else PromptEngine()
+        self._history = history
+        self._lookup_cache = lookup_cache
+        self._cache_context = cache_context
 
     async def lookup(
         self,
@@ -101,6 +114,25 @@ class LookupCoordinator:
             )
 
         check_lookup_result_consistency(result)
+        if (
+            self._history is not None
+            and result.status in (LookupStatus.FOUND, LookupStatus.PARTIAL)
+            and not result.cached
+        ):
+            # §12: only completed successful results reach history; NOT_FOUND,
+            # cancelled and failed lookups never do. Cache replays are skipped —
+            # the original success was already recorded.
+            await self._history.record_history(
+                HistoryRecord(
+                    query=result.query,
+                    title=result.headword,
+                    source_language=result.source_language,
+                    target_language=result.target_language,
+                    kind="lookup",
+                    status=result.status,
+                    result_json=result.model_dump_json(),
+                )
+            )
         return result
 
     # -- assembly helpers ---------------------------------------------------
@@ -149,6 +181,21 @@ class LookupCoordinator:
         target_language: Language,
     ) -> LookupResult:
         """Ask the local model for a draft; never trust it blindly (plan §6)."""
+        cache_key: str | None = None
+        if self._lookup_cache is not None and self._cache_context is not None:
+            # §12 key: query + direction + task + model/prompt/schema/dataset.
+            cache_key = compute_cache_key(
+                task="lookup",
+                query_norm=term,
+                source_language=source_language,
+                target_language=target_language,
+                context=self._cache_context,
+            )
+            cached_json = await self._lookup_cache.get_cached_lookup(cache_key)
+            if cached_json is not None:
+                result = LookupResult.model_validate_json(cached_json)
+                return result.model_copy(update={"cached": True})
+
         assert self._provider is not None  # narrowed by caller
         request = self._prompts.render_lookup(
             term=term, source_language=source_language, target_language=target_language
@@ -189,7 +236,7 @@ class LookupCoordinator:
             for example in draft.examples
         )
         origin = Origin(kind=EvidenceKind.AI_GENERATED, source_id=LOCAL_MODEL_SOURCE_ID)
-        return LookupResult(
+        result = LookupResult(
             query=term,
             headword=draft.headword or term,
             source_language=source_language,
@@ -200,6 +247,13 @@ class LookupCoordinator:
             origins=(origin,),
             caveat="AI-generated explanation without verified dictionary evidence.",
         )
+        if cache_key is not None and self._lookup_cache is not None:
+            # §12: only validated successful results are cached — the failure
+            # paths above returned early without storing anything.
+            await self._lookup_cache.cache_lookup(
+                cache_key, result.model_dump_json(), CacheKind.AI_ONLY
+            )
+        return result
 
     def _not_found(
         self,

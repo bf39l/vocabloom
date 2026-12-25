@@ -18,7 +18,12 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 
+#: Lexicon pack migrations (immutable vocabulary records — plan §12).
 MIGRATIONS_PACKAGE = "ai_dictionary.infrastructure.storage.migrations"
+#: app.sqlite migrations (settings/history/favourites/caches — plan §12).
+#: Kept in a separate package so app-state tables never leak into the
+#: immutable lexicon pack, and each database has its own version lineage.
+MIGRATIONS_APP_PACKAGE = "ai_dictionary.infrastructure.storage.migrations_app"
 _MIGRATION_FILENAME = re.compile(r"^(\d{3})_.+\.sql$")
 
 
@@ -29,11 +34,11 @@ class Migration:
     sql: str
 
 
-def load_migrations() -> tuple[Migration, ...]:
+def load_migrations(package: str = MIGRATIONS_PACKAGE) -> tuple[Migration, ...]:
     """Load packaged migrations sorted by version; fail loudly on bad names."""
-    package = files(MIGRATIONS_PACKAGE)
+    pkg = files(package)
     migrations: list[Migration] = []
-    for item in package.iterdir():
+    for item in pkg.iterdir():
         match = _MIGRATION_FILENAME.match(item.name)
         if match is None:
             raise ValueError(f"unexpected migration file name: {item.name}")
@@ -67,16 +72,17 @@ def current_version(conn: sqlite3.Connection) -> int:
     return version
 
 
-def apply_migrations(conn: sqlite3.Connection) -> int:
+def apply_migrations(conn: sqlite3.Connection, *, package: str = MIGRATIONS_PACKAGE) -> int:
     """Apply pending migrations in order; returns the new schema version.
 
     Each migration runs as its own script followed by a version-row insert.
     A failure mid-migration leaves the database inconsistent — acceptable for
     builds (the pack is rebuilt from scratch) but never run this against user
-    data without a backup strategy.
+    data without a backup strategy. The app-state package is idempotent and
+    safe for user databases (CREATE TABLE IF NOT EXISTS throughout).
     """
     applied = current_version(conn)
-    for migration in load_migrations():
+    for migration in load_migrations(package):
         if migration.version <= applied:
             continue
         conn.executescript(migration.sql)

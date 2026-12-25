@@ -29,3 +29,12 @@ class EvidenceKind(StrEnum):
     LEXICON = "lexicon"
     WEB = "web"
     AI_GENERATED = "ai_generated"
+
+
+class CacheKind(StrEnum):
+    """Cached-result class (plan §12): distinguish offline, grounded and
+    AI-only results; never present a fetched result as local lexicon data."""
+
+    OFFLINE = "offline"
+    GROUNDED = "grounded"
+    AI_ONLY = "ai_only"

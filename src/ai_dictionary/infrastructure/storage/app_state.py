@@ -1,0 +1,285 @@
+"""app.sqlite persistence (plan §12): settings, history, favourites, caches.
+
+Separate database from the immutable lexicon pack. Connections are opened per
+operation so threads never share one; every write is a short transaction and
+no long-running transaction ever touches the UI thread.
+
+§12 storage rules encoded here: only COMPLETED successful results reach
+history/caches (callers invoke record/cache methods after validation —
+cancelled, invalid, failed or incomplete responses are never stored); history
+storage honours the user toggle; no credentials are ever written here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from ai_dictionary.domain.enums import CacheKind, Language
+from ai_dictionary.domain.models import HistoryRecord
+from ai_dictionary.infrastructure.storage.database import (
+    MIGRATIONS_APP_PACKAGE,
+    apply_migrations,
+    connect,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryItem:
+    """Read model for one history row (list display + reopen)."""
+
+    id: int
+    query: str
+    title: str
+    source_language: str
+    target_language: str
+    kind: str
+    status: str
+    result_json: str
+    created_at_utc: str
+
+
+@dataclass(frozen=True, slots=True)
+class FavouriteItem:
+    """Read model for one favourite row."""
+
+    id: int
+    headword: str
+    language: str
+    source_entry_id: str | None
+    note: str | None
+    created_at_utc: str
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class AppStateRepository:
+    """Typed access to app.sqlite (settings/history/favourites/caches).
+
+    Structurally satisfies the domain ``HistoryStore``, ``LookupCache`` and
+    ``TranslationCache`` protocols. All public methods are async (work runs on
+    a worker thread via ``asyncio.to_thread``) so callers never block their
+    event loop on SQLite I/O.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        conn = connect(path)  # creates parent directories as needed
+        try:
+            apply_migrations(conn, package=MIGRATIONS_APP_PACKAGE)
+        finally:
+            conn.close()
+
+    # -- settings ---------------------------------------------------------------
+
+    async def get_setting(self, key: str, default: str | None = None) -> str | None:
+        return await asyncio.to_thread(self._get_setting_sync, key, default)
+
+    def _get_setting_sync(self, key: str, default: str | None) -> str | None:
+        conn = connect(self._path)
+        try:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            return row["value"] if row is not None else default
+        finally:
+            conn.close()
+
+    async def set_setting(self, key: str, value: str) -> None:
+        await asyncio.to_thread(self._set_setting_sync, key, value)
+
+    def _set_setting_sync(self, key: str, value: str) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def history_enabled(self) -> bool:
+        """§12: users can disable history storage; enabled by default."""
+        return await self.get_setting("history_enabled", "1") == "1"
+
+    # -- history ------------------------------------------------------------------
+
+    async def record_history(self, record: HistoryRecord) -> None:
+        """Store one COMPLETED result; no-op when history is disabled (§12)."""
+        if not await self.history_enabled():
+            return
+        await asyncio.to_thread(self._record_history_sync, record)
+
+    def _record_history_sync(self, record: HistoryRecord) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute(
+                """
+                INSERT INTO history (query, title, source_language, target_language,
+                                     kind, status, result_json, created_at_utc)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.query,
+                    record.title,
+                    str(record.source_language),
+                    str(record.target_language),
+                    record.kind,
+                    str(record.status),
+                    record.result_json,
+                    _now(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def list_history(self, limit: int = 50) -> tuple[HistoryItem, ...]:
+        return await asyncio.to_thread(self._list_history_sync, limit)
+
+    def _list_history_sync(self, limit: int) -> tuple[HistoryItem, ...]:
+        conn = connect(self._path)
+        try:
+            rows = conn.execute(
+                "SELECT id, query, title, source_language, target_language, kind,"
+                " status, result_json, created_at_utc FROM history"
+                " ORDER BY created_at_utc DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return tuple(HistoryItem(**dict(row)) for row in rows)
+        finally:
+            conn.close()
+
+    async def delete_history_item(self, item_id: int) -> None:
+        await asyncio.to_thread(self._delete_history_sync, item_id)
+
+    def _delete_history_sync(self, item_id: int) -> None:
+        self._write("DELETE FROM history WHERE id = ?", (item_id,))
+
+    async def clear_history(self, kind: str | None = None) -> None:
+        """Clear all history, or only one kind ('lookup'/'translation')."""
+        if kind is None:
+            await asyncio.to_thread(self._write, "DELETE FROM history", ())
+        else:
+            await asyncio.to_thread(self._write, "DELETE FROM history WHERE kind = ?", (kind,))
+
+    # -- favourites -----------------------------------------------------------------
+
+    async def add_favourite(
+        self,
+        headword: str,
+        language: Language,
+        *,
+        source_entry_id: str | None = None,
+        note: str | None = None,
+    ) -> None:
+        await asyncio.to_thread(self._add_favourite_sync, headword, language, source_entry_id, note)
+
+    def _add_favourite_sync(
+        self,
+        headword: str,
+        language: Language,
+        source_entry_id: str | None,
+        note: str | None,
+    ) -> None:
+        conn = connect(self._path)
+        try:
+            # UNIQUE(headword, language): re-adding an existing favourite is a
+            # no-op rather than an error or duplicate row.
+            conn.execute(
+                "INSERT OR IGNORE INTO favourites"
+                " (headword, language, source_entry_id, note, created_at_utc)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (headword, str(language), source_entry_id, note, _now()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def remove_favourite(self, headword: str, language: Language) -> None:
+        await asyncio.to_thread(
+            self._write,
+            "DELETE FROM favourites WHERE headword = ? AND language = ?",
+            (headword, str(language)),
+        )
+
+    async def list_favourites(self) -> tuple[FavouriteItem, ...]:
+        return await asyncio.to_thread(self._list_favourites_sync)
+
+    def _list_favourites_sync(self) -> tuple[FavouriteItem, ...]:
+        conn = connect(self._path)
+        try:
+            rows = conn.execute(
+                "SELECT id, headword, language, source_entry_id, note, created_at_utc"
+                " FROM favourites ORDER BY created_at_utc DESC, id DESC"
+            ).fetchall()
+            return tuple(FavouriteItem(**dict(row)) for row in rows)
+        finally:
+            conn.close()
+
+    # -- caches (§12 keys computed by application.cache.compute_cache_key) ----------
+
+    async def get_cached_lookup(self, cache_key: str) -> str | None:
+        return await asyncio.to_thread(self._get_cached_sync, "lookup_cache", cache_key)
+
+    async def cache_lookup(self, cache_key: str, result_json: str, kind: CacheKind) -> None:
+        await asyncio.to_thread(
+            self._put_cached_sync, "lookup_cache", cache_key, result_json, str(kind)
+        )
+
+    async def get_cached_translation(self, cache_key: str) -> str | None:
+        return await asyncio.to_thread(self._get_cached_sync, "translation_cache", cache_key)
+
+    async def cache_translation(self, cache_key: str, result_json: str) -> None:
+        await asyncio.to_thread(
+            self._put_cached_sync, "translation_cache", cache_key, result_json, None
+        )
+
+    def _get_cached_sync(self, table: str, cache_key: str) -> str | None:
+        # ``table`` is always an internal constant from this module, never user
+        # input; the key itself is parameterised.
+        conn = connect(self._path)
+        try:
+            row = conn.execute(
+                f"SELECT result_json FROM {table} WHERE cache_key = ?", (cache_key,)
+            ).fetchone()
+            return row["result_json"] if row is not None else None
+        finally:
+            conn.close()
+
+    def _put_cached_sync(
+        self, table: str, cache_key: str, result_json: str, kind: str | None = None
+    ) -> None:
+        # ``table`` is always an internal constant from this module; values are
+        # parameterised.
+        conn = connect(self._path)
+        try:
+            if kind is None:
+                conn.execute(
+                    f"INSERT OR REPLACE INTO {table}"
+                    " (cache_key, result_json, created_at_utc) VALUES (?, ?, ?)",
+                    (cache_key, result_json, _now()),
+                )
+            else:
+                conn.execute(
+                    f"INSERT OR REPLACE INTO {table}"
+                    " (cache_key, result_json, kind, created_at_utc) VALUES (?, ?, ?, ?)",
+                    (cache_key, result_json, kind, _now()),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    # -- shared write helper -----------------------------------------------------------
+
+    def _write(self, sql: str, params: tuple[object, ...]) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute(sql, params)
+            conn.commit()
+        finally:
+            conn.close()

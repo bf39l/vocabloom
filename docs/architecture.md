@@ -29,6 +29,23 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 - `scripts/build_lexicon.py` — pinned-hash verification → migrations → batched
   import with provenance stamps (`source_id`, deterministic entry IDs) → stats.
   Dev build: ~896k entries (125,640 CC-CEDICT + 770,611 ECDICT), 0 rejected.
+- `src/ai_dictionary/infrastructure/storage/app_state.py` +
+  `migrations_app/` — **app.sqlite** (plan §12): settings, history,
+  favourites, lookup/translation caches in a SEPARATE database from the
+  immutable lexicon pack (own migration package + version lineage). Per-
+  operation connections (threads never share one); short transactions only.
+  §12 rules encoded: only completed successful results are stored; history
+  honours the user toggle; cache keys = sha256 over query normalization +
+  direction + task + model fingerprint + prompt version + schema version +
+  dataset version (`application/cache.py`) — any component bump invalidates.
+- `src/ai_dictionary/application/translation.py` — TranslationCoordinator:
+  structured-output sentence translation with offline caching, honest
+  never-cached failures, AI_GENERATED provenance labelling (§12), and history
+  recording on validated success only. Versioned prompt templates under
+  `resources/prompts/translation/`; `PROMPT_VERSION` feeds cache keys.
+- Coordinator wiring: lookups record history (FOUND/PARTIAL, never replays);
+  model-generated results are cached under the full §12 key and replayed with
+  `cached=True`. Bootstrap composes both coordinators + app-state adapters.
 - `src/ai_dictionary/infrastructure/runtime/` — managed llama-server lifecycle
   (plan §10): `ServerManager` state machine (UNINSTALLED/READY/STARTING/
   RUNNING/STOPPING/ERROR; DOWNLOADING reserved for M3) serving on a **UNIX
@@ -55,9 +72,10 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 
 ## Not yet implemented (by milestone)
 
-- M1 (remaining): translation view; history/cache/favourites; UI provenance
-  labels for lexical vs AI results. Coordinator wiring + managed runtime are
-  done (lemma fallback, real-lexicon bootstrap, UDS sidecar lifecycle).
+- M1 (remaining): the Qt views themselves — Dictionary/Translate/History tabs,
+  provenance status display (§11), copy/cancel wiring. Backend is complete:
+  translation use case, history/favourites/cache persistence, managed runtime,
+  lemma fallback, real-lexicon bootstrap.
 - M2: lookup coordinator retrieval policy, Wiktionary evidence fetcher, consent
   flow, grounded synthesis with validated evidence IDs.
 - M3: model download/verification/lifecycle UI; offline installer packaging.

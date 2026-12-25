@@ -8,11 +8,12 @@ from typing import Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
 
-from ai_dictionary.domain.enums import Language
+from ai_dictionary.domain.enums import CacheKind, Language
 from ai_dictionary.domain.models import (
     EvidenceRecord,
     FetchDictionaryEvidenceRequest,
     GenerationRequest,
+    HistoryRecord,
     LexicalEntry,
 )
 
@@ -58,3 +59,32 @@ class EvidenceFetcher(Protocol):
     async def fetch(
         self, request: FetchDictionaryEvidenceRequest
     ) -> tuple[EvidenceRecord, ...]: ...
+
+
+@runtime_checkable
+class HistoryStore(Protocol):
+    """Append-only history of COMPLETED lookups/translations (plan §12).
+
+    Implementations must never store cancelled, invalid, failed or incomplete
+    responses; the toggle for disabling history storage lives inside them.
+    """
+
+    async def record_history(self, record: HistoryRecord) -> None: ...
+
+
+@runtime_checkable
+class LookupCache(Protocol):
+    """Offline lookup-result cache keyed by the full §12 component set."""
+
+    async def get_cached_lookup(self, cache_key: str) -> str | None: ...
+
+    async def cache_lookup(self, cache_key: str, result_json: str, kind: CacheKind) -> None: ...
+
+
+@runtime_checkable
+class TranslationCache(Protocol):
+    """Offline translation-result cache keyed by the full §12 component set."""
+
+    async def get_cached_translation(self, cache_key: str) -> str | None: ...
+
+    async def cache_translation(self, cache_key: str, result_json: str) -> None: ...

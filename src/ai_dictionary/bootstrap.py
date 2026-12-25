@@ -1,16 +1,20 @@
 """Composition root: constructs and injects adapters (plan §5).
 
-Milestone M0 wires test/demo doubles only; real lexical ingestion (M1), the
-managed llama-server provider (M1) and retrieval (M2) replace these later.
+Milestone M0 wired test/demo doubles only; M1 adds the real lexical repository,
+the managed llama-server provider and app-state persistence (history/caches,
+plan §12). Retrieval (M2) and release manifests (M3) extend this further.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ai_dictionary.application.cache import CacheContext
 from ai_dictionary.application.lookup import LookupCoordinator
 from ai_dictionary.application.prompts import PromptEngine
+from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.protocols import LexiconRepository, LLMProvider
+from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +23,7 @@ class ApplicationServices:
 
     lexicon: LexiconRepository
     coordinator: LookupCoordinator
+    translation: TranslationCoordinator
 
 
 def build_services(
@@ -26,11 +31,33 @@ def build_services(
     lexicon: LexiconRepository,
     provider: LLMProvider | None = None,
     prompts: PromptEngine | None = None,
+    app_state: AppStateRepository | None = None,
+    cache_context: CacheContext | None = None,
 ) -> ApplicationServices:
     """Construct the application graph.
 
     ``provider=None`` means dictionary-only mode: lookups never touch a model
     and unknown terms are reported honestly as not found (plan §11).
+
+    ``app_state`` (when provided) wires history recording and the offline
+    lookup/translation caches per plan §12; ``cache_context`` supplies the
+    model/prompt/schema/dataset components of every cache key. Without a
+    cache context, caching is disabled even if storage exists.
     """
-    coordinator = LookupCoordinator(lexicon=lexicon, provider=provider, prompts=prompts)
-    return ApplicationServices(lexicon=lexicon, coordinator=coordinator)
+    engine = prompts if prompts is not None else PromptEngine()
+    coordinator = LookupCoordinator(
+        lexicon=lexicon,
+        provider=provider,
+        prompts=engine,
+        history=app_state,
+        lookup_cache=app_state,
+        cache_context=cache_context,
+    )
+    translation = TranslationCoordinator(
+        provider=provider,
+        prompts=engine,
+        cache=app_state,
+        history=app_state,
+        cache_context=cache_context,
+    )
+    return ApplicationServices(lexicon=lexicon, coordinator=coordinator, translation=translation)

@@ -9,6 +9,8 @@ Rules encoded here:
   verified metadata (see :class:`Origin`).
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
@@ -101,16 +103,64 @@ class LookupResult(DomainModel):
     target_language: Language
     status: LookupStatus
     senses: tuple[Sense, ...] = Field(default=(), max_length=12)
-    ipa: str | None = Field(default=None, max_length=64)
+    # Mirrors the curated-layer limit (measured source max 62; LexicalEntry
+    # allows 128) so real records never fail display validation.
+    ipa: str | None = Field(default=None, max_length=128)
     pinyin: str | None = Field(default=None, max_length=128)
     examples: tuple[Example, ...] = Field(default=(), max_length=5)
     origins: tuple[Origin, ...] = Field(default=(), max_length=32)
     caveat: str | None = Field(default=None, max_length=500)
+    #: True when served from the offline cache (§12 distinction).
+    cached: bool = False
+
+
+class TranslationResult(DomainModel):
+    """Final typed result of a translation; the only object the UI renders."""
+
+    source_text: str = Field(min_length=1, max_length=4096)
+    source_language: Language
+    target_language: Language
+    #: Reuses LookupStatus semantics: FOUND / NOT_FOUND (PARTIAL unused —
+    #: M1 translations are all-or-nothing).
+    status: LookupStatus
+    translation: str | None = Field(default=None, max_length=4096)
+    note: str | None = Field(default=None, max_length=500)
+    caveat: str | None = Field(default=None, max_length=500)
+    #: Provenance for display (§12): M1 translations are always AI_GENERATED
+    #: — never presented as verified lexical data.
+    evidence_kind: EvidenceKind = EvidenceKind.AI_GENERATED
+    cached: bool = False
+
+
+class HistoryRecord(DomainModel):
+    """One COMPLETED lookup/translation entry destined for history storage.
+
+    §12 forbids storing cancelled, invalid, failed or incomplete responses —
+    callers construct this only after a validated successful result.
+    """
+
+    query: str = Field(min_length=1, max_length=4096)
+    #: Headword for lookups; source text (truncated) for translations.
+    title: str = Field(min_length=1, max_length=256)
+    source_language: Language
+    target_language: Language
+    kind: Literal["lookup", "translation"]
+    status: LookupStatus
+    #: Serialized typed result (LookupResult / TranslationResult) for reopen.
+    result_json: str = Field(min_length=1, max_length=1_048_576)
 
 
 # ---------------------------------------------------------------------------
 # Model-facing request and DTOs (the only shapes a model may produce)
 # ---------------------------------------------------------------------------
+
+
+class TranslationDraft(DomainModel):
+    """What the model may produce for a translation task (§6 bounded DTO)."""
+
+    translation: str = Field(min_length=1, max_length=4096)
+    #: Brief usage/literal note; never a second translation.
+    note: str | None = Field(default=None, max_length=500)
 
 
 class GenerationRequest(DomainModel):

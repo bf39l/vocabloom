@@ -1,0 +1,5 @@
+Translate the following English text into natural, faithful Simplified Chinese.
+Keep proper nouns, numbers and any code-switching appropriate to the context.
+
+Text:
+${text}

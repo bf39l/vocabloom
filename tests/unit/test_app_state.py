@@ -1,0 +1,281 @@
+"""Unit tests for app.sqlite persistence and §12 cache keys.
+
+Covers migration separation (app-state tables never leak into the lexicon
+pack), settings/history toggle, history CRUD ordering, favourite dedup,
+cache round-trips, and cache-key sensitivity to every mandated component.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ai_dictionary.application.cache import CacheContext, compute_cache_key
+from ai_dictionary.domain.enums import CacheKind, Language, LookupStatus
+from ai_dictionary.domain.models import HistoryRecord
+from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
+from ai_dictionary.infrastructure.storage.database import (
+    MIGRATIONS_APP_PACKAGE,
+    load_migrations,
+)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> AppStateRepository:
+    return AppStateRepository(tmp_path / "app.sqlite")
+
+
+def _record(query: str = "resilient", kind: str = "lookup") -> HistoryRecord:
+    return HistoryRecord(
+        query=query,
+        title=query,
+        source_language=Language.EN,
+        target_language=Language.ZH_HANS,
+        kind=kind,  # type: ignore[arg-type]
+        status=LookupStatus.FOUND,
+        result_json='{"stub": true}',
+    )
+
+
+# -- migration separation ---------------------------------------------------------
+
+
+def test_app_migrations_are_separate_from_lexicon_pack() -> None:
+    lexicon = load_migrations()
+    app = load_migrations(MIGRATIONS_APP_PACKAGE)
+    assert [m.version for m in lexicon] == [1]  # only the lexicon init
+    assert [m.name for m in app] == ["001_app_state_init.sql"]
+    # App-state migrations must never create lexicon-pack tables.
+    assert not any("CREATE TABLE IF NOT EXISTS entries" in m.sql for m in app)
+
+
+def test_fresh_db_gets_full_schema(tmp_path: Path) -> None:
+    # Parent directories are created on demand; the file exists after init.
+    AppStateRepository(tmp_path / "nested" / "app.sqlite")
+    assert (tmp_path / "nested" / "app.sqlite").is_file()
+
+
+# -- settings + history toggle ------------------------------------------------------
+
+
+async def test_history_toggle_disables_storage(repo: AppStateRepository) -> None:
+    await repo.set_setting("history_enabled", "0")
+    assert await repo.history_enabled() is False
+
+    await repo.record_history(_record())
+    assert await repo.list_history() == ()  # nothing stored while disabled
+
+    await repo.set_setting("history_enabled", "1")
+    assert await repo.history_enabled() is True
+    await repo.record_history(_record())
+    assert len(await repo.list_history()) == 1
+
+
+async def test_settings_round_trip_and_default(repo: AppStateRepository) -> None:
+    assert await repo.get_setting("missing", "fallback") == "fallback"
+    await repo.set_setting("k", "v1")
+    await repo.set_setting("k", "v2")  # upsert, no duplicate rows
+    assert await repo.get_setting("k") == "v2"
+
+
+# -- history CRUD ---------------------------------------------------------------------
+
+
+async def test_history_ordering_delete_and_clear(repo: AppStateRepository) -> None:
+    for i in range(3):
+        await repo.record_history(_record(query=f"word{i}"))
+
+    items = await repo.list_history()
+    assert [item.query for item in items] == ["word2", "word1", "word0"]  # newest first
+
+    await repo.delete_history_item(items[0].id)
+    remaining = await repo.list_history()
+    assert len(remaining) == 2
+    assert all(item.id != items[0].id for item in remaining)
+
+    await repo.clear_history()
+    assert await repo.list_history() == ()
+
+
+async def test_clear_history_by_kind(repo: AppStateRepository) -> None:
+    await repo.record_history(_record(query="resilient", kind="lookup"))
+    await repo.record_history(_record(query="你好世界", kind="translation"))
+
+    await repo.clear_history(kind="translation")
+    items = await repo.list_history()
+    assert len(items) == 1
+    assert items[0].kind == "lookup"
+
+
+async def test_result_json_round_trips(repo: AppStateRepository) -> None:
+    await repo.record_history(_record())
+    item = (await repo.list_history())[0]
+    assert item.result_json == '{"stub": true}'
+    assert item.source_language == "en"
+    assert item.target_language == "zh-Hans"
+
+
+# -- favourites ------------------------------------------------------------------------
+
+
+async def test_favourites_dedup_and_remove(repo: AppStateRepository) -> None:
+    await repo.add_favourite("run", Language.EN, source_entry_id="ecdict:123")
+    await repo.add_favourite("run", Language.EN)  # UNIQUE → no-op, not an error
+    items = await repo.list_favourites()
+    assert len(items) == 1
+    assert items[0].headword == "run"
+
+    await repo.remove_favourite("run", Language.EN)
+    assert await repo.list_favourites() == ()
+
+
+# -- caches ------------------------------------------------------------------------------
+
+
+async def test_lookup_cache_round_trip(repo: AppStateRepository) -> None:
+    assert await repo.get_cached_lookup("k1") is None
+    await repo.cache_lookup("k1", '{"status": "partial"}', CacheKind.AI_ONLY)
+    assert await repo.get_cached_lookup("k1") == '{"status": "partial"}'
+    # Replace semantics on re-put.
+    await repo.cache_lookup("k1", '{"v": 2}', CacheKind.OFFLINE)
+    assert await repo.get_cached_lookup("k1") == '{"v": 2}'
+
+
+async def test_translation_cache_round_trip(repo: AppStateRepository) -> None:
+    assert await repo.get_cached_translation("t1") is None
+    await repo.cache_translation("t1", '{"translation": "你好"}')
+    assert await repo.get_cached_translation("t1") == '{"translation": "你好"}'
+
+
+# -- §12 cache-key sensitivity ---------------------------------------------------------------
+
+
+def _context(
+    model_fingerprint: str = "qwen3.5-4b-q4km",
+    prompt_version: str = "v1",
+    schema_version: int = 1,
+    dataset_version: str = "dev-20261225",
+) -> CacheContext:
+    return CacheContext(
+        model_fingerprint=model_fingerprint,
+        prompt_version=prompt_version,
+        schema_version=schema_version,
+        dataset_version=dataset_version,
+    )
+
+
+def _key(
+    *,
+    task: str = "lookup",
+    query_norm: str = "resilient",
+    source_language: Language = Language.EN,
+    target_language: Language = Language.ZH_HANS,
+    context: CacheContext | None = None,
+) -> str:
+    return compute_cache_key(
+        task=task,
+        query_norm=query_norm,
+        source_language=source_language,
+        target_language=target_language,
+        context=context if context is not None else _context(),
+    )
+
+
+def test_cache_key_is_deterministic() -> None:
+    assert _key() == _key()
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"task": "translate"},
+        {"query_norm": "Resilient"},
+        {"source_language": Language.ZH_HANS},
+        {"target_language": Language.EN},
+        {"context": _context(model_fingerprint="qwen3-1.7b-q8_0")},
+        {"context": _context(prompt_version="v2")},
+        {"context": _context(schema_version=2)},
+        {"context": _context(dataset_version="dev-20270101")},
+    ],
+)
+def test_cache_key_changes_with_every_mandated_component(
+    changed: dict[str, Any],
+) -> None:
+    # §12: any component change must invalidate — no stale cross-version hits.
+    assert _key() != _key(**changed)
+
+
+# -- coordinator integration (real repository, fake lexicon/provider) -------------------
+
+
+class CountingProvider:
+    """Wraps a provider to count generate() calls (cache-hit verification)."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+        self.calls = 0
+
+    async def generate(self, request: object, response_model: object) -> object:
+        self.calls += 1
+        return await self._inner.generate(request, response_model)  # type: ignore[attr-defined]
+
+    async def close(self) -> None:
+        pass
+
+
+async def test_found_lookup_recorded_not_found_never(tmp_path: Path) -> None:
+    from ai_dictionary.application.lookup import LookupCoordinator
+    from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
+
+    repo = AppStateRepository(tmp_path / "app.sqlite")
+    coordinator = LookupCoordinator(
+        lexicon=InMemoryLexiconRepository(entries=DEMO_ENTRIES), history=repo
+    )
+
+    result = await coordinator.lookup(
+        "run", source_language=Language.EN, target_language=Language.ZH_HANS
+    )
+    assert result.status is LookupStatus.FOUND
+    items = await repo.list_history()
+    assert len(items) == 1
+    assert items[0].kind == "lookup"
+    assert items[0].title == "run"
+
+    # NOT_FOUND never reaches history (§12).
+    await coordinator.lookup(
+        "zzzunknown", source_language=Language.EN, target_language=Language.ZH_HANS
+    )
+    assert len(await repo.list_history()) == 1
+
+
+async def test_ai_lookup_cached_and_recorded_once(tmp_path: Path) -> None:
+    from ai_dictionary.application.lookup import LookupCoordinator
+    from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
+    from ai_dictionary.testing.fakes import FakeLLMProvider, InMemoryLexiconRepository
+
+    repo = AppStateRepository(tmp_path / "app.sqlite")
+    draft = ModelLookupDraft(headword="flurb", senses=(ModelSenseDraft(meaning_zh=("测试",)),))
+    provider = CountingProvider(FakeLLMProvider(drafts=(draft,)))
+    coordinator = LookupCoordinator(
+        lexicon=InMemoryLexiconRepository(),
+        provider=provider,  # type: ignore[arg-type]
+        lookup_cache=repo,
+        cache_context=_context(model_fingerprint="test-model"),
+        history=repo,
+    )
+
+    first = await coordinator.lookup(
+        "flurbleshooted", source_language=Language.EN, target_language=Language.ZH_HANS
+    )
+    assert first.status is LookupStatus.PARTIAL  # AI-only is never "verified found"
+    assert not first.cached
+
+    second = await coordinator.lookup(
+        "flurbleshooted", source_language=Language.EN, target_language=Language.ZH_HANS
+    )
+    assert second.cached  # served from the offline cache
+    assert provider.calls == 1  # model consulted exactly once
+    # History holds the original success only — replays are not re-recorded.
+    assert len(await repo.list_history()) == 1

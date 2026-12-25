@@ -11,12 +11,19 @@ model or dataset.
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from platformdirs import user_data_dir
 from PySide6.QtWidgets import QApplication
 
+from ai_dictionary.application.cache import (
+    DOMAIN_SCHEMA_VERSION,
+    CacheContext,
+)
+from ai_dictionary.application.prompts import PROMPT_VERSION
 from ai_dictionary.bootstrap import build_services
 from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
 from ai_dictionary.domain.protocols import LexiconRepository
@@ -26,6 +33,7 @@ from ai_dictionary.infrastructure.runtime import (
     ServerManager,
     default_profile,
 )
+from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 from ai_dictionary.testing.fakes import DEMO_ENTRIES, FakeLLMProvider, InMemoryLexiconRepository
 from ai_dictionary.ui.main_window import MainWindow
 
@@ -71,6 +79,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     else:
         provider = None
+        model_fingerprint = "dictionary-only"
         if not args.no_ai:
             # Managed lifecycle (plan §10): the sidecar starts on demand over a
             # UNIX domain socket and unloads when idle. Non-thinking mode is
@@ -83,6 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 provider = ManagedProvider(
                     manager, chat_template_kwargs=profile.chat_template_kwargs
                 )
+                model_fingerprint = profile.profile_id
             else:
                 print(
                     "warning: no pinned model/runtime installed; AI enrichment "
@@ -102,7 +112,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             lexicon = InMemoryLexiconRepository()
-        services = build_services(lexicon=lexicon, provider=provider)
+
+        # User-state storage (plan §12): history/favourites/caches live in a
+        # separate app.sqlite under the platform user-data dir — never inside
+        # the immutable lexical pack. Unavailable storage degrades honestly.
+        app_state: AppStateRepository | None = None
+        try:
+            app_state = AppStateRepository(
+                Path(user_data_dir("ai-dictionary", "AI Dictionary")) / "app.sqlite"
+            )
+        except (OSError, sqlite3.Error) as exc:
+            print(
+                f"warning: user-state storage unavailable ({exc}); history and cache disabled",
+                file=sys.stderr,
+            )
+
+        cache_context = None
+        if app_state is not None:
+            cache_context = CacheContext(
+                model_fingerprint=model_fingerprint,
+                prompt_version=PROMPT_VERSION,
+                schema_version=DOMAIN_SCHEMA_VERSION,
+                # TODO(M3): stamp the real dataset version from the lexical
+                # pack / release manifest so rebuilt packs invalidate caches.
+                dataset_version="dev-20261225",
+            )
+
+        services = build_services(
+            lexicon=lexicon,
+            provider=provider,
+            app_state=app_state,
+            cache_context=cache_context,
+        )
 
     app = QApplication(list(sys.argv[:1]))
     window = MainWindow(

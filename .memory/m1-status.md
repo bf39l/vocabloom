@@ -38,8 +38,18 @@ type: checkpoint
       `ManagedProvider` with credential-rotation client rebuild; graceful app
       exit via worker close hook. Validated against real b13698 over UDS;
       18 unit tests use injected fakes — CI never launches binaries/ports.
-- [ ] Translation view, history/cache/favourites, offline cache rules (§12).
-- [ ] UI provenance labels (lexical vs AI_GENERATED status display).
+- [x] **Persistence + translation backend** (§11/§12): app.sqlite in a
+      separate migration package (`migrations_app/`) — settings/history/
+      favourites/lookup+translation caches; per-op connections, short txns.
+      §12 cache keys (sha256 over query+direction+task+model fingerprint+
+      prompt/schema/dataset versions) via `application/cache.py`; only
+      completed successes stored; history toggle honoured; cache replays not
+      re-recorded. TranslationCoordinator + versioned templates +
+      AI_GENERATED provenance; honest never-cached failures. Coordinator
+      records lookup history + caches model results (`cached=True` replay).
+      Smoke-verified end-to-end on real lexicon (135 tests green).
+- [ ] **Qt views**: Dictionary/Translate/History tabs, provenance status
+      display (§11), copy/cancel wiring — backend ready to consume.
 
 ## Verified findings (data formats)
 
@@ -84,9 +94,14 @@ type: checkpoint
    RSS 2.9GB, but **empty senses on 10/16 positive cases → FAILS quality
    gate**; keep qwen3.5-4b primary + qwen3-4b fallback (see
    [[decisions]], docs/model-evaluation.md).
-2. Translation view + history/cache (§12 cache-key rules) + favourites.
-3. UI provenance labels for lexical vs AI results (§8/§11 status display).
-4. M3 prep: first-run model downloader (DOWNLOADING state reserved), signed
-   manifests, settings module replacing dev-path resolution.
+2. **Qt views** (the last M1 chunk): tabbed window Dictionary | Translate |
+   History; provenance labels (verified lexical / AI-generated / no result,
+   §11 status display); copy + cancel wiring through the existing worker
+   bridge; favourites UI (add/remove from dictionary view). AppStateRepository
+   already satisfies HistoryStore/LookupCache/TranslationCache protocols;
+   bootstrap wires them when app_state is provided.
+3. M3 prep: first-run model downloader (DOWNLOADING state reserved), signed
+   manifests, settings module replacing dev-path resolution + dataset_version
+   stamping (currently "dev-20261225" placeholder in __main__).
 
 Related: [[m0-status]], [[decisions]], [[../plans/PLAN-V1.md]] §7, §8, §12, §13
