@@ -1,8 +1,9 @@
 """Application entry point.
 
-Default wiring uses the built lexical pack (``data/lexicon.sqlite`` from
-``scripts/build_lexicon.py``) plus a managed llama-server sidecar on a UNIX
-domain socket when a pinned model/runtime is installed (plan §10 — no TCP port
+Default wiring resolves the lexical pack via application settings (user-data
+dir first, dev-checkout fallback), loads the confirmed M3 bundle model profile
+from the pinned manifest with one-time integrity verification, and runs a
+managed llama-server sidecar on a UNIX domain socket (plan §10 — no TCP port
 is bound). ``--no-ai`` forces dictionary-only mode; ``--demo`` seeds
 clearly-labelled fixtures with a fake provider for UI exercises without any
 model or dataset.
@@ -17,7 +18,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from platformdirs import user_data_dir
 from PySide6.QtWidgets import QApplication
 
 from ai_dictionary.application.cache import (
@@ -26,27 +26,27 @@ from ai_dictionary.application.cache import (
 )
 from ai_dictionary.application.prompts import PROMPT_VERSION
 from ai_dictionary.application.retrieval import RetrievalPolicy
+from ai_dictionary.application.settings import default_app_paths, resolve_lexicon_path
 from ai_dictionary.bootstrap import build_services
 from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
 from ai_dictionary.domain.protocols import LexiconRepository
-from ai_dictionary.infrastructure.lexicon.repository import SqliteLexiconRepository
+from ai_dictionary.infrastructure.lexicon.repository import (
+    SqliteLexiconRepository,
+    read_dataset_version,
+)
 from ai_dictionary.infrastructure.retrieval import WiktionaryFetcher
 from ai_dictionary.infrastructure.runtime import (
     ManagedProvider,
     ServerManager,
     default_profile,
+    get_profile,
+    is_verified,
+    mark_verified,
+    verify,
 )
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 from ai_dictionary.testing.fakes import DEMO_ENTRIES, FakeLLMProvider, InMemoryLexiconRepository
 from ai_dictionary.ui.main_window import MainWindow
-
-
-def _default_lexicon_path() -> Path | None:
-    """Dev-build location: repo-root ``data/lexicon.sqlite`` when running from
-    a source checkout. Release packaging (M3) will relocate this via settings.
-    """
-    candidate = Path(__file__).resolve().parents[2] / "data" / "lexicon.sqlite"
-    return candidate if candidate.is_file() else None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -86,33 +86,52 @@ def main(argv: Sequence[str] | None = None) -> int:
         model_fingerprint = "dictionary-only"
         if not args.no_ai:
             # Managed lifecycle (plan §10): the sidecar starts on demand over a
-            # UNIX domain socket and unloads when idle. Non-thinking mode is
-            # required for lookup tasks with the current primary profile
-            # (measured in M0); release manifests (M3) will carry per-profile
-            # chat-template settings formally.
+            # UNIX domain socket and unloads when idle. Profile identity +
+            # chat-template flags come from the pinned manifest (M3); the
+            # confirmed bundle model is UD-Q3_K_XL (user decision 2026-12-25).
             profile = default_profile()
-            if profile.installed:
-                manager = ServerManager(profile)
-                provider = ManagedProvider(
-                    manager, chat_template_kwargs=profile.chat_template_kwargs
-                )
-                model_fingerprint = profile.profile_id
-            else:
+            if not profile.installed:
                 print(
                     "warning: no pinned model/runtime installed; AI enrichment "
                     "disabled (dictionary-only mode)",
                     file=sys.stderr,
                 )
+            else:
+                # First-run integrity (plan §13): one SHA-256 pass per install,
+                # recorded via a size-keyed marker so later launches skip it.
+                pinned = get_profile(profile.profile_id)
+                integrity_ok = True
+                if pinned is not None and not is_verified(pinned, profile.model_path):
+                    print(
+                        "verifying model integrity (one-time SHA-256 pass) …",
+                        file=sys.stderr,
+                    )
+                    integrity_ok = verify(pinned, profile.model_path)
+                    if integrity_ok:
+                        mark_verified(pinned, profile.model_path)
+                if integrity_ok:
+                    manager = ServerManager(profile)
+                    provider = ManagedProvider(
+                        manager, chat_template_kwargs=profile.chat_template_kwargs
+                    )
+                    model_fingerprint = profile.profile_id
+                else:
+                    print(
+                        "warning: model failed integrity verification; AI "
+                        "enrichment disabled (dictionary-only mode)",
+                        file=sys.stderr,
+                    )
 
-        lexicon_path = args.lexicon or _default_lexicon_path()
+        lexicon_path = resolve_lexicon_path(args.lexicon)
         if lexicon_path is not None and lexicon_path.is_file():
             lexicon: LexiconRepository = SqliteLexiconRepository(lexicon_path)
         else:
             # No pack installed yet: honest empty dictionary until the build
             # (scripts/build_lexicon.py) or release packaging provides one.
             print(
-                "warning: no lexical pack found; lookups will report not-found "
-                "(run `uv run python -m scripts.build_lexicon`)",
+                "warning: no lexical pack found (user-data dir and repo data/ "
+                "checked); lookups will report not-found — run `uv run python "
+                "-m scripts.build_lexicon`",
                 file=sys.stderr,
             )
             lexicon = InMemoryLexiconRepository()
@@ -122,14 +141,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         # the immutable lexical pack. Unavailable storage degrades honestly.
         app_state: AppStateRepository | None = None
         try:
-            app_state = AppStateRepository(
-                Path(user_data_dir("ai-dictionary", "AI Dictionary")) / "app.sqlite"
-            )
+            app_state = AppStateRepository(default_app_paths().app_sqlite)
         except (OSError, sqlite3.Error) as exc:
             print(
                 f"warning: user-state storage unavailable ({exc}); history and cache disabled",
                 file=sys.stderr,
             )
+
+        # Real provenance (M3): built packs stamp their own dataset version;
+        # unstamped/pre-M3 packs degrade to an honest placeholder so cache keys
+        # stay well-formed without claiming false invalidation behaviour.
+        dataset_version = read_dataset_version(lexicon_path) if lexicon_path is not None else None
 
         cache_context = None
         retrieval_policy: RetrievalPolicy | None = None
@@ -138,9 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 model_fingerprint=model_fingerprint,
                 prompt_version=PROMPT_VERSION,
                 schema_version=DOMAIN_SCHEMA_VERSION,
-                # TODO(M3): stamp the real dataset version from the lexical
-                # pack / release manifest so rebuilt packs invalidate caches.
-                dataset_version="dev-20261225",
+                dataset_version=dataset_version or "unstamped-dev",
             )
             # §8: retrieval is opt-in; seed the policy from persisted consent.
             # Without user-state storage there is no way to persist or cache

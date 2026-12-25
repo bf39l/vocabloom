@@ -79,7 +79,7 @@ PROFILE_CHAT_KWARGS: dict[str, dict[str, bool]] = {
     # Eval-only community candidates (same Qwen3 base → same template flag):
     "eval-qwen3-4b-ud-iq1s": {"enable_thinking": False},
     "eval-qwen3-4b-ud-iq2m": {"enable_thinking": False},
-    "eval-qwen3-4b-ud-q3kxl": {"enable_thinking": False},
+    "qwen3-4b-ud-q3kxl": {"enable_thinking": False},  # confirmed M3 bundle
 }
 
 

@@ -83,6 +83,29 @@ def verify_source(path: Path, expected_sha256: str) -> None:
         )
 
 
+def _stamp_pack_metadata(
+    conn: sqlite3.Connection, *, cc_sha256: str | None, ec_sha256: str | None
+) -> None:
+    """Record provenance in pack_metadata (lexicon migration 002).
+
+    dataset_version combines the build date with source-checksum prefixes so a
+    rebuilt pack from different sources invalidates §12 caches; identical
+    rebuilds keep the same version.
+    """
+    now = time.gmtime()
+    cc_part = (cc_sha256 or "unpinned")[:8]
+    ec_part = (ec_sha256 or "unpinned")[:8]
+    rows = [
+        ("dataset_version", f"{time.strftime('%Y%m%d', now)}-cc{cc_part}-ec{ec_part}"),
+        ("built_at_utc", time.strftime("%Y-%m-%dT%H:%M:%SZ", now)),
+        ("cc_cedict_sha256", cc_sha256 or "unpinned"),
+        ("ecdict_sha256", ec_sha256 or "unpinned"),
+    ]
+    conn.execute("BEGIN")
+    conn.executemany("INSERT OR REPLACE INTO pack_metadata (key, value) VALUES (?, ?)", rows)
+    conn.commit()
+
+
 def _insert_entries(
     conn: sqlite3.Connection, rows: list[tuple[object, ...]], *, label: str
 ) -> None:
@@ -227,6 +250,8 @@ def build_database(
                 )
             conn.commit()
             stats.inflections_imported += len(inflection_rows)
+
+        _stamp_pack_metadata(conn, cc_sha256=expected_cc_sha256, ec_sha256=expected_ec_sha256)
 
         total = conn.execute("SELECT COUNT(*) AS n FROM entries").fetchone()["n"]
         print(f"[build] total entries: {total}", flush=True)

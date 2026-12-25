@@ -181,9 +181,11 @@ class TestBuildAndRepository:
         db_path, _ = built_db
         conn = connect(db_path)
         try:
-            assert current_version(conn) == 1
+            # 001 lexicon init + 002 pack metadata (M3 provenance stamping).
+            assert current_version(conn) == 2
             # re-applying is a no-op
-            assert apply_migrations(conn) == 1
+            # Re-applying is idempotent: reports the existing version, applies nothing.
+            assert apply_migrations(conn) == 2
         finally:
             conn.close()
 

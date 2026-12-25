@@ -64,7 +64,8 @@ LOCAL_MODELS: dict[str, Path] = {
     # policy withdrawn 2026-12-25). Same Qwen3 base as the fallback profile.
     "eval-qwen3-4b-ud-iq1s": REPO_ROOT / "models/eval-qwen3-4b-ud-iq1s/Qwen3-4B-UD-IQ1_S.gguf",
     "eval-qwen3-4b-ud-iq2m": REPO_ROOT / "models/eval-qwen3-4b-ud-iq2m/Qwen3-4B-UD-IQ2_M.gguf",
-    "eval-qwen3-4b-ud-q3kxl": REPO_ROOT / "models/eval-qwen3-4b-ud-q3kxl/Qwen3-4B-UD-Q3_K_XL.gguf",
+    # Confirmed M3 bundle model (renamed from the eval- probe id).
+    "qwen3-4b-ud-q3kxl": REPO_ROOT / "models/qwen3-4b-ud-q3kxl/Qwen3-4B-UD-Q3_K_XL.gguf",
 }
 
 DIRECTIONS: dict[str, tuple[Language, Language]] = {

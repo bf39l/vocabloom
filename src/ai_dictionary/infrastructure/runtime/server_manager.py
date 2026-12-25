@@ -33,6 +33,7 @@ from typing import Protocol
 import httpx
 
 from ai_dictionary.domain.errors import InferenceUnavailableError
+from ai_dictionary.infrastructure.runtime.manifest import bundle_profile
 
 
 class ServerState(StrEnum):
@@ -66,16 +67,20 @@ class ServerProfile:
 
 
 def default_profile(repo_root: Path | None = None) -> ServerProfile:
-    """Dev-build resolution (tools/ + models/ under the repo root).
+    """Resolve the shipping server profile (development layout).
 
-    Release packaging (M3) will supply signed manifests instead; this factory
-    exists so development checkouts work without extra configuration.
+    Profile identity and chat-template flags come from the pinned manifest
+    (M3): the confirmed release bundle is UD-Q3_K_XL (user decision
+    2026-12-25). Binary/model paths use the dev-checkout convention; release
+    packaging supplies its own roots via application settings.
     """
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[4]
+    pinned = bundle_profile()
     return ServerProfile(
-        profile_id="qwen3.5-4b-q4km",
+        profile_id=pinned.profile_id,
         binary_path=root / "tools" / "llama-b13698" / "llama-server",
-        model_path=root / "models" / "qwen3.5-4b-q4km" / "Qwen3.5-4B-Q4_K_M.gguf",
+        model_path=root / "models" / pinned.profile_id / pinned.filename,
+        chat_template_kwargs=dict(pinned.chat_template_kwargs),
     )
 
 

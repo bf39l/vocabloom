@@ -20,6 +20,31 @@ from ai_dictionary.domain.models import LexicalEntry
 from ai_dictionary.infrastructure.lexicon.normalization import fold_key
 from ai_dictionary.infrastructure.storage.database import connect
 
+
+def read_dataset_version(pack_path: Path) -> str | None:
+    """Read the stamped dataset version from a built lexical pack (M3).
+
+    Returns ``None`` for packs built before M3 stamping (no pack_metadata
+    table), an unreadable file, or no file at all — callers fall back to an
+    honest placeholder rather than guessing provenance.
+    """
+    if not pack_path.is_file():
+        return None
+    try:
+        conn = connect(pack_path, read_only=True)
+    except sqlite3.Error:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT value FROM pack_metadata WHERE key = 'dataset_version'"
+        ).fetchone()
+        return str(row["value"]) if row is not None else None
+    except sqlite3.OperationalError:  # pre-M3 pack without the metadata table
+        return None
+    finally:
+        conn.close()
+
+
 _LOOKUP_SQL = """
 SELECT e.entry_id, e.headword, e.language, e.source_id, e.part_of_speech,
        e.definition_en, e.meaning_zh, e.ipa, e.pinyin

@@ -1,0 +1,61 @@
+---
+name: M3 status and next actions
+description: Milestone M3 state — settings/manifest foundation done, bundle model wired; what remains
+type: checkpoint
+---
+
+# M3 — Self-contained distribution (as of 2026-12-25)
+
+## Checklist
+
+- [x] **Bundle decision**: UD-Q3_K_XL community quant confirmed by user
+      (see [[decisions]]); official-only policy withdrawn. Translation + lookup
+      gates measured across the size curve; honest floor ~2.1 GB documented in
+      docs/model-evaluation.md. Raw compliance alone is NOT sufficient gate
+      evidence — negative controls caught IQ2_M's hallucination.
+- [x] **Pinned manifest as single source of truth**
+      (`infrastructure/runtime/manifest.py`): ModelProfile registry (6 pins:
+      3 official + 3 community with verdicts), BUNDLE_PROFILE_ID, streaming
+      sha256 verify(), size-keyed `.verified` marker for one-time first-run
+      integrity. scripts/download_models.py is now a thin CLI over it; the
+      evaluate harnesses import the same pins (q3kxl renamed from eval- prefix).
+- [x] **Settings/paths module** (`application/settings.py`): AppPaths via
+      platformdirs; resolution order CLI > user-data > dev checkout for lexicon
+      and model files. __main__ rewired — no hardcoded repo paths left.
+- [x] **Real dataset provenance**: lexicon migration 002 pack_metadata +
+      build_lexicon stamping (dataset_version = date + source-checksum
+      prefixes; verified on real rebuild: `20261225-cc73abb1a8-ecd1ecbdf9`);
+      tolerant reader `read_dataset_version()` (pre-M3 packs → None → honest
+      "unstamped-dev" cache-key fallback). The __main__ TODO placeholder is gone.
+- [x] **Shipping profile switch**: default_profile() resolves the bundle
+      manifest entry (qwen3-4b-ud-q3kxl, enable_thinking=False from manifest).
+- [x] First-run integrity verified against the real 2.1 GB artifact: verify()
+      True in 0.8 s (Apple Silicon SHA acceleration — no startup concern),
+      marker lifecycle unit-tested incl. stale-marker rejection.
+- [x] Tests: +13 (manifest verify/marker/pin regression guards, resolution
+      order, pack reader, profile switch); migration-count assertions updated
+      for lexicon 002; suite **175 green**, pyright strict + ruff clean.
+
+## Next actions (M3 remainder)
+
+1. **Download/repair UI** (plan §13): Settings → Model section showing the
+   installed bundle profile + integrity state; repair re-downloads via manifest
+   pins (DOWNLOADING ServerState reserved); progress on the worker bridge.
+2. **Release packaging script**: archive layout = app + CC BY-SA lexical pack
+   as separate artifact with license text/attribution + model GGUF;
+   THIRD_PARTY_NOTICES (Apache-2.0 model, ECDICT caveat, Wiktionary terms).
+3. **Low-memory failure behavior** (plan §13): ServerManager ERROR path is
+   unit-tested with fakes; add an integration-style check that a failed
+   sidecar degrades to dictionary-only with honest UI state.
+4. Installer tooling stays in M4 per plan; the packaging script here produces
+   the self-contained archive (M3 exit: non-technical macOS user can install
+   and use independently).
+
+## Environment notes
+
+- Dev pack rebuilt 2026-12-25 with stamping: data/lexicon.sqlite carries
+  pack_metadata (896,251 entries, ~7 s build).
+- models/qwen3-4b-ud-q3kxl/ holds the confirmed bundle artifact + .verified
+  marker sidecar (gitignored dir; marker is per-install state).
+
+Related: [[decisions]], [[m2-status]], docs/model-evaluation.md
