@@ -14,7 +14,11 @@ import unicodedata
 from ai_dictionary.application.cache import CacheContext, compute_cache_key
 from ai_dictionary.application.prompts import PromptEngine
 from ai_dictionary.domain.enums import EvidenceKind, LookupStatus
-from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
+from ai_dictionary.domain.errors import (
+    InvalidModelOutputError,
+    InvalidQueryError,
+    ProviderError,
+)
 from ai_dictionary.domain.models import ModelRewriteDraft, RewriteResult
 from ai_dictionary.domain.protocols import (
     LLMProvider,
@@ -98,23 +102,56 @@ class RewriteCoordinator:
                 caveat="No local model is available for rewriting.",
             )
 
+        draft: ModelRewriteDraft | None = None
+        reasoning: str | None = None
+        failure: str | None = None
+        fallback_used = False
         try:
-            draft = await self._provider.generate(request, ModelRewriteDraft)
+            draft, reasoning = await self._provider.generate_with_reasoning(
+                request, ModelRewriteDraft
+            )
+        except InvalidModelOutputError as exc:
+            # Measured 2026-12-27 on the real bundle model: a thinking run can
+            # spend the whole token budget on deliberation (finish=length with
+            # empty or degenerate content). Retry once in fast mode so a rewrite
+            # still lands; the note says which mode produced it (§ honesty).
+            if request.enable_thinking is True:
+                try:
+                    draft, reasoning = await self._provider.generate_with_reasoning(
+                        request.model_copy(update={"enable_thinking": False}),
+                        ModelRewriteDraft,
+                    )
+                    fallback_used = True
+                except ProviderError as retry_exc:
+                    failure = str(retry_exc)
+            else:
+                failure = str(exc)
         except ProviderError as exc:
             # §12: failed responses are never cached; surface the reason.
+            failure = str(exc)
+
+        if draft is None:
             return RewriteResult(
                 original_text=normalized,
                 tone=tone,
                 status=LookupStatus.NOT_FOUND,
-                caveat=f"Rewrite unavailable: {exc}",
+                caveat=f"Rewrite unavailable: {failure}",
             )
+
+        note = draft.note
+        if fallback_used:
+            marker = "Thinking run truncated for this input — rewritten in fast mode."
+            note = f"{note} · {marker}" if note else marker
 
         result = RewriteResult(
             original_text=normalized,
             tone=tone,
             status=LookupStatus.FOUND,
             rewritten=draft.rewritten,
-            note=draft.note,
+            note=note,
+            # Defensive bound: the DTO caps reasoning at 16k chars; a runaway
+            # deliberation must never fail result construction.
+            reasoning=(reasoning[:16_384] if reasoning else None),
             evidence_kind=EvidenceKind.AI_GENERATED,
         )
         if cache_key is not None and self._cache is not None:

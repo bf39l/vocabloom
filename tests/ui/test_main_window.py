@@ -59,6 +59,12 @@ class _DualProvider:
         # Cast: pyright cannot unify the two fakes' independent generic scopes.
         return cast(T, await inner.generate(request, response_model))
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        # Neither inner fake has a reasoning channel; degrade honestly.
+        return await self.generate(request, response_model), None
+
     async def close(self) -> None:
         pass
 

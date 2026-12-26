@@ -22,7 +22,12 @@ from ai_dictionary.application.rewrite import (
     normalize_rewrite_text,
 )
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
+from ai_dictionary.domain.errors import (
+    InferenceUnavailableError,
+    InvalidModelOutputError,
+    InvalidQueryError,
+    ProviderError,
+)
 from ai_dictionary.domain.models import GenerationRequest, ModelRewriteDraft
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
@@ -52,6 +57,11 @@ class _FakeRewriteProvider:
         if self._error is not None:
             raise self._error
         return cast(T, self._draft)
+
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        return await self.generate(request, response_model), None
 
     async def close(self) -> None:
         pass
@@ -143,6 +153,126 @@ def test_cache_key_omits_direction_for_monolingual_task() -> None:
         target_language=Language.ZH_HANS,
     )
     assert keyed != directional  # task component separates the namespaces
+
+
+# -- reasoning channel (§11 amendment 2026-12-27) -------------------------------------------
+
+
+class _ReasoningProvider:
+    """Backend that exposes a separate deliberation channel."""
+
+    async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+        return cast(T, ModelRewriteDraft(rewritten="Polished."))
+
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        draft = await self.generate(request, response_model)
+        return draft, "Let me consider the tone…"
+
+    async def close(self) -> None:
+        pass
+
+
+async def test_reasoning_surfaces_in_result() -> None:
+    result = await RewriteCoordinator(provider=_ReasoningProvider()).rewrite("hey team")
+    assert result.status is LookupStatus.FOUND
+    assert result.reasoning == "Let me consider the tone…"
+
+
+# -- thinking-runaway fallback (measured failure mode, 2026-12-27) -------------------------
+
+
+class _FlakyThinkingProvider:
+    """Raises on the thinking call (runaway deliberation), succeeds on fast retry."""
+
+    def __init__(self) -> None:
+        self.calls: list[GenerationRequest] = []
+
+    async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+        self.calls.append(request)
+        if request.enable_thinking is True:
+            raise InvalidModelOutputError(
+                "Invalid JSON: EOF while parsing a value at line 1 column 0"
+            )
+        return cast(T, ModelRewriteDraft(rewritten="Fast-mode rewrite."))
+
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        return await self.generate(request, response_model), None
+
+    async def close(self) -> None:
+        pass
+
+
+async def test_thinking_runaway_falls_back_to_fast_mode() -> None:
+    provider = _FlakyThinkingProvider()
+    coordinator = RewriteCoordinator(provider=provider)
+
+    result = await coordinator.rewrite("Hi,\n\nShipping from NZPost is $5.23", tone="neutral")
+
+    assert result.status is LookupStatus.FOUND
+    assert result.rewritten == "Fast-mode rewrite."
+    # Exactly two attempts: thinking first, fast mode second.
+    assert [call.enable_thinking for call in provider.calls] == [True, False]
+    assert "fast mode" in (result.note or "")
+
+
+class _AlwaysInvalidProvider:
+    def __init__(self) -> None:
+        self.calls: list[GenerationRequest] = []
+
+    async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+        self.calls.append(request)
+        raise InvalidModelOutputError("empty content")
+
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        return await self.generate(request, response_model), None
+
+    async def close(self) -> None:
+        pass
+
+
+async def test_fallback_failure_is_honest() -> None:
+    provider = _AlwaysInvalidProvider()
+    coordinator = RewriteCoordinator(provider=provider)
+
+    result = await coordinator.rewrite("Some email", tone="neutral")
+
+    assert result.status is LookupStatus.NOT_FOUND
+    assert result.rewritten is None  # never invented text
+    assert "Rewrite unavailable" in (result.caveat or "")
+    assert len(provider.calls) == 2  # thinking + one fast retry, no more
+
+
+async def test_non_validation_error_does_not_retry() -> None:
+    class _UnavailableProvider:
+        def __init__(self) -> None:
+            self.calls: list[GenerationRequest] = []
+
+        async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+            self.calls.append(request)
+            raise InferenceUnavailableError("llama-server unreachable")
+
+        async def generate_with_reasoning(
+            self, request: GenerationRequest, response_model: type[T]
+        ) -> tuple[T, str | None]:
+            return await self.generate(request, response_model), None
+
+        async def close(self) -> None:
+            pass
+
+    provider = _UnavailableProvider()
+    coordinator = RewriteCoordinator(provider=provider)
+
+    result = await coordinator.rewrite("Some email", tone="neutral")
+
+    assert result.status is LookupStatus.NOT_FOUND
+    # Server-state failures don't benefit from a fast-mode retry.
+    assert len(provider.calls) == 1
 
 
 # -- persistent history (§11 amendment 2026-12-27) ------------------------------------------

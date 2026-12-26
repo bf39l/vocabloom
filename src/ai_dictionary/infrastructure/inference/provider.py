@@ -43,6 +43,8 @@ class _MessageEnvelope(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     content: str | None = None
+    #: Qwen3-style deliberation text, surfaced separately when thinking is on.
+    reasoning_content: str | None = None
 
 
 class _ChoiceEnvelope(BaseModel):
@@ -125,13 +127,27 @@ class LlamaServerProvider:
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
         """Generate one validated structured response; raise on any failure."""
-        draft, _usage = await self.generate_detailed(request, response_model)
+        draft, _usage, _reasoning = await self._generate_full(request, response_model)
         return draft
 
     async def generate_detailed(
         self, request: GenerationRequest, response_model: type[T]
     ) -> tuple[T, GenerationUsage]:
         """Like :meth:`generate`, but also returns server token accounting."""
+        draft, usage, _reasoning = await self._generate_full(request, response_model)
+        return draft, usage
+
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        """Like :meth:`generate`, but also returns the server's reasoning text."""
+        draft, _usage, reasoning = await self._generate_full(request, response_model)
+        return draft, reasoning
+
+    async def _generate_full(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, GenerationUsage, str | None]:
+        """Shared implementation: payload → post → envelope → validated draft."""
         payload: dict[str, object] = {
             "messages": [
                 {"role": "system", "content": request.system_prompt},
@@ -189,7 +205,7 @@ class LlamaServerProvider:
             if usage_envelope is not None
             else GenerationUsage()
         )
-        return draft, usage
+        return draft, usage, envelope.choices[0].message.reasoning_content
 
     async def close(self) -> None:
         await self._client.aclose()

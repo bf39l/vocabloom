@@ -119,5 +119,13 @@ class AnthropicProvider:
             f"(stop_reason={envelope.stop_reason!r})"
         )
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        # Anthropic thinking requires an explicit extended-thinking API parameter
+        # (budget_tokens) that this client does not send; surfacing reasoning is
+        # a backlog item — degrade honestly to None.
+        return await self.generate(request, response_model), None
+
     async def close(self) -> None:
         await self._client.aclose()

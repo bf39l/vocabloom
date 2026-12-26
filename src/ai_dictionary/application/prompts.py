@@ -47,8 +47,11 @@ REWRITE_SYSTEM_PROMPT_V1 = (
     "about what changed. Respond with JSON matching the requested schema and nothing else."
 )
 
-#: Bounded output budget for one email/message rewrite (emails run longer than sentences).
-REWRITE_MAX_OUTPUT_TOKENS = 2048
+#: Bounded output budget for one email/message rewrite. Raised from 2048 after
+#: a measured failure (2026-12-27): with thinking ON, deliberation can consume
+#: the entire budget (finish=length, empty content) on inputs the model finds
+#: unusual — 4096 leaves room for reasoning plus the JSON answer.
+REWRITE_MAX_OUTPUT_TOKENS = 4096
 
 
 @functools.cache

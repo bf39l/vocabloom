@@ -117,5 +117,13 @@ class OpenAICompatibleProvider:
             raise InvalidModelOutputError("provider returned an empty completion content")
         return validate_json(content, response_model)
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        # Remote reasoning channels vary per server (reasoning_content fields,
+        # thinking blocks, …); surfacing them is a backlog item — degrade
+        # honestly to None rather than guess at envelope shapes.
+        return await self.generate(request, response_model), None
+
     async def close(self) -> None:
         await self._client.aclose()

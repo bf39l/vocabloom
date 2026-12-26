@@ -67,6 +67,12 @@ class ManagedProvider:
         client = await self._client()
         return await client.generate(request, response_model)
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        client = await self._client()
+        return await client.generate_with_reasoning(request, response_model)
+
     async def close(self) -> None:
         """Close the HTTP client only — server lifecycle is app-owned."""
         if self._inner is not None:

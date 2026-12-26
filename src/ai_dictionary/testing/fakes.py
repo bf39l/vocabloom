@@ -139,6 +139,12 @@ class FakeLLMProvider:
         draft = self._drafts[min(len(self.calls) - 1, len(self._drafts) - 1)]
         return cast(T, draft)
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        # The fake has no reasoning channel; callers degrade honestly.
+        return await self.generate(request, response_model), None
+
     async def close(self) -> None:
         """No resources to release; kept for protocol symmetry."""
 
@@ -185,6 +191,12 @@ class FakeTranslationProvider:
             return response_model.model_validate(draft.model_dump())
         except ValidationError as exc:
             raise InvalidModelOutputError("invalid draft shape") from exc
+
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        # The fake has no reasoning channel; callers degrade honestly.
+        return await self.generate(request, response_model), None
 
     async def close(self) -> None:
         """No resources to release; kept for protocol symmetry."""

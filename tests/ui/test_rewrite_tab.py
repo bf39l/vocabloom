@@ -39,6 +39,11 @@ class _FakeRewriteProvider:
         assert response_model is ModelRewriteDraft
         return cast(T, self._draft)
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        return await self.generate(request, response_model), "Deliberating…"
+
     async def close(self) -> None:
         pass
 

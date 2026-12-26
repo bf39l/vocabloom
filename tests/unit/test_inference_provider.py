@@ -88,6 +88,26 @@ class TestGenerateHappyPath:
         assert sent["chat_template_kwargs"] == {"enable_thinking": False}
 
     @respx.mock
+    async def test_generate_with_reasoning_returns_separate_channel(self) -> None:
+        # Plan §11 amendment 2026-12-27: thinking runs surface deliberation in
+        # reasoning_content; the provider must pass it through alongside the draft.
+        body = {
+            "choices": [
+                {"message": {"content": VALID_CONTENT, "reasoning_content": "Deliberating…"}}
+            ],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 20},
+        }
+        respx.post(ENDPOINT).mock(return_value=httpx.Response(200, json=body))
+        provider = LlamaServerProvider(base_url=BASE_URL)
+        try:
+            draft, reasoning = await provider.generate_with_reasoning(_request(), ModelLookupDraft)
+        finally:
+            await provider.close()
+
+        assert draft.headword == "resilient"
+        assert reasoning == "Deliberating…"
+
+    @respx.mock
     async def test_per_request_thinking_override(self) -> None:
         # Plan §11 amendment 2026-12-27: rewrite requests think; the server-level
         # default still applies when a request carries no override.

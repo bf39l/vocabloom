@@ -32,6 +32,18 @@ class LLMProvider(Protocol):
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T: ...
 
+    async def generate_with_reasoning(
+        self, request: GenerationRequest, response_model: type[T]
+    ) -> tuple[T, str | None]:
+        """Like :meth:`generate`, also returning the model's reasoning text.
+
+        ``None`` when the backend exposes no separate reasoning channel or
+        thinking is not enabled for this request (plan §11 amendment
+        2026-12-27). Remote providers currently return None — their thinking
+        mechanisms differ and surfacing them is a backlog item.
+        """
+        ...
+
     async def close(self) -> None: ...
 
 

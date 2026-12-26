@@ -149,6 +149,10 @@ class RewriteResult(DomainModel):
     status: LookupStatus
     rewritten: str | None = Field(default=None, max_length=4096)
     note: str | None = Field(default=None, max_length=500)
+    #: Model deliberation text when the backend exposes a separate reasoning
+    #: channel (plan §11 amendment 2026-12-27). Display-only; not persisted to
+    #: history in V1. Bounded defensively — server output can be long.
+    reasoning: str | None = Field(default=None, max_length=16_384)
     caveat: str | None = Field(default=None, max_length=500)
     #: Provenance for display (§12): rewrites are always AI_GENERATED —
     #: never presented as verified lexical data.
