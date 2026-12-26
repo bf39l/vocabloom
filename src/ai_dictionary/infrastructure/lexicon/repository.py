@@ -21,6 +21,28 @@ from ai_dictionary.infrastructure.lexicon.normalization import fold_key
 from ai_dictionary.infrastructure.storage.database import connect
 
 
+def read_pack_metadata(pack_path: Path) -> dict[str, str]:
+    """Read all pack_metadata rows (M3 provenance stamping); {} when absent.
+
+    Tolerates pre-M3 packs (no table), unreadable files and missing paths —
+    callers decide how to degrade; release packaging treats a missing
+    dataset_version as a hard gate failure (§14).
+    """
+    if not pack_path.is_file():
+        return {}
+    try:
+        conn = connect(pack_path, read_only=True)
+    except sqlite3.Error:
+        return {}
+    try:
+        rows = conn.execute("SELECT key, value FROM pack_metadata").fetchall()
+    except sqlite3.OperationalError:  # pre-M3 pack without the metadata table
+        return {}
+    finally:
+        conn.close()
+    return {str(row["key"]): str(row["value"]) for row in rows}
+
+
 def read_dataset_version(pack_path: Path) -> str | None:
     """Read the stamped dataset version from a built lexical pack (M3).
 

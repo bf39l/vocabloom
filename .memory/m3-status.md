@@ -54,11 +54,29 @@ type: checkpoint
       wiring); suite **186 green**. Live check: ModelManagement.verify() True
       in 0.9 s on the real artifact; boot smoke clean both modes.
 
+- [x] **Release packaging script** (`scripts/package_release.py`): archive
+      mirrors a checkout root so today's settings resolution works unchanged
+      (data/, models/<id>/, tools/); CC BY-SA pack stays separable in data/
+      with vendored license text + generated NOTICE.md (§7 obligations: pins,
+      transformation rules, ECDICT caveat). §14 gates enforced at packaging:
+      model verified vs manifest pin, runtime tarball vs documented sha256
+      (d144adfb…), lexicon must carry dataset_version stamp. Outputs:
+      THIRD_PARTY_NOTICES.md (Apache-2.0 model + llama.cpp MIT + LGPL PySide6
+      note + Wiktionary-not-bundled clarification), RELEASE-MANIFEST.json
+      (git commit/dirty, platform, per-artifact hashes/sizes, all pins),
+      INSTALL.txt (honest current state: uv sync + run; .app promised M4).
+      App source = `git ls-files` minus `.memory/`; runtime copied whole
+      (dylibs+LICENSE, symlinks); NO .verified marker shipped (per-install
+      state). --tar produces plain tar (GGUF incompressible). Legal texts
+      vendored: resources/licenses/{CC-BY-SA-4.0,APACHE-2.0}.txt.
+      Verified end-to-end on real artifacts: 2.3 GB staged + tar, manifest
+      correct (896,251 entries, runtime version from binary --version).
+      +5 unit tests (notice obligations, notices coverage, install honesty,
+      manifest schema/hashes); suite **191 green**.
+
 ## Next actions (M3 remainder)
 
-1. **Release packaging script**: archive layout = app + CC BY-SA lexical pack
-   as separate artifact with license text/attribution + model GGUF;
-   THIRD_PARTY_NOTICES (Apache-2.0 model, ECDICT caveat, Wiktionary terms).
+1. ~~Release packaging script~~ — DONE 2026-12-25 (above).
 2. **Low-memory failure behavior** (plan §13): ServerManager ERROR path is
    unit-tested with fakes; add an integration-style check that a failed
    sidecar degrades to dictionary-only with honest UI state.
@@ -68,6 +86,10 @@ type: checkpoint
 4. Note for M4 unification: __main__ AI wiring uses default_profile() dev
    layout while model management resolves via settings — same file in dev,
    release roots must be unified when the installer lands.
+5. M4 curation candidates: staged archive currently ships all tracked files
+   minus .memory/ (includes plans/, AGENTS.md, docs/) — decide what a user-
+   facing bundle needs; consider signing/notarization for true non-technical
+   install (requires Apple Developer account).
 
 ## Environment notes
 
