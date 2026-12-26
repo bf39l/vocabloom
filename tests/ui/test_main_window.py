@@ -322,7 +322,8 @@ def test_settings_tab_unavailable_without_management(qtbot: QtBot, tmp_path: Pat
     window = MainWindow(services)
     qtbot.addWidget(window)
 
-    assert window._tabs.count() == 6
+    # Five tabs: Sources & privacy merged into Settings (amendment 2026-12-27b).
+    assert window._tabs.count() == 5
     assert window._model_verify_button.isEnabled() is False
     assert window._model_download_button.isEnabled() is False
     assert "unavailable" in window._model_status_label.text().lower()
@@ -371,8 +372,8 @@ def test_sources_tab_retrieval_toggle_persists(qtbot: QtBot, tmp_path: Path) -> 
     window = MainWindow(services)
     qtbot.addWidget(window)
 
-    # The Sources & privacy tab exists and reflects the disabled default.
-    assert window._tabs.count() == 6
+    # Sources & privacy lives inside Settings now; checkbox reflects the default.
+    assert window._tabs.count() == 5
     with qtbot.waitSignal(window._worker.retrieval_updated, timeout=5000):
         window._worker.refresh_app_state()
     assert window._retrieval_checkbox.isChecked() is False

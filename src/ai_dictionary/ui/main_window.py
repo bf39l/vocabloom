@@ -19,13 +19,14 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
-    QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -48,6 +49,7 @@ from ai_dictionary.domain.models import (
 )
 from ai_dictionary.infrastructure.providers.factory import OPENAI_COMPAT
 from ai_dictionary.infrastructure.runtime.manifest import ArtifactState, ArtifactStatus
+from ai_dictionary.ui.process_log import ProcessLogPanel
 from ai_dictionary.ui.workers import (
     LookupRequest,
     LookupWorker,
@@ -213,9 +215,11 @@ class MainWindow(QMainWindow):
         self._current_request_id = -1
         self._current_translation_request_id = -1
         self._current_rewrite_request_id = -1
-        # Parallel to the history list rows (1:1 with each emission); avoids
-        # stuffing typed data into Qt items.
-        self._rewrite_history_items: tuple[RewriteHistoryItem, ...] = ()
+        # Chat view seeds once from persistent history; live results append
+        # (plan §11 amendment 2026-12-27b). Live keys prevent the seed/live race:
+        # a rewrite recorded before the first emission must not be seeded twice.
+        self._compose_seeded = False
+        self._compose_live_keys: set[tuple[str, str]] = set()
         self._last_result: LookupResult | None = None
         #: Cached original labels for transient copy confirmations.
         self._copy_button_originals: dict[QPushButton, str] = {}
@@ -247,6 +251,7 @@ class MainWindow(QMainWindow):
         action_row.addStretch(1)
 
         self._status_label = QLabel("", self)
+        self._dictionary_log = ProcessLogPanel(self)
 
         dictionary_tab = QWidget(self)
         dict_layout = QVBoxLayout(dictionary_tab)
@@ -254,6 +259,7 @@ class MainWindow(QMainWindow):
         dict_layout.addWidget(self._result_view)
         dict_layout.addLayout(action_row)
         dict_layout.addWidget(self._status_label)
+        dict_layout.addWidget(self._dictionary_log)
 
         # -- Translate tab -------------------------------------------------------
         self._translate_input = QTextEdit(self)
@@ -277,6 +283,7 @@ class MainWindow(QMainWindow):
         translate_buttons.addWidget(self._copy_translate_button)
 
         self._translate_status = QLabel("", self)
+        self._translate_log = ProcessLogPanel(self)
 
         translate_tab = QWidget(self)
         trans_layout = QVBoxLayout(translate_tab)
@@ -284,13 +291,14 @@ class MainWindow(QMainWindow):
         trans_layout.addLayout(translate_buttons)
         trans_layout.addWidget(self._translate_output)
         trans_layout.addWidget(self._translate_status)
+        trans_layout.addWidget(self._translate_log)
 
-        # -- Rewrite tab (§11 amendment 2026-12-26) --------------------------------
-        self._rewrite_input = QTextEdit(self)
-        self._rewrite_input.setPlaceholderText("Paste or type the email/message to re-write…")
-        self._rewrite_output = QTextEdit(self)
-        self._rewrite_output.setReadOnly(True)
-        self._rewrite_output.setPlaceholderText("Rewritten text appears here…")
+        # -- Compose tab (§11 amendment 2026-12-27b: chat-style rewrite view) -------
+        self._compose_input = QTextEdit(self)
+        self._compose_input.setPlaceholderText("Paste or type the email/message to re-write…")
+        # Plain-text only (amendment 2026-12-27b): pasting keeps characters and
+        # URLs but never carries source styling into prompts or cache keys.
+        self._compose_input.setAcceptRichText(False)
 
         self._tone_box = QComboBox(self)
         _TONE_LABELS = {
@@ -303,39 +311,42 @@ class MainWindow(QMainWindow):
             self._tone_box.addItem(_TONE_LABELS.get(tone, tone.title()), tone)
         self._rewrite_button = QPushButton("Rewrite", self)
         self._cancel_rewrite_button = QPushButton("Cancel", self)
-        self._copy_rewrite_button = QPushButton("Copy", self)
+        self._clear_rewrites_button = QPushButton("Clear history", self)
 
-        rewrite_buttons = QHBoxLayout()
-        rewrite_buttons.addWidget(QLabel("Tone:", self))
-        rewrite_buttons.addWidget(self._tone_box)
-        rewrite_buttons.addWidget(self._rewrite_button)
-        rewrite_buttons.addWidget(self._cancel_rewrite_button)
-        rewrite_buttons.addStretch(1)
-        rewrite_buttons.addWidget(self._copy_rewrite_button)
+        # Conversation view: bubbles seed once from persistent history, then
+        # append live (amendment 2026-12-27b).
+        self._compose_scroll = QScrollArea(self)
+        self._compose_scroll.setWidgetResizable(True)
+        self._compose_host = QWidget()
+        self._compose_column = QVBoxLayout(self._compose_host)
+        self._compose_column.setContentsMargins(4, 4, 4, 4)
+        self._compose_hint = QLabel(
+            "Paste an email or message, pick a tone, and Rewrite.\n"
+            "Past rewrites load here from history.",
+            self._compose_host,
+        )
+        self._compose_hint.setWordWrap(True)
+        self._compose_column.addWidget(self._compose_hint)
+        self._compose_column.addStretch(1)
+        self._compose_scroll.setWidget(self._compose_host)
 
-        self._rewrite_status = QLabel("", self)
+        composer_row = QHBoxLayout()
+        composer_row.addWidget(QLabel("Tone:", self))
+        composer_row.addWidget(self._tone_box)
+        composer_row.addWidget(self._rewrite_button)
+        composer_row.addWidget(self._cancel_rewrite_button)
+        composer_row.addStretch(1)
+        composer_row.addWidget(self._clear_rewrites_button)
 
-        rewrite_tab = QWidget(self)
-        rw_layout = QVBoxLayout(rewrite_tab)
-        rw_layout.addWidget(self._rewrite_input)
-        rw_layout.addLayout(rewrite_buttons)
-        rw_layout.addWidget(self._rewrite_output, stretch=1)
+        self._compose_status = QLabel("", self)
+        self._compose_log = ProcessLogPanel(self)
 
-        # Persistent rewrite history (plan §11 amendment 2026-12-27).
-        self._rewrite_history_label = QLabel("Recent rewrites — click an entry to load it:", self)
-        self._rewrite_history_list = QListWidget(self)
-        self._rewrite_history_list.setMaximumHeight(140)
-        rewrite_hist_buttons = QHBoxLayout()
-        self._delete_rewrite_button = QPushButton("Delete selected", self)
-        self._clear_rewrites_button = QPushButton("Clear all", self)
-        rewrite_hist_buttons.addWidget(self._delete_rewrite_button)
-        rewrite_hist_buttons.addWidget(self._clear_rewrites_button)
-        rewrite_hist_buttons.addStretch(1)
-
-        rw_layout.addWidget(self._rewrite_history_label)
-        rw_layout.addWidget(self._rewrite_history_list)
-        rw_layout.addLayout(rewrite_hist_buttons)
-        rw_layout.addWidget(self._rewrite_status)
+        compose_tab = QWidget(self)
+        cw_layout = QVBoxLayout(compose_tab)
+        cw_layout.addWidget(self._compose_scroll, stretch=1)
+        cw_layout.addLayout(composer_row)
+        cw_layout.addWidget(self._compose_status)
+        cw_layout.addWidget(self._compose_log)
 
         # -- History & favourites tab ----------------------------------------------
         self._history_checkbox = QCheckBox("Save lookup history", self)
@@ -353,6 +364,7 @@ class MainWindow(QMainWindow):
         favourites_label = QLabel("Favourites", self)
         self._favourites_list = QListWidget(self)
         self._remove_favourite_button = QPushButton("Remove", self)
+        self._history_log = ProcessLogPanel(self)
 
         history_tab = QWidget(self)
         hist_layout = QVBoxLayout(history_tab)
@@ -363,8 +375,10 @@ class MainWindow(QMainWindow):
         hist_layout.addWidget(favourites_label)
         hist_layout.addWidget(self._favourites_list, stretch=1)
         hist_layout.addWidget(self._remove_favourite_button)
+        hist_layout.addWidget(self._history_log)
 
-        # -- Sources & privacy tab (§8/§11: retrieval is opt-in) -------------------
+        # -- Sources & privacy section (§8/§11; merged into Settings per
+        # amendment 2026-12-27b — retrieval stays opt-in) --------------------------
         self._retrieval_checkbox = QCheckBox("Allow online dictionary lookups", self)
         retrieval_explanation = QLabel(
             "When enabled, a term missing from the local dictionary is sent to "
@@ -375,11 +389,12 @@ class MainWindow(QMainWindow):
         )
         retrieval_explanation.setWordWrap(True)
 
-        sources_tab = QWidget(self)
-        src_layout = QVBoxLayout(sources_tab)
-        src_layout.addWidget(self._retrieval_checkbox)
-        src_layout.addWidget(retrieval_explanation)
-        src_layout.addStretch(1)
+        privacy_group = QGroupBox("Sources & privacy")
+        pg_layout = QVBoxLayout(privacy_group)
+        pg_layout.addWidget(self._retrieval_checkbox)
+        pg_layout.addWidget(retrieval_explanation)
+
+        self._settings_log = ProcessLogPanel(self)
 
         # -- Settings tab (plan §11 "Model setup/settings") -------------------------
         # Scrollable content: the Settings tab grew (appearance + AI backend +
@@ -488,6 +503,8 @@ class MainWindow(QMainWindow):
         set_layout.addWidget(backend_group)
         set_layout.addWidget(model_group)
         set_layout.addWidget(model_note)
+        set_layout.addWidget(privacy_group)
+        set_layout.addWidget(self._settings_log)
         set_layout.addStretch(1)
 
         if services.model_management is None:
@@ -502,9 +519,8 @@ class MainWindow(QMainWindow):
         self._tabs = QTabWidget(self)
         self._tabs.addTab(dictionary_tab, "Dictionary")
         self._tabs.addTab(translate_tab, "Translate")
-        self._tabs.addTab(rewrite_tab, "Rewrite")
+        self._tabs.addTab(compose_tab, "Compose")
         self._tabs.addTab(history_tab, "History & favourites")
-        self._tabs.addTab(sources_tab, "Sources & privacy")
         settings_scroll = QScrollArea(self)
         settings_scroll.setWidgetResizable(True)
         settings_scroll.setWidget(settings_inner)
@@ -534,12 +550,9 @@ class MainWindow(QMainWindow):
 
         self._rewrite_button.clicked.connect(self._on_rewrite)
         self._cancel_rewrite_button.clicked.connect(self._on_cancel_rewrite)
-        self._copy_rewrite_button.clicked.connect(self._on_copy_rewrite)
         self._worker.rewrite_ready.connect(self._on_rewrite_result)
 
         self._worker.rewrite_history_updated.connect(self._on_rewrite_history)
-        self._rewrite_history_list.itemClicked.connect(self._on_rewrite_history_item_clicked)
-        self._delete_rewrite_button.clicked.connect(self._on_delete_rewrite)
         self._clear_rewrites_button.clicked.connect(self._on_clear_rewrites)
         self._worker.history_updated.connect(self._populate_history)
         self._worker.favourites_updated.connect(self._populate_favourites)
@@ -590,6 +603,7 @@ class MainWindow(QMainWindow):
                 target_language=target_language,
             )
         )
+        self._dictionary_log.append(f"Lookup '{query}' submitted")
 
     def _on_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_request_id:
@@ -598,14 +612,17 @@ class MainWindow(QMainWindow):
         self._last_result = result
         self._result_view.setPlainText(format_lookup_result(result))
         self._status_label.setText(provenance_label(result))
+        self._dictionary_log.append(f"Result: {provenance_label(result)}")
         self._favourite_button.setEnabled(result.status is not LookupStatus.NOT_FOUND)
 
     def _on_failed(self, request_id: int, message: str) -> None:
         # One shared ID space routes failures to the right view unambiguously.
         if request_id == self._current_request_id:
             self._status_label.setText(f"Lookup failed: {message}")
+            self._dictionary_log.append(f"Lookup failed: {message}")
         elif request_id == self._current_translation_request_id:
             self._translate_status.setText(f"Translation failed: {message}")
+            self._translate_log.append(f"Translation failed: {message}")
 
     def _flash_copied(self, button: QPushButton) -> None:
         """Transient on-button confirmation (§11 amendment 2026-12-26).
@@ -655,11 +672,13 @@ class MainWindow(QMainWindow):
                 target_language=target_language,
             )
         )
+        self._translate_log.append("Translation submitted")
 
     def _on_cancel_translation(self) -> None:
         self._worker.cancel_translation()
         self._current_translation_request_id = -1  # discard any late result
         self._translate_status.setText("Cancelled")
+        self._translate_log.append("Translation cancelled")
 
     def _on_translation_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_translation_request_id:
@@ -672,15 +691,16 @@ class MainWindow(QMainWindow):
             else "No result"
         )
         self._translate_status.setText(label)
+        self._translate_log.append(f"Translation result: {label}")
 
     def _on_copy_translation(self) -> None:
         QApplication.clipboard().setText(self._translate_output.toPlainText())
         self._flash_copied(self._copy_translate_button)
 
-    # -- Rewrite slots (§11 amendment 2026-12-26) ----------------------------------
+    # -- Compose slots (§11 amendment 2026-12-27b: chat-style rewrite view) ----------
 
     def _on_rewrite(self) -> None:
-        text = self._rewrite_input.toPlainText().strip()
+        text = self._compose_input.toPlainText().strip()
         if not text:
             return
         tone = self._tone_box.currentData()
@@ -688,60 +708,163 @@ class MainWindow(QMainWindow):
             return
         self._next_request_id += 1
         self._current_rewrite_request_id = self._next_request_id
-        self._rewrite_status.setText("Rewriting…")
+        self._compose_status.setText("Rewriting…")
         self._worker.submit_rewrite(
             RewriteRequest(request_id=self._current_rewrite_request_id, text=text, tone=tone)
         )
+        self._compose_log.append(f"Rewrite submitted (tone={tone})")
 
     def _on_cancel_rewrite(self) -> None:
         self._worker.cancel_rewrite()
         self._current_rewrite_request_id = -1  # discard any late result
-        self._rewrite_status.setText("Cancelled")
-
-    def _on_copy_rewrite(self) -> None:
-        QApplication.clipboard().setText(self._rewrite_output.toPlainText())
-        self._flash_copied(self._copy_rewrite_button)
+        self._compose_status.setText("Cancelled")
+        self._compose_log.append("Rewrite cancelled")
 
     def _on_rewrite_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_rewrite_request_id:
             return  # stale (plan §11)
         result = cast(RewriteResult, payload)
         if result.status is not LookupStatus.FOUND or not result.rewritten:
-            self._rewrite_status.setText(result.caveat or "No result")
+            self._compose_status.setText(result.caveat or "No result")
+            self._compose_log.append(f"Rewrite unavailable: {result.caveat or 'no result'}")
             return
-        self._rewrite_output.setPlainText(result.rewritten)
-        label = "AI-generated — unverified" + (" (cached)" if result.cached else "")
+        self._add_compose_bubble(text=result.original_text, header=f"You · {result.tone}")
+        self._add_compose_bubble(
+            text=result.rewritten,
+            header="AI-generated — unverified" + (" (cached)" if result.cached else ""),
+            reasoning=result.reasoning,
+            footer=result.note,
+            assistant=True,
+        )
+        self._compose_live_keys.add((result.original_text, result.rewritten))
+        self._compose_status.setText("")
+        suffix = " (cached replay)" if result.cached else ""
+        self._compose_log.append(f"Rewrite complete{suffix}")
         if result.note:
-            label += f" · {result.note}"
-        self._rewrite_status.setText(label)
+            self._compose_log.append(f"Note: {result.note}")
+
+    def _add_compose_bubble(
+        self,
+        *,
+        text: str,
+        header: str,
+        reasoning: str | None = None,
+        footer: str | None = None,
+        assistant: bool = False,
+        refine_text: str | None = None,
+    ) -> None:
+        """One conversation bubble, inserted above the trailing stretch."""
+        frame = QFrame(self._compose_host)
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        box = QVBoxLayout(frame)
+        box.setContentsMargins(8, 6, 8, 6)
+
+        head_row = QHBoxLayout()
+        title = QLabel(header, frame)
+        title_font = title.font()
+        title_font.setBold(True)
+        title.setFont(title_font)
+        head_row.addWidget(title)
+        head_row.addStretch(1)
+        if assistant:
+            copy_button = QPushButton("Copy", frame)
+
+            def _copy_bubble(
+                _checked: bool = False, t: str = text, b: QPushButton = copy_button
+            ) -> None:
+                QApplication.clipboard().setText(t)
+                self._flash_copied(b)
+
+            copy_button.clicked.connect(_copy_bubble)
+            head_row.addWidget(copy_button)
+        elif refine_text is not None:
+            refine_button = QPushButton("Refine", frame)
+            refine_button.clicked.connect(
+                lambda _checked=False, src=refine_text: self._load_into_composer(src)
+            )
+            head_row.addWidget(refine_button)
+        box.addLayout(head_row)
+
+        body = QLabel(text, frame)
+        body.setWordWrap(True)
+        body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        box.addWidget(body)
+
+        if reasoning:
+            # Expandable thinking process (amendment 2026-12-27b): deliberation
+            # text is display-only and never part of the rewritten output.
+            toggle = QPushButton("Thinking process ▸", frame)
+            toggle.setCheckable(True)
+            view = QTextEdit(frame)
+            view.setReadOnly(True)
+            view.setText(reasoning)
+            view.setMaximumHeight(160)
+            view.setVisible(False)
+
+            def _toggle_thinking(
+                checked: bool, btn: QPushButton = toggle, v: QTextEdit = view
+            ) -> None:
+                btn.setText("Thinking process ▾" if checked else "Thinking process ▸")
+                v.setVisible(checked)
+
+            toggle.toggled.connect(_toggle_thinking)
+            box.addWidget(toggle)
+            box.addWidget(view)
+
+        if footer:
+            note_label = QLabel(footer, frame)
+            note_label.setWordWrap(True)
+            box.addWidget(note_label)
+
+        self._compose_column.insertWidget(self._compose_column.count() - 1, frame)
+        self._compose_hint.setVisible(False)
+
+    def _load_into_composer(self, text: str) -> None:
+        self._compose_input.setPlainText(text)
+        self._compose_status.setText("Loaded — adjust tone/text and Rewrite")
 
     def _on_rewrite_history(self, payload: object) -> None:
+        if self._compose_seeded:
+            return  # live appends own the view after seeding (amendment 2026-12-27b)
         items = cast(tuple[RewriteHistoryItem, ...], payload)
-        self._rewrite_history_items = items
-        self._rewrite_history_list.clear()
-        for item in items:
-            excerpt = item.original_text[:60].replace("\n", " ")
-            QListWidgetItem(
-                f"{item.tone} · {item.created_at_utc[:10]} — {excerpt}",
-                self._rewrite_history_list,
+        self._compose_seeded = True
+        for item in reversed(items):  # oldest first — chat order
+            if (item.original_text, item.rewritten) in self._compose_live_keys:
+                continue  # already displayed live; seeding must not duplicate it
+            self._add_compose_bubble(
+                text=item.original_text,
+                header=f"You · {item.tone}",
+                refine_text=item.original_text,
+            )
+            self._add_compose_bubble(
+                text=item.rewritten,
+                header="AI-generated — unverified",
+                footer=item.note,
+                assistant=True,
             )
 
-    def _on_rewrite_history_item_clicked(self, row: QListWidgetItem) -> None:
-        index = self._rewrite_history_list.row(row)
-        if not 0 <= index < len(self._rewrite_history_items):
-            return
-        item = self._rewrite_history_items[index]
-        self._rewrite_input.setPlainText(item.original_text)
-        self._rewrite_status.setText("Loaded from history — adjust tone/text and Rewrite")
-
-    def _on_delete_rewrite(self) -> None:
-        index = self._rewrite_history_list.currentRow()
-        if not 0 <= index < len(self._rewrite_history_items):
-            return
-        self._worker.delete_rewrite_item(self._rewrite_history_items[index].id)
-
     def _on_clear_rewrites(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Clear rewrite history",
+            "Delete all saved rewrites and clear the conversation? This cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer is not QMessageBox.StandardButton.Yes:
+            return
         self._worker.clear_rewrites()
+        self._clear_compose_conversation()
+
+    def _clear_compose_conversation(self) -> None:
+        self._compose_live_keys.clear()
+        for index in range(self._compose_column.count() - 1, -1, -1):
+            item = self._compose_column.itemAt(index)
+            widget = item.widget() if item is not None else None
+            if widget is not None and widget is not self._compose_hint:
+                self._compose_column.takeAt(index)
+                widget.deleteLater()
+        self._compose_hint.setVisible(True)
 
     # -- History & favourites slots ----------------------------------------------------------
 
@@ -911,6 +1034,7 @@ class MainWindow(QMainWindow):
         # model_operation_result / model_operation_failed (field feedback).
         self._model_status_label.setText("Verifying integrity (SHA-256) …")
         self._model_verify_button.setEnabled(False)
+        self._settings_log.append("Integrity verification started (SHA-256)")
         self._worker.verify_model()
 
     def _on_download_model(self) -> None:
@@ -918,6 +1042,7 @@ class MainWindow(QMainWindow):
             "Downloading model — progress below; verified before activation."
         )
         self._model_download_button.setEnabled(False)
+        self._settings_log.append("Model download started (verified before activation)")
         self._worker.download_model()
 
     def _apply_model_status(self, status: ArtifactStatus) -> None:
@@ -960,10 +1085,12 @@ class MainWindow(QMainWindow):
     def _apply_model_operation_result(self, message: str) -> None:
         """Explicit terminal success feedback (verify passed / download done)."""
         self._model_status_label.setText(message)
+        self._settings_log.append(f"Model operation complete: {message}")
         self._model_download_button.setEnabled(True)
 
     def _on_model_operation_failed(self, message: str) -> None:
         self._model_status_label.setText(f"Error: {message}")
+        self._settings_log.append(f"Model operation failed: {message}")
         # Operations ended — restore the download affordance (verify button is
         # re-enabled by the status emission that precedes every terminal message).
         self._model_download_button.setEnabled(True)
@@ -992,9 +1119,11 @@ class MainWindow(QMainWindow):
         if row < 0 or row >= len(self._history_items):
             return
         self._worker.delete_history_item(self._history_items[row].id)
+        self._history_log.append("History item deleted")
 
     def _on_clear_history(self) -> None:
         self._worker.clear_history()
+        self._history_log.append("History cleared")
 
     def _on_remove_favourite(self) -> None:
         row = self._favourites_list.currentRow()

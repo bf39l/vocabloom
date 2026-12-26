@@ -343,3 +343,42 @@ user-toggleable, extend the task key (e.g. `:think`/`:nothink`) so cache
 namespaces never collide.
 
 Related: [[m3-status]], plan §11 amendment 2026-12-27, "Rewrite view" entry above
+
+## Compose chat view + process logs + tab merge (user decisions 2026-12-27)
+
+**Why:** Field-feedback batch after the Rewrite tab shipped: (1) input boxes
+must not carry rich-text styling from pasted emails (URLs/characters survive —
+`setAcceptRichText(False)`); (2) "Rewrite" renamed **Compose** and rebuilt as a
+chat-style interface; (3) every tab gets an expandable process log so users see
+what the app is doing; (4) Sources & privacy merged into Settings (tab count
+6→5). All recorded in plan §11 amendment 2026-12-27b before implementation.
+
+**Chat view model:** conversation bubbles seed ONCE from persistent rewrite
+history, then live results append immediately (`_compose_seeded` flag +
+`_compose_live_keys` dedup set — the first history emission can arrive AFTER a
+fast live result; without the key-set race the just-recorded rewrite seeds twice.
+Caught by instrumented diagnosis, not by reading code). Per-assistant-bubble
+Copy (reuses `_flash_copied`); seeded user bubbles get Refine (load-to-composer);
+Clear history confirms via QMessageBox then wipes DB + view. Per-item delete was
+dropped from the UI (chat metaphor) — worker/repository API and tests remain.
+
+**Thinking display:** assistant bubbles with `result.reasoning` get a
+"Thinking process ▸/▾" toggle over a read-only view. Reasoning is display-only:
+NOT persisted to history in V1, so seeded older entries simply lack the expander
+(deliberately consistent, no migration 005).
+
+**Process logs:** `ui/process_log.py` ProcessLogPanel — collapsed by default,
+timestamped lines capped at 200 (oldest trimmed), rendered on expand. Fed by
+UI-level lifecycle events only (submit/result/cancel/failure per op tab + model
+operations in Settings) — NOT deep engine instrumentation; the plan amendment
+says so explicitly.
+
+**How to apply (Qt testing lessons from this batch):** `isVisible()` is False
+for every widget unless the window was `.show()`n AND its tab page is current —
+tests asserting visibility must `_show_compose(window)` (switch tab + show).
+`findChildren(QFrame)` is RECURSIVE — it counts nested frames inside QTextEdit
+internals; count direct column widgets instead. When a UI race is suspected,
+instrument with traced wrappers and print call sequences before redesigning.
+
+Related: [[m3-status]], plan §11 amendment 2026-12-27b, "Rewrite thinking +
+persistent history" entry above (reasoning channel feeds the expander)
