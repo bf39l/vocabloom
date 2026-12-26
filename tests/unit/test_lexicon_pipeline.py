@@ -217,6 +217,56 @@ class TestBuildAndRepository:
         assert simplified[0].entry_id == traditional[0].entry_id
         assert simplified[0].pinyin == "Wu3 da4 lian2 chi2 Shi4"
 
+    async def test_traditional_input_resolves_under_zh_hant(
+        self, built_db: tuple[Path, SqliteLexiconRepository]
+    ) -> None:
+        """Correct zh-Hant language tag must resolve traditional input too.
+
+        The pack stores every Chinese entry under zh-Hans with traditional
+        forms as variants (measured on the pinned pack); a ZH_HANT query used
+        to miss everything because of the entry-language gate (§14 hybrid
+        benchmark, 2026-12-26 — seed case seed-zh-traditional-001).
+        """
+        _, repo = built_db
+        simplified = await repo.lookup_exact("五大连池市", Language.ZH_HANS)
+        traditional_hant = await repo.lookup_exact("五大連池市", Language.ZH_HANT)
+        assert len(simplified) == 1
+        assert [e.entry_id for e in traditional_hant] == [e.entry_id for e in simplified]
+        assert traditional_hant[0].pinyin == "Wu3 da4 lian2 chi2 Shi4"
+
+    async def test_split_lookup_dedups_and_orders(
+        self, built_db: tuple[Path, SqliteLexiconRepository]
+    ) -> None:
+        """Merge contract of the split indexed queries.
+
+        Direct inserts (the importer would not produce these): two entries
+        sharing a fold key must both surface, deduplicated when the exact and
+        variant branches hit the same row, ordered by (source_id, entry_id)
+        exactly like the former single-statement ORDER BY.
+        """
+        db_path, repo = built_db
+        conn = connect(db_path)
+        try:
+            conn.execute(
+                "INSERT INTO entries (entry_id, headword, language, source_id, headword_fold)"
+                " VALUES ('ecdict:900001', 'Zed', 'en', 'ecdict', 'zed')"
+            )
+            conn.execute(
+                "INSERT INTO entries (entry_id, headword, language, source_id, headword_fold)"
+                " VALUES ('ecdict:900000', 'zed', 'en', 'ecdict', 'zed')"
+            )
+            conn.execute(
+                "INSERT INTO headword_variants (variant, language, entry_id)"
+                " VALUES ('zed', 'en', 'ecdict:900001')"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        entries = await repo.lookup_exact("ZED", Language.EN)
+        # Fold branch hits both rows; variant branch re-hits 900001 → deduped.
+        assert [e.entry_id for e in entries] == ["ecdict:900000", "ecdict:900001"]
+
     async def test_inflection_lemma_lookup(
         self, built_db: tuple[Path, SqliteLexiconRepository]
     ) -> None:

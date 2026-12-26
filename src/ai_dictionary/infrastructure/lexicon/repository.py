@@ -67,19 +67,32 @@ def read_dataset_version(pack_path: Path) -> str | None:
         conn.close()
 
 
-_LOOKUP_SQL = """
-SELECT e.entry_id, e.headword, e.language, e.source_id, e.part_of_speech,
-       e.definition_en, e.meaning_zh, e.ipa, e.pinyin
-  FROM entries AS e
- WHERE e.language = ?
-   AND (e.headword = ?
-        OR e.headword_fold = ?
-        OR EXISTS (SELECT 1 FROM headword_variants AS v
-                    WHERE v.entry_id = e.entry_id
-                      AND v.language = e.language
-                      AND v.variant = ?))
- ORDER BY e.source_id, e.entry_id
-"""
+_ENTRY_COLUMNS = """e.entry_id, e.headword, e.language, e.source_id, e.part_of_speech,
+       e.definition_en, e.meaning_zh, e.ipa, e.pinyin"""
+
+# Split indexed queries replacing the former single OR/EXISTS statement: that
+# shape made SQLite full-scan every entry (measured 215 ms/query on the
+# 896k-entry pack; EXPLAIN QUERY PLAN showed "SCAN e"). Each branch below uses
+# an index and stays sub-millisecond. Variants are stored FOLDED (schema v1),
+# so the variant branch matches the folded query key.
+_EXACT_SQL = f"SELECT {_ENTRY_COLUMNS} FROM entries AS e WHERE e.language = ? AND e.headword = ?"
+_FOLD_SQL = (
+    f"SELECT {_ENTRY_COLUMNS} FROM entries AS e WHERE e.language = ? AND e.headword_fold = ?"
+)
+_VARIANT_SQL = (
+    f"SELECT {_ENTRY_COLUMNS} FROM entries AS e"
+    " JOIN headword_variants AS v ON v.entry_id = e.entry_id"
+    " WHERE v.language = ? AND v.variant = ? AND e.language = v.language"
+)
+
+#: Traditional-character input resolves through simplified storage: the pack
+#: stores every Chinese entry under zh-Hans (measured 2026-12-26 on the pinned
+#: pack: zero zh-Hant headwords; all 78,169 variants are T/S pairs), and
+#: CC-CEDICT treats traditional/simplified as equivalent headword forms. The
+#: coordinator's query-preserves-input convention keeps the user's form visible.
+_FALLBACK_LANGUAGES: dict[Language, tuple[Language, ...]] = {
+    Language.ZH_HANT: (Language.ZH_HANT, Language.ZH_HANS),
+}
 
 _LEMMA_SQL = """
 SELECT i.lemma FROM inflections AS i
@@ -123,7 +136,18 @@ class SqliteLexiconRepository:
         folded = fold_key(term)
         conn = connect(self._db_path, read_only=True)
         try:
-            rows = conn.execute(_LOOKUP_SQL, (language.value, term, folded, folded)).fetchall()
+            merged: dict[str, sqlite3.Row] = {}
+            for lang in _FALLBACK_LANGUAGES.get(language, (language,)):
+                for sql, params in (
+                    (_EXACT_SQL, (lang.value, term)),
+                    (_FOLD_SQL, (lang.value, folded)),
+                    (_VARIANT_SQL, (lang.value, folded)),
+                ):
+                    for row in conn.execute(sql, params):
+                        # entry_id is TEXT ("<source>:<line>"); dedup keeps the
+                        # first occurrence, ordering matches the old ORDER BY.
+                        merged.setdefault(str(row["entry_id"]), row)
+            rows = sorted(merged.values(), key=lambda r: (str(r["source_id"]), str(r["entry_id"])))
         finally:
             conn.close()
         return tuple(_row_to_entry(row) for row in rows)

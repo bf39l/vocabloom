@@ -42,11 +42,21 @@ type: checkpoint
 - httpx MockTransport works with the fetcher's streaming read path
   (`client.stream` + `aiter_bytes`) — size cap testable without a server.
 
+- [x] **§14 hybrid comparison benchmark** (2026-12-26): 3 modes × 18 seed
+      lookup cases on the shipping stack (real UDS sidecar + live throttled
+      Wiktionary, cold path by design). Results: docs/hybrid-evaluation.md +
+      evaluation-results/hybrid-benchmark-20261226.json. Coverage 13/18;
+      dictionary-only 0.7 ms median; retrieval adds +0.2–0.8 s per miss and
+      pays off for neologisms w/ attribution (enshittification: grounded WEB+
+      AI origins, more conservative than ungrounded). Invented-word hard gate
+      PASS all modes; resilientt typo-tolerance reported as §7 review item
+      (Q3_K_XL does NOT silently rewrite queries — unlike qwen3.5-4b in M0).
+      **Surfaced + fixed two production defects** (see [[decisions]]):
+      zh-Hant lookup gap and 215 ms full-scan lookup query.
+
 ## Next actions
 
-1. **§14 hybrid comparison benchmark**: dictionary-only vs model-only vs
-   grounded-hybrid latency/quality on seed cases (quantify retrieval value,
-   not just model scores).
+1. ~~§14 hybrid comparison benchmark~~ — DONE 2026-12-26 (above).
 2. M3 retrieval UX polish: explicit per-lookup consent option, user-selected
    web-lookup trigger, "web-sourced" display refinement (§11 Sources view).
 3. Second-source evaluation only after reliability + permissions testing (§8).

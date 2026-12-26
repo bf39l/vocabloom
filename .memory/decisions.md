@@ -209,3 +209,28 @@ prompt iteration or fine-tuning. Full data: docs/model-evaluation.md +
 evaluation-results/m0-benchmark-20261225.json.
 
 Related: [[m0-status]], [[../plans/PLAN-V1.md]] §3, §6, §7, §10, §11, §16
+
+## Lexical lookup: split indexed queries + traditional-character fallback (2026-12-26)
+
+**Why:** The §14 hybrid benchmark surfaced two production defects on the real
+896k-entry pack. (1) Correctness: all Chinese entries are stored under zh-Hans
+with T/S variants (measured: zero zh-Hant headwords; 78,169 variant rows), but
+the `e.language = ?` gate made correctly-tagged zh-Hant queries miss everything
+— seed case 學習 failed in dictionary-only mode. The existing unit test masked
+this by querying traditional forms under the ZH_HANS tag. (2) Performance: the
+single OR/EXISTS lookup statement forced a full table scan per query
+(EXPLAIN QUERY PLAN: `SCAN e`; measured 215 ms/query). Three split indexed
+queries (exact / folded / variant — variants are stored FOLDED per schema v1,
+so the variant branch matches the folded key) with merge-dedup and the original
+(source_id, entry_id) ordering run in ~0.2–0.7 ms (~300–1000× faster).
+
+**How to apply:** Never reintroduce OR-chained predicates across indexed
+branches in pack queries — SQLite's planner defeats the indexes. Keep the
+zh-Hant→zh-Hans fallback chain (`_FALLBACK_LANGUAGES`) when adding lookup
+paths; CC-CEDICT treats T/S as equivalent headword forms and the coordinator's
+query-preserves-input convention keeps the user's form visible. Regression
+tests: test_traditional_input_resolves_under_zh_hant +
+test_split_lookup_dedups_and_orders (fixture-pack, no real data). Evidence:
+docs/hybrid-evaluation.md; benchmark harness scripts/evaluate_hybrid.py.
+
+Related: [[m2-status]], [[../plans/PLAN-V1.md]] §7, §14

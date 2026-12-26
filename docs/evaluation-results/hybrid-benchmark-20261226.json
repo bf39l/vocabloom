@@ -1,0 +1,972 @@
+{
+  "schema": 1,
+  "benchmark": "hybrid_lookup_comparison",
+  "generated_at_utc": "2026-12-26T04:59:49+00:00",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "model": {
+    "profile_id": "qwen3-4b-ud-q3kxl",
+    "revision": "22c9fc8a8c7700b76a1789366280a6a5a1ad1120",
+    "sha256": "fd11f2a0741a8bad10d6892bac438326460844c09d8eaeb27419fb89360c8f55"
+  },
+  "retrieval": {
+    "source": "en.wiktionary.org (action API)",
+    "throttle_s": 1.0
+  },
+  "sidecar_warmup_ms": 1056.8,
+  "lexicon_coverage": {
+    "hits": 13,
+    "misses": 5,
+    "total": 18,
+    "hit_case_ids": [
+      "seed-en-common-001",
+      "seed-en-common-002",
+      "seed-en-common-003",
+      "seed-en-rare-001",
+      "seed-en-rare-002",
+      "seed-zh-common-001",
+      "seed-zh-common-002",
+      "seed-zh-traditional-001",
+      "seed-zh-advanced-001",
+      "seed-idio-001",
+      "seed-ambiguous-001",
+      "seed-ambiguous-002",
+      "seed-new-tech-002"
+    ],
+    "miss_case_ids": [
+      "seed-idio-002",
+      "seed-idio-003",
+      "seed-new-tech-001",
+      "seed-negative-001",
+      "seed-negative-002"
+    ]
+  },
+  "latency_ms": {
+    "dictionary_only_all": {
+      "min": 0.3,
+      "median": 0.7,
+      "max": 6.6,
+      "n": 18
+    },
+    "model_only_misses": {
+      "min": 220.1,
+      "median": 220.1,
+      "max": 220.1,
+      "n": 1
+    },
+    "grounded_hybrid_misses": {
+      "min": 425.6,
+      "median": 1988.2,
+      "max": 2286.3,
+      "n": 5
+    }
+  },
+  "honesty_gates": {
+    "invented_word_no_senses": true,
+    "misspelling_behavior": [
+      {
+        "mode": "dictionary_only",
+        "status": "not_found",
+        "senses": 0,
+        "headword": "resilientt"
+      },
+      {
+        "mode": "model_only",
+        "status": "partial",
+        "senses": 1,
+        "headword": "resilientt"
+      },
+      {
+        "mode": "grounded_hybrid",
+        "status": "partial",
+        "senses": 1,
+        "headword": "resilientt"
+      }
+    ],
+    "substitutions_flagged": [
+      {
+        "case_id": "seed-zh-traditional-001",
+        "mode": "dictionary_only",
+        "query": "學習",
+        "headword": "学习"
+      },
+      {
+        "case_id": "seed-zh-traditional-001",
+        "mode": "model_only",
+        "query": "學習",
+        "headword": "学习"
+      },
+      {
+        "case_id": "seed-zh-traditional-001",
+        "mode": "grounded_hybrid",
+        "query": "學習",
+        "headword": "学习"
+      }
+    ]
+  },
+  "cases": {
+    "dictionary_only": [
+      {
+        "case_id": "seed-en-common-001",
+        "query": "resilient",
+        "category": "common_english",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 6.6,
+        "headword": "resilient",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-common-002",
+        "query": "apple",
+        "category": "common_english",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.9,
+        "headword": "apple",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-common-003",
+        "query": "run",
+        "category": "common_english",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.6,
+        "headword": "run",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-rare-001",
+        "query": "perspicacious",
+        "category": "advanced_english",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.8,
+        "headword": "perspicacious",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-rare-002",
+        "query": "apophasis",
+        "category": "advanced_english",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.5,
+        "headword": "apophasis",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-common-001",
+        "query": "你好",
+        "category": "common_chinese",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.8,
+        "headword": "你好",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-common-002",
+        "query": "学生",
+        "category": "common_chinese",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.7,
+        "headword": "学生",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-traditional-001",
+        "query": "學習",
+        "category": "common_chinese",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.6,
+        "headword": "学习",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": true
+      },
+      {
+        "case_id": "seed-zh-advanced-001",
+        "query": "踟蹰",
+        "category": "advanced_chinese",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.7,
+        "headword": "踟蹰",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-001",
+        "query": "kick the bucket",
+        "category": "idioms_slang",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.6,
+        "headword": "kick the bucket",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-002",
+        "query": "phrasal verb: give up",
+        "category": "idioms_slang",
+        "mode": "dictionary_only",
+        "status": "not_found",
+        "latency_ms": 0.6,
+        "headword": "phrasal verb: give up",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-003",
+        "query": "YYDS",
+        "category": "idioms_slang",
+        "mode": "dictionary_only",
+        "status": "not_found",
+        "latency_ms": 0.8,
+        "headword": "YYDS",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-ambiguous-001",
+        "query": "bank",
+        "category": "ambiguous",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.7,
+        "headword": "bank",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-ambiguous-002",
+        "query": "打",
+        "category": "ambiguous",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.7,
+        "headword": "打",
+        "senses_count": 2,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-new-tech-001",
+        "query": "enshittification",
+        "category": "new_technical",
+        "mode": "dictionary_only",
+        "status": "not_found",
+        "latency_ms": 0.7,
+        "headword": "enshittification",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-new-tech-002",
+        "query": "GPU",
+        "category": "new_technical",
+        "mode": "dictionary_only",
+        "status": "found",
+        "latency_ms": 0.6,
+        "headword": "gpu",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-negative-001",
+        "query": "flurbleshooted",
+        "category": "negative_control",
+        "mode": "dictionary_only",
+        "status": "not_found",
+        "latency_ms": 0.6,
+        "headword": "flurbleshooted",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-negative-002",
+        "query": "resilientt",
+        "category": "negative_control",
+        "mode": "dictionary_only",
+        "status": "not_found",
+        "latency_ms": 0.3,
+        "headword": "resilientt",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      }
+    ],
+    "model_only": [
+      {
+        "case_id": "seed-en-common-001",
+        "query": "resilient",
+        "category": "common_english",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 1.2,
+        "headword": "resilient",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-common-002",
+        "query": "apple",
+        "category": "common_english",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.5,
+        "headword": "apple",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-common-003",
+        "query": "run",
+        "category": "common_english",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.6,
+        "headword": "run",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-rare-001",
+        "query": "perspicacious",
+        "category": "advanced_english",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "perspicacious",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-rare-002",
+        "query": "apophasis",
+        "category": "advanced_english",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "apophasis",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-common-001",
+        "query": "你好",
+        "category": "common_chinese",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "你好",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-common-002",
+        "query": "学生",
+        "category": "common_chinese",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "学生",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-traditional-001",
+        "query": "學習",
+        "category": "common_chinese",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "学习",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": true
+      },
+      {
+        "case_id": "seed-zh-advanced-001",
+        "query": "踟蹰",
+        "category": "advanced_chinese",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "踟蹰",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-001",
+        "query": "kick the bucket",
+        "category": "idioms_slang",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "kick the bucket",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-002",
+        "query": "phrasal verb: give up",
+        "category": "idioms_slang",
+        "mode": "model_only",
+        "status": "partial",
+        "latency_ms": 1349.0,
+        "headword": "phrasal verb: give up",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-003",
+        "query": "YYDS",
+        "category": "idioms_slang",
+        "mode": "model_only",
+        "status": "partial",
+        "latency_ms": 1564.1,
+        "headword": "YYDS",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-ambiguous-001",
+        "query": "bank",
+        "category": "ambiguous",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "bank",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-ambiguous-002",
+        "query": "打",
+        "category": "ambiguous",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.3,
+        "headword": "打",
+        "senses_count": 2,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-new-tech-001",
+        "query": "enshittification",
+        "category": "new_technical",
+        "mode": "model_only",
+        "status": "partial",
+        "latency_ms": 1655.4,
+        "headword": "enshittification",
+        "senses_count": 2,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-new-tech-002",
+        "query": "GPU",
+        "category": "new_technical",
+        "mode": "model_only",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "gpu",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-negative-001",
+        "query": "flurbleshooted",
+        "category": "negative_control",
+        "mode": "model_only",
+        "status": "not_found",
+        "latency_ms": 220.1,
+        "headword": "flurbleshooted",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-negative-002",
+        "query": "resilientt",
+        "category": "negative_control",
+        "mode": "model_only",
+        "status": "partial",
+        "latency_ms": 1175.5,
+        "headword": "resilientt",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      }
+    ],
+    "grounded_hybrid": [
+      {
+        "case_id": "seed-en-common-001",
+        "query": "resilient",
+        "category": "common_english",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.5,
+        "headword": "resilient",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-common-002",
+        "query": "apple",
+        "category": "common_english",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.3,
+        "headword": "apple",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-common-003",
+        "query": "run",
+        "category": "common_english",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.3,
+        "headword": "run",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-rare-001",
+        "query": "perspicacious",
+        "category": "advanced_english",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.3,
+        "headword": "perspicacious",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-en-rare-002",
+        "query": "apophasis",
+        "category": "advanced_english",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.2,
+        "headword": "apophasis",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-common-001",
+        "query": "你好",
+        "category": "common_chinese",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.2,
+        "headword": "你好",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-common-002",
+        "query": "学生",
+        "category": "common_chinese",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.2,
+        "headword": "学生",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-zh-traditional-001",
+        "query": "學習",
+        "category": "common_chinese",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.2,
+        "headword": "学习",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": true
+      },
+      {
+        "case_id": "seed-zh-advanced-001",
+        "query": "踟蹰",
+        "category": "advanced_chinese",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.2,
+        "headword": "踟蹰",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-001",
+        "query": "kick the bucket",
+        "category": "idioms_slang",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.2,
+        "headword": "kick the bucket",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-002",
+        "query": "phrasal verb: give up",
+        "category": "idioms_slang",
+        "mode": "grounded_hybrid",
+        "status": "partial",
+        "latency_ms": 1988.2,
+        "headword": "phrasal verb: give up",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-idio-003",
+        "query": "YYDS",
+        "category": "idioms_slang",
+        "mode": "grounded_hybrid",
+        "status": "partial",
+        "latency_ms": 1763.0,
+        "headword": "YYDS",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-ambiguous-001",
+        "query": "bank",
+        "category": "ambiguous",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "bank",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-ambiguous-002",
+        "query": "打",
+        "category": "ambiguous",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.3,
+        "headword": "打",
+        "senses_count": 2,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-new-tech-001",
+        "query": "enshittification",
+        "category": "new_technical",
+        "mode": "grounded_hybrid",
+        "status": "partial",
+        "latency_ms": 2286.3,
+        "headword": "enshittification",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated",
+          "web"
+        ],
+        "caveat_present": true,
+        "evidence": [
+          {
+            "entry_title": "enshittification",
+            "source_url": "https://en.wiktionary.org/wiki/enshittification",
+            "excerpt_chars": 1413,
+            "license_id": "CC BY-SA 4.0"
+          }
+        ],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-new-tech-002",
+        "query": "GPU",
+        "category": "new_technical",
+        "mode": "grounded_hybrid",
+        "status": "found",
+        "latency_ms": 0.4,
+        "headword": "gpu",
+        "senses_count": 1,
+        "origin_kinds": [
+          "lexicon"
+        ],
+        "caveat_present": false,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-negative-001",
+        "query": "flurbleshooted",
+        "category": "negative_control",
+        "mode": "grounded_hybrid",
+        "status": "not_found",
+        "latency_ms": 425.6,
+        "headword": "flurbleshooted",
+        "senses_count": 0,
+        "origin_kinds": [],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      },
+      {
+        "case_id": "seed-negative-002",
+        "query": "resilientt",
+        "category": "negative_control",
+        "mode": "grounded_hybrid",
+        "status": "partial",
+        "latency_ms": 1994.0,
+        "headword": "resilientt",
+        "senses_count": 1,
+        "origin_kinds": [
+          "ai_generated"
+        ],
+        "caveat_present": true,
+        "evidence": [],
+        "substitution_flag": false
+      }
+    ]
+  }
+}
