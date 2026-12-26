@@ -13,7 +13,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import cast
 
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QCloseEvent, QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -49,9 +50,53 @@ from ai_dictionary.ui.workers import (
     TranslateRequest,
 )
 
+
 #: Direction options shared by the Dictionary and Translate views. The data
 #: payload is a (source, target) Language tuple; Traditional Chinese output is
 #: deferred until quality testing (plan §1).
+def _build_palette(dark: bool) -> QPalette:
+    """Explicit light/dark palettes (§11 theme requirement).
+
+    macOS follows the OS appearance by default, so BOTH selections must force
+    their own colors — otherwise choosing "Light" on a dark-OS machine would
+    silently keep the system palette.
+    """
+    if dark:
+        colors = {
+            QPalette.ColorRole.Window: QColor(32, 33, 36),
+            QPalette.ColorRole.WindowText: QColor(232, 233, 235),
+            QPalette.ColorRole.Base: QColor(43, 45, 48),
+            QPalette.ColorRole.AlternateBase: QColor(37, 38, 41),
+            QPalette.ColorRole.Text: QColor(232, 233, 235),
+            QPalette.ColorRole.Button: QColor(60, 63, 65),
+            QPalette.ColorRole.ButtonText: QColor(232, 233, 235),
+            QPalette.ColorRole.Highlight: QColor(42, 108, 205),
+            QPalette.ColorRole.HighlightedText: QColor(255, 255, 255),
+            QPalette.ColorRole.PlaceholderText: QColor(160, 163, 168),
+            QPalette.ColorRole.ToolTipBase: QColor(43, 45, 48),
+            QPalette.ColorRole.ToolTipText: QColor(232, 233, 235),
+        }
+    else:
+        colors = {
+            QPalette.ColorRole.Window: QColor(240, 240, 240),
+            QPalette.ColorRole.WindowText: QColor(20, 20, 20),
+            QPalette.ColorRole.Base: QColor(255, 255, 255),
+            QPalette.ColorRole.AlternateBase: QColor(245, 245, 245),
+            QPalette.ColorRole.Text: QColor(20, 20, 20),
+            QPalette.ColorRole.Button: QColor(225, 225, 225),
+            QPalette.ColorRole.ButtonText: QColor(20, 20, 20),
+            QPalette.ColorRole.Highlight: QColor(49, 106, 172),
+            QPalette.ColorRole.HighlightedText: QColor(255, 255, 255),
+            QPalette.ColorRole.PlaceholderText: QColor(140, 140, 140),
+            QPalette.ColorRole.ToolTipBase: QColor(255, 255, 225),
+            QPalette.ColorRole.ToolTipText: QColor(20, 20, 20),
+        }
+    palette = QPalette()
+    for role, color in colors.items():
+        palette.setColor(role, color)
+    return palette
+
+
 _DIRECTIONS: tuple[tuple[str, tuple[Language, Language]], ...] = (
     ("EN → 中文", (Language.EN, Language.ZH_HANS)),
     ("中文 → EN", (Language.ZH_HANS, Language.EN)),
@@ -272,6 +317,18 @@ class MainWindow(QMainWindow):
         settings_tab = QWidget(self)
         set_layout = QVBoxLayout(settings_tab)
 
+        # Appearance (§11 dark/light theme): explicit palettes; "system" follows
+        # the OS color scheme and updates live via styleHints().colorSchemeChanged.
+        self._theme_mode = "system"
+        appearance_row = QHBoxLayout()
+        appearance_row.addWidget(QLabel("Appearance:", self))
+        self._theme_combo = QComboBox(self)
+        self._theme_combo.addItem("System", "system")
+        self._theme_combo.addItem("Light", "light")
+        self._theme_combo.addItem("Dark", "dark")
+        appearance_row.addWidget(self._theme_combo)
+        appearance_row.addStretch(1)
+
         # AI backend selection (ADR-0001): dictionary-only, local model, or the
         # user's own remote provider. Backend/provider changes persist now and
         # apply on next launch; API keys store immediately in the owner-only file.
@@ -357,6 +414,7 @@ class MainWindow(QMainWindow):
         )
         model_note.setWordWrap(True)
 
+        set_layout.addLayout(appearance_row)
         set_layout.addWidget(backend_group)
         set_layout.addWidget(model_group)
         set_layout.addWidget(model_note)
@@ -411,6 +469,10 @@ class MainWindow(QMainWindow):
         self._save_key_button.clicked.connect(self._on_save_api_key)
         self._forget_key_button.clicked.connect(self._on_forget_api_key)
         self._worker.remote_settings_updated.connect(self._apply_remote_settings)
+
+        self._theme_combo.currentIndexChanged.connect(self._on_theme_changed)
+        self._worker.theme_updated.connect(self._apply_theme_setting)
+        QApplication.styleHints().colorSchemeChanged.connect(self._on_color_scheme_changed)
         self._worker.download_progress.connect(self._apply_download_progress)
         self._worker.model_operation_failed.connect(self._on_model_operation_failed)
         self._model_verify_button.clicked.connect(self._on_verify_model)
@@ -542,6 +604,46 @@ class MainWindow(QMainWindow):
 
     def _on_retrieval_toggled(self, checked: bool) -> None:
         self._worker.set_retrieval_enabled(checked)
+
+    # -- Appearance slots (§11 theme) ------------------------------------------------
+
+    def _on_theme_changed(self, _index: int) -> None:
+        mode = self._theme_combo.currentData()
+        if isinstance(mode, str):
+            # Persists on the worker loop; the emission re-applies idempotently.
+            self._worker.set_theme(mode)
+
+    def _apply_theme_setting(self, mode: object) -> None:
+        """Populate + apply the persisted appearance selection."""
+        if not isinstance(mode, str) or mode not in ("system", "light", "dark"):
+            return
+        self._theme_mode = mode
+        self._theme_combo.blockSignals(True)
+        index = self._theme_combo.findData(mode)
+        if index >= 0:
+            self._theme_combo.setCurrentIndex(index)
+        self._theme_combo.blockSignals(False)
+        self._apply_palette()
+
+    def _on_color_scheme_changed(self, scheme: Qt.ColorScheme) -> None:
+        # OS appearance changed while following it (§11 system mode).
+        del scheme  # the current value is re-read from styleHints directly
+        if self._theme_mode == "system":
+            self._apply_palette()
+
+    def _resolve_system_dark(self) -> bool:
+        """True when the OS demands dark; Unknown (headless/offscreen) → light."""
+        return QApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+
+    def _apply_palette(self) -> None:
+        dark = self._theme_mode == "dark" or (
+            self._theme_mode == "system" and self._resolve_system_dark()
+        )
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            # App-level so dialogs/menus/popups follow too. (isinstance narrows
+            # the QCoreApplication|None stub to the widget-application API.)
+            app.setPalette(_build_palette(dark))
 
     # -- AI backend slots (ADR-0001) -----------------------------------------------
 

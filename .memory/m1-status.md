@@ -108,7 +108,10 @@ type: checkpoint
    ServerState), signed manifests, settings module replacing dev-path
    resolution + dataset_version stamping (currently "dev-20261225" placeholder
    in __main__), release packaging of the CC BY-SA lexical pack.
-3. Polish backlog: dark/light theme, keyboard nav/IME audit (§11),
+3. Polish backlog: ~~dark/light theme~~ DONE 2026-12-26 (Settings → Appearance:
+   System/Light/Dark, explicit palettes both forced so the choice beats macOS
+   OS-following; system mode tracks styleHints().colorSchemeChanged live;
+   persisted via worker bridge; +4 UI tests), keyboard nav/IME audit (§11),
    human-rated bilingual quality pass on seed cases (M0 follow-up).
 
 Related: [[m0-status]], [[decisions]], [[../plans/PLAN-V1.md]] §7, §8, §12, §13

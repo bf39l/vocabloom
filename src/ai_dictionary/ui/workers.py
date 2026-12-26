@@ -63,6 +63,9 @@ class TranslateRequest:
 #: historical behaviour (use the installed bundle model when present).
 _AI_BACKENDS = frozenset({"none", "local", "remote"})
 
+#: Appearance selections (§11 dark/light theme); unset defaults to following the OS.
+_THEME_MODES = frozenset({"system", "light", "dark"})
+
 
 @dataclass(frozen=True, slots=True)
 class RemoteBackendState:
@@ -159,6 +162,9 @@ class LookupWorker(QObject):
 
     #: ADR-0001 AI backend selection + remote provider config state.
     remote_settings_updated = Signal(object)
+
+    #: Appearance selection ("system" | "light" | "dark"); applied live by the UI.
+    theme_updated = Signal(str)
 
     def __init__(
         self,
@@ -257,6 +263,10 @@ class LookupWorker(QObject):
     def forget_api_key(self, provider_type: str) -> None:
         """Remove a stored API key from the credential file."""
         self._schedule_coro(self._forget_api_key(provider_type))
+
+    def set_theme(self, mode: str) -> None:
+        """Persist the appearance choice; the UI applies it immediately."""
+        self._schedule_coro(self._set_theme(mode))
 
     # -- Bundle-model management (plan §13) ------------------------------------
 
@@ -430,6 +440,7 @@ class LookupWorker(QObject):
             self.history_updated.emit(())
             self.favourites_updated.emit(())
             self.remote_settings_updated.emit(RemoteBackendState(available=False))
+            self.theme_updated.emit("system")
             return
         enabled = await self._app_state.history_enabled()
         items = await self._app_state.list_history()
@@ -441,6 +452,8 @@ class LookupWorker(QObject):
         self.history_updated.emit(items)
         self.favourites_updated.emit(favourites)
         self.remote_settings_updated.emit(await self._remote_state_locked())
+        theme = await self._app_state.get_setting("theme", "system") or "system"
+        self.theme_updated.emit(theme if theme in _THEME_MODES else "system")
 
     async def _delete_history_item(self, item_id: int) -> None:
         async with self._app_state_lock:
@@ -511,6 +524,13 @@ class LookupWorker(QObject):
             if self._keystore is not None:
                 await asyncio.to_thread(self._keystore.delete, api_key_name(provider_type))
             self.remote_settings_updated.emit(await self._remote_state_locked())
+
+    async def _set_theme(self, mode: str) -> None:
+        async with self._app_state_lock:
+            if self._app_state is not None and mode in _THEME_MODES:
+                await self._app_state.set_setting("theme", mode)
+            # Invalid modes degrade to the safe default rather than sticking.
+            self.theme_updated.emit(mode if mode in _THEME_MODES else "system")
 
     async def _remote_state_locked(self) -> RemoteBackendState:
         """Read persisted backend state; keystore file I/O hops to a thread."""
