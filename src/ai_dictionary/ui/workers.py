@@ -160,6 +160,10 @@ class LookupWorker(QObject):
     #: Human-readable message when a model operation fails (not request-keyed).
     model_operation_failed = Signal(str)
 
+    #: Explicit terminal success feedback for verify/download operations —
+    #: field testing 2026-12-26: an unchanged status line gave no ok/not-ok signal.
+    model_operation_result = Signal(str)
+
     #: ADR-0001 AI backend selection + remote provider config state.
     remote_settings_updated = Signal(object)
 
@@ -324,14 +328,22 @@ class LookupWorker(QObject):
         try:
             ok = await management.verify()
         except OSError as exc:
+            # Status first (restores buttons/progress), terminal message last —
+            # the label must END on the explicit result, never be overwritten
+            # by a state refresh afterwards.
+            await self._refresh_model_status()
             self.model_operation_failed.emit(f"verification failed: {exc}")
             return
-        if not ok:
+        await self._refresh_model_status()
+        if ok:
+            self.model_operation_result.emit(
+                "Integrity verified ✓ — artifact matches its pinned SHA-256."
+            )
+        else:
             self.model_operation_failed.emit(
                 "integrity check FAILED — the artifact does not match its pinned "
                 "checksum; use Download / repair to replace it"
             )
-        await self._refresh_model_status()
 
     async def _download_model(self) -> None:
         management = self._model_management
@@ -344,11 +356,18 @@ class LookupWorker(QObject):
         async def _on_progress(done: int, total: int) -> None:
             self.download_progress.emit(done, total)
 
+        outcome: str | None = None
         try:
             await management.download(on_progress=_on_progress, cancel_event=cancel_event)
+            if cancel_event.is_set():
+                outcome = "Download cancelled."
+            else:
+                outcome = "Download complete — model verified and ready ✓"
         except ModelDownloadError as exc:
             # User-initiated cancellation is not an error state (§10 responsive UI).
-            if not cancel_event.is_set():
+            if cancel_event.is_set():
+                outcome = "Download cancelled."
+            else:
                 self.model_operation_failed.emit(f"download failed: {exc}")
         except ModelVerificationError as exc:
             self.model_operation_failed.emit(str(exc))
@@ -356,6 +375,10 @@ class LookupWorker(QObject):
             self._downloading = False
             self._download_cancel = None
         await self._refresh_model_status()
+        if outcome is not None:
+            # Terminal message AFTER the status refresh so it survives (ordering
+            # rule from _verify_model; queued emissions preserve order).
+            self.model_operation_result.emit(outcome)
 
     def _cancel_download(self) -> None:
         """Worker-loop side of cancel_download(): set the cancellation event."""

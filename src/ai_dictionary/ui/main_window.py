@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import cast
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
@@ -186,7 +187,10 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("AI Dictionary")
-        self.resize(640, 520)
+        # Field feedback 2026-12-26: the old 640×520 default hid Settings-tab
+        # content; larger default + a real minimum keep everything reachable.
+        self.resize(880, 660)
+        self.setMinimumSize(720, 540)
 
         self._services = services
         self._worker = LookupWorker(
@@ -203,6 +207,8 @@ class MainWindow(QMainWindow):
         self._current_request_id = -1
         self._current_translation_request_id = -1
         self._last_result: LookupResult | None = None
+        #: Cached original labels for transient copy confirmations.
+        self._copy_button_originals: dict[QPushButton, str] = {}
         self._history_items: tuple[HistoryItem, ...] = ()
         self._favourite_items: tuple[FavouriteItem, ...] = ()
 
@@ -314,8 +320,10 @@ class MainWindow(QMainWindow):
         src_layout.addStretch(1)
 
         # -- Settings tab (plan §11 "Model setup/settings") -------------------------
-        settings_tab = QWidget(self)
-        set_layout = QVBoxLayout(settings_tab)
+        # Scrollable content: the Settings tab grew (appearance + AI backend +
+        # bundle model) and must stay fully reachable at any window size.
+        settings_inner = QWidget()
+        set_layout = QVBoxLayout(settings_inner)
 
         # Appearance (§11 dark/light theme): explicit palettes; "system" follows
         # the OS color scheme and updates live via styleHints().colorSchemeChanged.
@@ -434,7 +442,10 @@ class MainWindow(QMainWindow):
         self._tabs.addTab(translate_tab, "Translate")
         self._tabs.addTab(history_tab, "History & favourites")
         self._tabs.addTab(sources_tab, "Sources & privacy")
-        self._tabs.addTab(settings_tab, "Settings")
+        settings_scroll = QScrollArea(self)
+        settings_scroll.setWidgetResizable(True)
+        settings_scroll.setWidget(settings_inner)
+        self._tabs.addTab(settings_scroll, "Settings")
         self.setCentralWidget(self._tabs)
 
         self._search_edit.returnPressed.connect(self._on_search)
@@ -473,6 +484,8 @@ class MainWindow(QMainWindow):
         self._theme_combo.currentIndexChanged.connect(self._on_theme_changed)
         self._worker.theme_updated.connect(self._apply_theme_setting)
         QApplication.styleHints().colorSchemeChanged.connect(self._on_color_scheme_changed)
+
+        self._worker.model_operation_result.connect(self._apply_model_operation_result)
         self._worker.download_progress.connect(self._apply_download_progress)
         self._worker.model_operation_failed.connect(self._on_model_operation_failed)
         self._model_verify_button.clicked.connect(self._on_verify_model)
@@ -521,8 +534,27 @@ class MainWindow(QMainWindow):
         elif request_id == self._current_translation_request_id:
             self._translate_status.setText(f"Translation failed: {message}")
 
+    def _flash_copied(self, button: QPushButton) -> None:
+        """Transient on-button confirmation (§11 amendment 2026-12-26).
+
+        The original label is cached per button so repeat clicks within the
+        flash window never lose it.
+        """
+        if button not in self._copy_button_originals:
+            self._copy_button_originals[button] = button.text()
+        button.setText("Copied ✓")
+        original = self._copy_button_originals[button]
+        # The timer is a CHILD of the button: when the C++ widget is destroyed
+        # (test teardown), the timer dies with it — a bare singleShot lambda
+        # would fire on a deleted object and poison whatever test runs next.
+        timer = QTimer(button)
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: button.setText(original))
+        timer.start(1500)
+
     def _on_copy_result(self) -> None:
         QApplication.clipboard().setText(self._result_view.toPlainText())
+        self._flash_copied(self._copy_button)
 
     def _on_add_favourite(self) -> None:
         result = self._last_result
@@ -570,6 +602,7 @@ class MainWindow(QMainWindow):
 
     def _on_copy_translation(self) -> None:
         QApplication.clipboard().setText(self._translate_output.toPlainText())
+        self._flash_copied(self._copy_translate_button)
 
     # -- History & favourites slots ----------------------------------------------------------
 
@@ -735,9 +768,17 @@ class MainWindow(QMainWindow):
     # -- Settings tab slots (plan §13 model management) ---------------------------
 
     def _on_verify_model(self) -> None:
+        # Immediate acknowledgement; the terminal ok/not-ok result arrives via
+        # model_operation_result / model_operation_failed (field feedback).
+        self._model_status_label.setText("Verifying integrity (SHA-256) …")
+        self._model_verify_button.setEnabled(False)
         self._worker.verify_model()
 
     def _on_download_model(self) -> None:
+        self._model_status_label.setText(
+            "Downloading model — progress below; verified before activation."
+        )
+        self._model_download_button.setEnabled(False)
         self._worker.download_model()
 
     def _apply_model_status(self, status: ArtifactStatus) -> None:
@@ -760,6 +801,12 @@ class MainWindow(QMainWindow):
             )
         self._model_status_label.setText(text)
         self._model_verify_button.setEnabled(status.state is not ArtifactState.MISSING)
+        # Re-download intent is explicit once the model is already verified
+        # (field feedback: testers couldn't tell a prior download's outcome).
+        if status.state is ArtifactState.VERIFIED:
+            self._model_download_button.setText("Download again (repair)")
+        else:
+            self._model_download_button.setText("Download / repair")
         # Any status emission ends an operation: hide progress + cancel affordances.
         self._model_progress.setVisible(False)
         self._model_cancel_button.setVisible(False)
@@ -771,8 +818,16 @@ class MainWindow(QMainWindow):
             self._model_progress.setMaximum(total)
             self._model_progress.setValue(done)
 
+    def _apply_model_operation_result(self, message: str) -> None:
+        """Explicit terminal success feedback (verify passed / download done)."""
+        self._model_status_label.setText(message)
+        self._model_download_button.setEnabled(True)
+
     def _on_model_operation_failed(self, message: str) -> None:
         self._model_status_label.setText(f"Error: {message}")
+        # Operations ended — restore the download affordance (verify button is
+        # re-enabled by the status emission that precedes every terminal message).
+        self._model_download_button.setEnabled(True)
 
     def _on_history_double_clicked(self, _item: object) -> None:
         self._on_reopen_history()
