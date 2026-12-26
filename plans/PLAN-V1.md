@@ -467,11 +467,16 @@ Create a visually distinct, compact desktop interface; do not copy an existing p
 |---|---|
 | Dictionary | Search field, language direction, meanings by part of speech, pronunciation text, examples, collocations, source indicators |
 | Translate | Input/output text panels, direction, copy, cancel |
+| Rewrite | Paste or type an email/message; AI rewrites it in a chosen tone (neutral/professional/friendly/concise); output panel, copy, cancel; provenance-labelled AI-generated |
 | History and favourites | Reopen, delete and clear entries |
 | Model setup/settings | Download size, progress, status, model/runtime details, idle timeout, offline mode |
 | Sources/privacy | Online retrieval permission, supported dictionaries, attribution, cache deletion |
 
 Show local dictionary output before AI enrichment, and preserve the verified meaning if generation fails. Display statuses clearly: verified local lexical data, web-sourced, AI-generated, AI-only/unverified, or no result. For ambiguous input, let users select the language or sense. Include keyboard navigation, Unicode IME support, CJK fonts, high-DPI layouts, dark/light theme, copy shortcuts and accessible focus/labels.
+
+> **Amendment 2026-12-26 (field feedback + new feature):** Two additions from first manual testing.
+> (1) New **Rewrite** view (row above): the user pastes/types an email or message and the AI rewrites it in a chosen tone — same worker-bridge, §12 caching (own task key), provenance labelling and cancel discipline as Translate; no history recording in V1 (a composing tool, not a lookup).
+> (2) **Feedback-clarity requirements**: every long-running operation must end with an explicit result the user cannot miss — integrity verification shows pass/fail text (not merely an unchanged status line); download/repair announces its start, reports completion with verification state, and labels itself as a re-download when the model is already verified; copy actions give transient on-button confirmation. Settings content must be fully reachable at the default window size (scrollable) with a sensible minimum window size.
 
 Use a dedicated asynchronous worker/event loop with typed requests, Qt queued signals and explicit lifecycle. Never mutate Qt widgets from background threads. Cancel superseded lookups and discard stale results with request IDs; make cancellation work through HTTP, inference and retrieval. Close background workers cleanly.
 

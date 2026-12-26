@@ -87,6 +87,19 @@ and notarization are unnecessary overhead for its distribution channel.
 - Evaluation evidence (M0–M3 benchmarks, translation gates, hybrid §14) remains
   valid and continues to inform which profiles the download UI recommends.
 
+## Amendment 2026-12-26: acquisition-flow feedback clarity (field testing)
+
+First manual testing under this ADR exposed a usability gap specific to
+user-initiated acquisition: with no bundled model, the Settings flow is the
+*only* way users learn whether AI will work — so every operation must end in an
+explicit result. "Verify integrity" shows an unambiguous pass/fail message (not
+merely an unchanged status line); "Download / repair" announces its start,
+reports completion with verification state, and labels itself as a re-download
+when the model is already verified. Field testers could not otherwise tell
+whether a previous download had succeeded. Recorded here because ADR-0001 made
+this UI the primary AI onboarding path; plan §11 carries the general
+feedback-clarity requirements.
+
 ## Related
 
 - `plans/PLAN-V1.md` §4, §8, §10, §11, §12, §13 (amended with dated notes)
