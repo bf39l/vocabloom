@@ -299,6 +299,8 @@ class MainWindow(QMainWindow):
         # Plain-text only (amendment 2026-12-27b): pasting keeps characters and
         # URLs but never carries source styling into prompts or cache keys.
         self._compose_input.setAcceptRichText(False)
+        # Bounded composer height: the conversation owns the vertical space.
+        self._compose_input.setMaximumHeight(110)
 
         self._tone_box = QComboBox(self)
         _TONE_LABELS = {
@@ -344,6 +346,9 @@ class MainWindow(QMainWindow):
         compose_tab = QWidget(self)
         cw_layout = QVBoxLayout(compose_tab)
         cw_layout.addWidget(self._compose_scroll, stretch=1)
+        # The composer input MUST be in this layout — an orphaned widget floats
+        # over the window instead of docking (caught by screenshot audit).
+        cw_layout.addWidget(self._compose_input)
         cw_layout.addLayout(composer_row)
         cw_layout.addWidget(self._compose_status)
         cw_layout.addWidget(self._compose_log)

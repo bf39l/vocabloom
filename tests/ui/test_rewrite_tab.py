@@ -18,6 +18,7 @@ from typing import TypeVar, cast
 from unittest.mock import patch
 
 from pydantic import BaseModel
+from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from ai_dictionary.bootstrap import build_services
@@ -107,6 +108,29 @@ def test_composer_is_plain_text_only(qtbot: QtBot, tmp_path: Path) -> None:
     window = _window(qtbot, tmp_path)
     # Pasting keeps characters/URLs but never carries source styling.
     assert window._compose_input.acceptRichText() is False
+    window.close()
+
+
+def test_composer_input_is_docked_in_the_compose_tab(qtbot: QtBot, tmp_path: Path) -> None:
+    # Regression (screenshot audit): the input was created but never added to a
+    # layout — an orphaned widget floats over the window instead of docking.
+    window = _window(qtbot, tmp_path)
+    compose_widget: QWidget | None = None
+    for index in range(window._tabs.count()):
+        if window._tabs.tabText(index) == "Compose":
+            compose_widget = window._tabs.widget(index)
+            break
+    assert compose_widget is not None
+    assert window._compose_input.parent() is compose_widget
+    # And it sits between the conversation and the button row.
+    layout = compose_widget.layout()
+    assert layout is not None
+    indices: list[int] = []
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        if item is not None and item.widget() is window._compose_input:
+            indices.append(index)
+    assert len(indices) == 1
     window.close()
 
 

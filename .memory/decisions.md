@@ -382,3 +382,15 @@ instrument with traced wrappers and print call sequences before redesigning.
 
 Related: [[m3-status]], plan §11 amendment 2026-12-27b, "Rewrite thinking +
 persistent history" entry above (reasoning channel feeds the expander)
+
+**Screenshot-audit addendum (2026-12-27):** user reported the "Paste or type"
+placeholder floating in a wrong place. Root cause: `_compose_input` was created
+but never added to any layout — an orphaned Qt widget floats over the window at
+its default position instead of docking. Unit tests passed because they only
+touch the widget object, not its placement. Fix + regression test (input's
+parent must be the Compose tab widget; it sits between conversation and button
+row). **Lesson: after any Qt layout restructure, verify visually** — build the
+window offscreen, `window.grab().save(png)` per tab, read the images. Catches
+orphaned/misplaced widgets that object-level assertions cannot see.
+
+Related: "Compose chat view" entry above.
