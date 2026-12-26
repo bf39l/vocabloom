@@ -95,6 +95,7 @@ def build_services(
         provider=provider,
         prompts=engine,
         cache=app_state,
+        history=app_state,
         cache_context=cache_context,
     )
     return ApplicationServices(

@@ -16,7 +16,11 @@ from ai_dictionary.application.prompts import PromptEngine
 from ai_dictionary.domain.enums import EvidenceKind, LookupStatus
 from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
 from ai_dictionary.domain.models import ModelRewriteDraft, RewriteResult
-from ai_dictionary.domain.protocols import LLMProvider, RewriteCache
+from ai_dictionary.domain.protocols import (
+    LLMProvider,
+    RewriteCache,
+    RewriteHistoryRecorder,
+)
 
 #: Supported rewrite tones — the UI combo and coordinator validation share this list.
 REWRITE_TONES: tuple[str, ...] = ("neutral", "professional", "friendly", "concise")
@@ -44,11 +48,13 @@ class RewriteCoordinator:
         provider: LLMProvider | None = None,
         prompts: PromptEngine | None = None,
         cache: RewriteCache | None = None,
+        history: RewriteHistoryRecorder | None = None,
         cache_context: CacheContext | None = None,
     ) -> None:
         self._provider = provider
         self._prompts = prompts if prompts is not None else PromptEngine()
         self._cache = cache
+        self._history = history
         self._cache_context = cache_context
 
     async def rewrite(self, text: str, *, tone: str = "neutral") -> RewriteResult:
@@ -64,14 +70,17 @@ class RewriteCoordinator:
         if tone not in REWRITE_TONES:
             raise InvalidQueryError(f"unsupported rewrite tone {tone!r}")
 
-        request = self._prompts.render_rewrite(text=normalized, tone=tone)
+        # Thinking is ON for rewrites (plan §11 amendment 2026-12-27, measured:
+        # schema compliance holds, ~4–5× latency accepted). The task key carries
+        # ":think" so pre-amendment cache entries never replay as thinking results.
+        request = self._prompts.render_rewrite(text=normalized, tone=tone, enable_thinking=True)
 
         cache_key: str | None = None
         if self._cache is not None and self._cache_context is not None:
             # Tone participates in the task key: same text, different tone →
             # different result, never a cross-tone replay (§12).
             cache_key = compute_cache_key(
-                task=f"rewrite:{tone}",
+                task=f"rewrite:{tone}:think",
                 query_norm=normalized,
                 context=self._cache_context,
             )
@@ -110,4 +119,14 @@ class RewriteCoordinator:
         )
         if cache_key is not None and self._cache is not None:
             await self._cache.cache_rewrite(cache_key, result.model_dump_json())
+        if self._history is not None:
+            # Only fresh completions are recorded — replays returned above and
+            # failures never reach here (§12; plan §11 amendment 2026-12-27).
+            await self._history.record_rewrite(
+                original_text=normalized,
+                tone=tone,
+                rewritten=draft.rewritten,
+                note=draft.note,
+                cached=False,
+            )
         return result

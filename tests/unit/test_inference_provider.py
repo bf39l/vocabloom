@@ -87,6 +87,28 @@ class TestGenerateHappyPath:
         assert sent["response_format"] == {"type": "json_object"}
         assert sent["chat_template_kwargs"] == {"enable_thinking": False}
 
+    @respx.mock
+    async def test_per_request_thinking_override(self) -> None:
+        # Plan §11 amendment 2026-12-27: rewrite requests think; the server-level
+        # default still applies when a request carries no override.
+        route = respx.post(ENDPOINT).mock(
+            return_value=httpx.Response(200, json=_envelope(VALID_CONTENT))
+        )
+        provider = LlamaServerProvider(
+            base_url=BASE_URL, chat_template_kwargs={"enable_thinking": False}
+        )
+        try:
+            await provider.generate(_request(), ModelLookupDraft)
+            thinking_request = _request().model_copy(update={"enable_thinking": True})
+            await provider.generate(thinking_request, ModelLookupDraft)
+        finally:
+            await provider.close()
+
+        first = json.loads(route.calls[0].request.content)  # type: ignore[arg-type]
+        second = json.loads(route.calls[1].request.content)  # type: ignore[arg-type]
+        assert first["chat_template_kwargs"] == {"enable_thinking": False}
+        assert second["chat_template_kwargs"] == {"enable_thinking": True}
+
 
 class TestValidationBoundary:
     @respx.mock

@@ -114,6 +114,21 @@ class LookupResult(DomainModel):
     cached: bool = False
 
 
+class RewriteHistoryItem(DomainModel):
+    """Read model for one persistent rewrite-history row (plan §11 amendment
+    2026-12-27). Lives in the domain layer so UI/worker signals can carry it
+    without importing infrastructure types.
+    """
+
+    id: int
+    original_text: str = Field(min_length=1, max_length=4096)
+    tone: str = Field(max_length=32)
+    rewritten: str = Field(min_length=1, max_length=4096)
+    note: str | None = Field(default=None, max_length=500)
+    cached: bool = False
+    created_at_utc: str
+
+
 class ModelRewriteDraft(DomainModel):
     """What the model may produce for a rewrite task (§6 bounded DTO).
 
@@ -236,6 +251,10 @@ class GenerationRequest(DomainModel):
     system_prompt: str = Field(min_length=1, max_length=8192)
     user_prompt: str = Field(min_length=1, max_length=8192)
     max_output_tokens: int = Field(gt=0, le=4096)
+    #: Per-request thinking override for hybrid local models (plan §11
+    #: amendment 2026-12-27): None = provider/server default; rewrite sets
+    #: True. Remote providers ignore this field.
+    enable_thinking: bool | None = None
 
 
 class ModelSenseDraft(DomainModel):

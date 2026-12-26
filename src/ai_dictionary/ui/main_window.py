@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QProgressBar,
     QPushButton,
@@ -41,6 +42,7 @@ from ai_dictionary.domain.models import (
     FavouriteItem,
     HistoryItem,
     LookupResult,
+    RewriteHistoryItem,
     RewriteResult,
     TranslationResult,
 )
@@ -211,6 +213,9 @@ class MainWindow(QMainWindow):
         self._current_request_id = -1
         self._current_translation_request_id = -1
         self._current_rewrite_request_id = -1
+        # Parallel to the history list rows (1:1 with each emission); avoids
+        # stuffing typed data into Qt items.
+        self._rewrite_history_items: tuple[RewriteHistoryItem, ...] = ()
         self._last_result: LookupResult | None = None
         #: Cached original labels for transient copy confirmations.
         self._copy_button_originals: dict[QPushButton, str] = {}
@@ -315,6 +320,21 @@ class MainWindow(QMainWindow):
         rw_layout.addWidget(self._rewrite_input)
         rw_layout.addLayout(rewrite_buttons)
         rw_layout.addWidget(self._rewrite_output, stretch=1)
+
+        # Persistent rewrite history (plan §11 amendment 2026-12-27).
+        self._rewrite_history_label = QLabel("Recent rewrites — click an entry to load it:", self)
+        self._rewrite_history_list = QListWidget(self)
+        self._rewrite_history_list.setMaximumHeight(140)
+        rewrite_hist_buttons = QHBoxLayout()
+        self._delete_rewrite_button = QPushButton("Delete selected", self)
+        self._clear_rewrites_button = QPushButton("Clear all", self)
+        rewrite_hist_buttons.addWidget(self._delete_rewrite_button)
+        rewrite_hist_buttons.addWidget(self._clear_rewrites_button)
+        rewrite_hist_buttons.addStretch(1)
+
+        rw_layout.addWidget(self._rewrite_history_label)
+        rw_layout.addWidget(self._rewrite_history_list)
+        rw_layout.addLayout(rewrite_hist_buttons)
         rw_layout.addWidget(self._rewrite_status)
 
         # -- History & favourites tab ----------------------------------------------
@@ -516,6 +536,11 @@ class MainWindow(QMainWindow):
         self._cancel_rewrite_button.clicked.connect(self._on_cancel_rewrite)
         self._copy_rewrite_button.clicked.connect(self._on_copy_rewrite)
         self._worker.rewrite_ready.connect(self._on_rewrite_result)
+
+        self._worker.rewrite_history_updated.connect(self._on_rewrite_history)
+        self._rewrite_history_list.itemClicked.connect(self._on_rewrite_history_item_clicked)
+        self._delete_rewrite_button.clicked.connect(self._on_delete_rewrite)
+        self._clear_rewrites_button.clicked.connect(self._on_clear_rewrites)
         self._worker.history_updated.connect(self._populate_history)
         self._worker.favourites_updated.connect(self._populate_favourites)
         self._worker.settings_updated.connect(self._apply_history_setting)
@@ -689,6 +714,34 @@ class MainWindow(QMainWindow):
         if result.note:
             label += f" · {result.note}"
         self._rewrite_status.setText(label)
+
+    def _on_rewrite_history(self, payload: object) -> None:
+        items = cast(tuple[RewriteHistoryItem, ...], payload)
+        self._rewrite_history_items = items
+        self._rewrite_history_list.clear()
+        for item in items:
+            excerpt = item.original_text[:60].replace("\n", " ")
+            QListWidgetItem(
+                f"{item.tone} · {item.created_at_utc[:10]} — {excerpt}",
+                self._rewrite_history_list,
+            )
+
+    def _on_rewrite_history_item_clicked(self, row: QListWidgetItem) -> None:
+        index = self._rewrite_history_list.row(row)
+        if not 0 <= index < len(self._rewrite_history_items):
+            return
+        item = self._rewrite_history_items[index]
+        self._rewrite_input.setPlainText(item.original_text)
+        self._rewrite_status.setText("Loaded from history — adjust tone/text and Rewrite")
+
+    def _on_delete_rewrite(self) -> None:
+        index = self._rewrite_history_list.currentRow()
+        if not 0 <= index < len(self._rewrite_history_items):
+            return
+        self._worker.delete_rewrite_item(self._rewrite_history_items[index].id)
+
+    def _on_clear_rewrites(self) -> None:
+        self._worker.clear_rewrites()
 
     # -- History & favourites slots ----------------------------------------------------------
 

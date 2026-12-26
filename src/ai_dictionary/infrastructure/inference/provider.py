@@ -143,6 +143,12 @@ class LlamaServerProvider:
         }
         if self._chat_template_kwargs:
             payload["chat_template_kwargs"] = dict(self._chat_template_kwargs)
+        if request.enable_thinking is not None:
+            # Per-request override (plan §11 amendment 2026-12-27): rewrite
+            # thinks; lookups/translation keep the server-level default.
+            merged = dict(self._chat_template_kwargs or {})
+            merged["enable_thinking"] = request.enable_thinking
+            payload["chat_template_kwargs"] = merged
 
         try:
             response = await self._client.post("/v1/chat/completions", json=payload)

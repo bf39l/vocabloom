@@ -97,11 +97,29 @@ class TranslationCache(Protocol):
 
 
 class RewriteCache(Protocol):
-    """Offline rewrite-result cache (§12 task key "rewrite:<tone>")."""
+    """Offline rewrite-result cache (§12 task key "rewrite:<tone>:think")."""
 
     async def get_cached_rewrite(self, cache_key: str) -> str | None: ...
 
     async def cache_rewrite(self, cache_key: str, result_json: str) -> None: ...
+
+
+class RewriteHistoryRecorder(Protocol):
+    """Records COMPLETED rewrites for the persistent history list.
+
+    Implementations honour the §12 history toggle internally and never store
+    cancelled or failed responses (plan §11 amendment 2026-12-27).
+    """
+
+    async def record_rewrite(
+        self,
+        *,
+        original_text: str,
+        tone: str,
+        rewritten: str,
+        note: str | None,
+        cached: bool,
+    ) -> None: ...
 
 
 @runtime_checkable

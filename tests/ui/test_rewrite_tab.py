@@ -90,6 +90,33 @@ def test_rewrite_without_provider_is_honest(qtbot: QtBot, tmp_path: Path) -> Non
     window.close()
 
 
+def test_rewrite_records_and_lists_history(qtbot: QtBot, tmp_path: Path) -> None:
+    provider = _FakeRewriteProvider()
+    window = _window(qtbot, tmp_path, provider=provider)
+
+    window._rewrite_input.setPlainText("hey team, deadline moved to march 14")
+    with qtbot.waitSignal(window._worker.rewrite_ready, timeout=5000):
+        window._on_rewrite()
+    # The worker refreshes app state right after a recorded rewrite; poll for
+    # the list rather than assuming emission ordering (bridge-race lesson).
+    qtbot.waitUntil(lambda: window._rewrite_history_list.count() == 1, timeout=5000)
+
+    row = window._rewrite_history_list.item(0)
+    assert row is not None
+    assert "neutral" in row.text()
+    # Click-to-load feeds the refinement flow.
+    window._on_rewrite_history_item_clicked(row)
+    assert "deadline moved" in window._rewrite_input.toPlainText()
+    assert "Loaded from history" in window._rewrite_status.text()
+
+    # Delete removes it and re-emits the (now empty) list.
+    window._rewrite_history_list.setCurrentRow(0)
+    with qtbot.waitSignal(window._worker.rewrite_history_updated, timeout=5000):
+        window._on_delete_rewrite()
+    qtbot.waitUntil(lambda: window._rewrite_history_list.count() == 0, timeout=5000)
+    window.close()
+
+
 def test_rewrite_copy_flashes_confirmation(qtbot: QtBot, tmp_path: Path) -> None:
     provider = _FakeRewriteProvider()
     window = _window(qtbot, tmp_path, provider=provider)

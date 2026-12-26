@@ -27,6 +27,7 @@ from ai_dictionary.domain.models import (
     FavouriteItem,
     HistoryItem,
     HistoryRecord,
+    RewriteHistoryItem,
 )
 from ai_dictionary.infrastructure.storage.database import (
     MIGRATIONS_APP_PACKAGE,
@@ -228,6 +229,99 @@ class AppStateRepository:
         await asyncio.to_thread(
             self._put_cached_sync, "rewrite_cache", cache_key, result_json, None
         )
+
+    # -- Rewrite history (plan §11 amendment 2026-12-27) -------------------------
+
+    async def record_rewrite(
+        self,
+        *,
+        original_text: str,
+        tone: str,
+        rewritten: str,
+        note: str | None,
+        cached: bool,
+    ) -> None:
+        """Store one COMPLETED rewrite; no-op when history is disabled (§12)."""
+        if not await self.history_enabled():
+            return
+        await asyncio.to_thread(
+            self._record_rewrite_sync, original_text, tone, rewritten, note, cached
+        )
+
+    def _record_rewrite_sync(
+        self,
+        original_text: str,
+        tone: str,
+        rewritten: str,
+        note: str | None,
+        cached: bool,
+    ) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute(
+                "INSERT INTO rewrite_history"
+                " (original_text, tone, rewritten, note, cached, created_at_utc)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    original_text,
+                    tone,
+                    rewritten,
+                    note,
+                    int(cached),
+                    datetime.now(UTC).isoformat(timespec="seconds"),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def list_rewrites(self, limit: int = 50) -> tuple[RewriteHistoryItem, ...]:
+        return await asyncio.to_thread(self._list_rewrites_sync, limit)
+
+    def _list_rewrites_sync(self, limit: int) -> tuple[RewriteHistoryItem, ...]:
+        conn = connect(self._path)
+        try:
+            rows = conn.execute(
+                "SELECT id, original_text, tone, rewritten, note, cached, created_at_utc"
+                " FROM rewrite_history ORDER BY created_at_utc DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return tuple(
+                RewriteHistoryItem(
+                    id=row["id"],
+                    original_text=row["original_text"],
+                    tone=row["tone"],
+                    rewritten=row["rewritten"],
+                    note=row["note"],
+                    cached=bool(row["cached"]),
+                    created_at_utc=row["created_at_utc"],
+                )
+                for row in rows
+            )
+        finally:
+            conn.close()
+
+    async def delete_rewrite_item(self, item_id: int) -> None:
+        await asyncio.to_thread(self._delete_rewrite_sync, item_id)
+
+    def _delete_rewrite_sync(self, item_id: int) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute("DELETE FROM rewrite_history WHERE id = ?", (item_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def clear_rewrites(self) -> None:
+        await asyncio.to_thread(self._clear_rewrites_sync)
+
+    def _clear_rewrites_sync(self) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute("DELETE FROM rewrite_history")
+            conn.commit()
+        finally:
+            conn.close()
 
     def _get_cached_sync(self, table: str, cache_key: str) -> str | None:
         # ``table`` is always an internal constant from this module, never user

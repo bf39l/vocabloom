@@ -286,8 +286,8 @@ discipline with three deliberate differences:
    cached entries stay valid) rather than fabricating a direction.
 2. **Tone-scoped cache task key** (`rewrite:<tone>`) — same text in different
    tones never cross-replays (§12).
-3. **No history recording in V1** — a composing tool, not a lookup (plan
-   amendment records this; revisit if users ask for rewrite history).
+3. ~~**No history recording in V1**~~ — SUPERSEDED 2026-12-27 by user
+   decision: persistent rewrite history (see next entry).
 
 Also: `normalize_rewrite_text` preserves paragraph breaks (emails are
 multi-line) — deliberately NOT the whitespace-collapsing `normalize_sentence`.
@@ -303,3 +303,43 @@ ProviderError → never cached). Tone list lives in `application/rewrite.py`
 
 Related: [[m3-status]], plan §11 amendment 2026-12-26, ADR-0001 (backend
 selection applies to rewrite identically — local or remote provider).
+
+
+## Rewrite thinking + persistent history (user decisions 2026-12-27)
+
+**Why:** Field feedback after the Rewrite tab shipped: output quality and
+memory. Two changes, both recorded in plan §11 amendment 2026-12-27 before
+implementation.
+
+1. **Thinking ON for rewrites only.** Measured on the real bundle model
+   (Qwen3-4B UD-Q3_K_XL + llama-server b13698, UDS): JSON-schema compliance
+   stays 100% with `enable_thinking=true`, reasoning surfaces in a separate
+   `reasoning_content` field, ~4–5× latency on short inputs (534 vs 102
+   completion tokens; deliberation dominates, scales sub-linearly). Accepted
+   trade-off for a composing task. Mechanism: per-request override —
+   `GenerationRequest.enable_thinking: bool | None`; LlamaServerProvider merges
+   it over the server-level pin (manifest default stays False → lookups and
+   translation keep their measured fast/compliant configuration). Remote
+   providers ignore the field (thinking mechanisms differ per provider).
+   Cache task key carries `:think` so pre-amendment entries never replay as
+   thinking results.
+
+2. **Persistent rewrite history** — revises the V1 no-history decision above.
+   Dedicated `rewrite_history` table (migration 004): the shared `history`
+   table's kind CHECK constraint would require a user-data rebuild to extend,
+   and rewrite rows have different fields (tone vs language pair). Recording
+   honours the §12 history toggle; only fresh completions are stored (replays
+   return early, failures never reach recording). UI: Rewrite-tab list with
+   click-to-load refinement + delete/clear; worker refreshes app state right
+   after a recorded rewrite so the list is immediately current. Prior turns
+   are NOT auto-injected into prompts — unrelated context would degrade
+   quality and explode cache keys; refinement flows through load-and-adjust.
+
+**How to apply:** Rewrite history rows carry provenance implicitly (the tab
+labels output AI-generated—unverified). UI keeps `self._rewrite_history_items`
+parallel to list rows 1:1 instead of Qt item data — `Qt.UserRole` fails
+pyright strict under this PySide6 stub setup. If thinking is ever made
+user-toggleable, extend the task key (e.g. `:think`/`:nothink`) so cache
+namespaces never collide.
+
+Related: [[m3-status]], plan §11 amendment 2026-12-27, "Rewrite view" entry above

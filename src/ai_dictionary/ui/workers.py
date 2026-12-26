@@ -153,6 +153,8 @@ class LookupWorker(QObject):
     translation_ready = Signal(int, object)
 
     rewrite_ready = Signal(int, object)
+
+    rewrite_history_updated = Signal(object)
     #: (request_id, human-readable message) for operational failures of either kind.
     failed = Signal(int, str)
     #: Fresh history list after any load/mutation (plan §12 storage rules).
@@ -254,6 +256,12 @@ class LookupWorker(QObject):
     def cancel_rewrite(self) -> None:
         """Cancel the in-flight rewrite without emitting a result."""
         self._schedule(self._cancel_current_rewrite)
+
+    def delete_rewrite_item(self, item_id: int) -> None:
+        self._schedule_coro(self._delete_rewrite_item(item_id))
+
+    def clear_rewrites(self) -> None:
+        self._schedule_coro(self._clear_rewrites())
 
     # App-state operations (plan §12): all SQLite I/O runs on the worker loop.
 
@@ -496,6 +504,24 @@ class LookupWorker(QObject):
             self.failed.emit(request.request_id, str(exc))
             return
         self.rewrite_ready.emit(request.request_id, result)
+        if self._app_state is not None:
+            # Keep the history list fresh immediately after a recorded rewrite
+            # (ordered under the app-state lock — bridge rule).
+            self._schedule_coro(self._refresh_app_state())
+
+    async def _delete_rewrite_item(self, item_id: int) -> None:
+        if self._app_state is None:
+            return  # demo/storage-less mode: nothing to mutate
+        async with self._app_state_lock:
+            await self._app_state.delete_rewrite_item(item_id)
+            self.rewrite_history_updated.emit(await self._app_state.list_rewrites())
+
+    async def _clear_rewrites(self) -> None:
+        if self._app_state is None:
+            return
+        async with self._app_state_lock:
+            await self._app_state.clear_rewrites()
+            self.rewrite_history_updated.emit(())
 
     # -- app-state coroutines ----------------------------------------------------
 
@@ -507,18 +533,23 @@ class LookupWorker(QObject):
         if self._app_state is None:
             self.settings_updated.emit(True)
             self.history_updated.emit(())
+            self.rewrite_history_updated.emit(())
             self.favourites_updated.emit(())
             self.remote_settings_updated.emit(RemoteBackendState(available=False))
             self.theme_updated.emit("system")
             return
         enabled = await self._app_state.history_enabled()
         items = await self._app_state.list_history()
+        rewrites = await self._app_state.list_rewrites()
         favourites = await self._app_state.list_favourites()
         self.settings_updated.emit(enabled)
         self.retrieval_updated.emit(
             self._retrieval_policy.enabled if self._retrieval_policy is not None else False
         )
         self.history_updated.emit(items)
+        # Emitted under the same lock in scheduling order (bridge rule):
+        # rewrite history never overwrites a later refresh with stale rows.
+        self.rewrite_history_updated.emit(rewrites)
         self.favourites_updated.emit(favourites)
         self.remote_settings_updated.emit(await self._remote_state_locked())
         theme = await self._app_state.get_setting("theme", "system") or "system"

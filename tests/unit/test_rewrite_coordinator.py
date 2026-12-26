@@ -91,6 +91,8 @@ async def test_success_returns_ai_generated_result() -> None:
     assert "hey guys need to follow up on stuff" in request.user_prompt
     assert "professional" in request.user_prompt
     assert 0 < request.max_output_tokens <= 4096
+    # Thinking is ON for rewrites (plan §11 amendment 2026-12-27).
+    assert request.enable_thinking is True
 
 
 async def test_render_rewrite_covers_all_tones() -> None:
@@ -141,6 +143,74 @@ def test_cache_key_omits_direction_for_monolingual_task() -> None:
         target_language=Language.ZH_HANS,
     )
     assert keyed != directional  # task component separates the namespaces
+
+
+# -- persistent history (§11 amendment 2026-12-27) ------------------------------------------
+
+
+class _FakeRecorder:
+    def __init__(self) -> None:
+        self.records: list[dict[str, object]] = []
+
+    async def record_rewrite(
+        self,
+        *,
+        original_text: str,
+        tone: str,
+        rewritten: str,
+        note: str | None,
+        cached: bool,
+    ) -> None:
+        self.records.append(
+            {
+                "original_text": original_text,
+                "tone": tone,
+                "rewritten": rewritten,
+                "note": note,
+                "cached": cached,
+            }
+        )
+
+
+async def test_fresh_success_recorded_in_history() -> None:
+    recorder = _FakeRecorder()
+    coordinator = RewriteCoordinator(provider=_FakeRewriteProvider(), history=recorder)
+
+    await coordinator.rewrite("hey team", tone="neutral")
+
+    assert len(recorder.records) == 1
+    record = recorder.records[0]
+    assert record["original_text"] == "hey team"
+    assert record["tone"] == "neutral"
+    assert record["rewritten"] == "Rewritten text."
+    assert record["cached"] is False
+
+
+async def test_cache_replay_not_recorded(tmp_path: Path) -> None:
+    recorder = _FakeRecorder()
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    coordinator = RewriteCoordinator(
+        provider=_FakeRewriteProvider(),
+        cache=app_state,
+        history=recorder,
+        cache_context=_CONTEXT,
+    )
+
+    await coordinator.rewrite("Same text", tone="neutral")
+    await coordinator.rewrite("Same text", tone="neutral")  # replay
+
+    assert len(recorder.records) == 1  # §12: replays are never re-recorded
+
+
+async def test_failure_not_recorded() -> None:
+    recorder = _FakeRecorder()
+    provider = _FakeRewriteProvider(error=ProviderError("boom"))
+    coordinator = RewriteCoordinator(provider=provider, history=recorder)
+
+    result = await coordinator.rewrite("hey team")
+
+    assert result.status is LookupStatus.NOT_FOUND
+    assert recorder.records == []  # §12: failures are never stored
 
 
 # -- honest degradation ----------------------------------------------------------------------

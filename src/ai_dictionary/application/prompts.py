@@ -123,18 +123,23 @@ class PromptEngine:
             max_output_tokens=TRANSLATION_MAX_OUTPUT_TOKENS,
         )
 
-    def render_rewrite(self, *, text: str, tone: str) -> GenerationRequest:
+    def render_rewrite(
+        self, *, text: str, tone: str, enable_thinking: bool | None = None
+    ) -> GenerationRequest:
         """Build the monolingual rewrite request (plan §11 amendment 2026-12-26).
 
         The caller validates ``tone`` against the supported set; the template
         keeps the user's text delimited so instructions and content stay
-        separate (same discipline as grounded evidence).
+        separate (same discipline as grounded evidence). ``enable_thinking``
+        is a per-request override for hybrid local models (amendment
+        2026-12-27); remote providers ignore it.
         """
         user_prompt = _load_template("rewrite/v1.txt").substitute(text=text, tone=tone)
         return GenerationRequest(
             system_prompt=REWRITE_SYSTEM_PROMPT_V1,
             user_prompt=user_prompt,
             max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
+            enable_thinking=enable_thinking,
         )
 
     def render_grounded_lookup(
