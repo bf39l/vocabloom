@@ -188,7 +188,12 @@ qwen3.5-4b official = optional quality upgrade (not bundled); qwen3-4b official
 
 **How to apply:** M3 manifest/settings point the shipping default at the
 Q3_K_XL profile; dev `default_profile()` switch is part of that work, not done
-yet. Lesson recorded: raw schema compliance is NOT sufficient gate evidence —
+yet.
+
+**Amended 2026-12-26 (ADR-0001):** Q3_K_XL remains the recommended opt-in
+profile and all evaluation evidence stands — but it is NO LONGER bundled in
+release archives nor a shipping default; acquisition is user-initiated via the
+Settings download button, or users may configure their own remote provider. Lesson recorded: raw schema compliance is NOT sufficient gate evidence —
 negative-control cases caught IQ2_M's hallucination.
 
 Related: [[m2-status]], docs/model-evaluation.md, official-models-only entry above (withdrawn)
@@ -234,3 +239,34 @@ test_split_lookup_dedups_and_orders (fixture-pack, no real data). Evidence:
 docs/hybrid-evaluation.md; benchmark harness scripts/evaluate_hybrid.py.
 
 Related: [[m2-status]], [[../plans/PLAN-V1.md]] §7, §14
+
+## ADR-0001: AI backends are a user choice — opt-in local download OR own remote provider (2026-12-26)
+
+**Why:** User decision after M3 completion: no forced multi-GB downloads and no
+bundled GGUF in release archives; users decide their AI backend. The llama.cpp
+UDS sidecar architecture is KEPT as the local backend (all M1–M3 infrastructure,
+test seams and evaluation evidence remain valid); model acquisition becomes an
+explicit Settings download button for pinned manifest profiles (qwen3-4b-ud-
+q3kxl stays the recommended suggestion). NEW direction: user-supplied remote
+providers — OpenAI, Anthropic, other standard endpoints via OpenAI-compatible
+base-URL override (covers Ollama/LM Studio/vLLM/self-hosted llama.cpp) — behind
+the existing `LLMProvider` protocol; API keys in OS keychain where available,
+never logged, sent only to the configured provider. Dictionary-only stays the
+default offline experience; §8 privacy posture and §12 provenance/cache extend
+unchanged to remote results (AI_GENERATED-unverified labelling). No Apple
+signing/notarization — user won't post to Mac App Store; §10 "sign distributed
+builds" waived for this channel, unsigned install documented instead.
+Authoritative record: `docs/adr/0001-ai-backend-user-choice.md` (first formal
+ADR in the repo); plan §10/§11/§13 amended with dated notes.
+
+**How to apply:** Follow-up implementation work, not yet done:
+(1) `package_release.py` stops copying the GGUF (~2.3 GB → ~250 MB pack+app);
+model verification becomes download-time (downloader already verifies before
+activation); THIRD_PARTY_NOTICES/RELEASE-MANIFEST list downloadable profiles
+instead of shipped files; INSTALL.txt ".app promised M4" wording replaced.
+(2) Remote provider clients + settings UI + key storage = new milestone.
+(3) Never re-introduce bundled/default-downloaded models or signing requirements
+without a new user decision.
+
+Related: [[m3-status]], "M3 bundle model" entry above (amended by this),
+"Inference runtime: UNIX domain socket sidecar" entry (unchanged)

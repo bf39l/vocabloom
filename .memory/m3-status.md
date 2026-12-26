@@ -93,10 +93,12 @@ Plan §13 checklist: download/repair UI + verification + atomic storage +
 lifecycle ✓; tested recommended model included (UD-Q3_K_XL bundle decision) +
 lexical pack with notices ✓; pure-offline + low-memory failure behavior ✓.
 The remaining item — "installer needs no external Python/LLM runtime" — is
-installer tooling: the archive bundles the pinned llama.cpp runtime and model
-(no LM Studio / external LLM needed), but launch still requires uv/Python 3.15
-documented in INSTALL.txt until M4's signed .app bundling lands (notarization
-requires an Apple Developer account — user decision point for M4).
+installer tooling: launch still requires uv/Python 3.15 documented in
+INSTALL.txt. **ADR-0001 (2026-12-26) changed the distribution form:** no Apple
+signing/notarization (user won't post to Mac App Store), and release archives
+no longer bundle the GGUF — model acquisition is user-initiated via the
+Settings download button or a user-supplied remote provider. Follow-ups:
+unbundle package_release.py; remote-provider milestone.
 
 ## Next actions (M4 handoff)
 
@@ -107,8 +109,12 @@ requires an Apple Developer account — user decision point for M4).
    release roots must be unified when the installer lands.
 4. M4 curation candidates: staged archive currently ships all tracked files
    minus .memory/ (includes plans/, AGENTS.md, docs/) — decide what a user-
-   facing bundle needs; consider signing/notarization for true non-technical
-   install (requires Apple Developer account).
+   facing bundle needs. Signing/notarization REMOVED from scope per ADR-0001.
+5. ADR-0001 follow-ups: (a) package_release.py unbundling (~2.3 GB → ~250 MB;
+   notices/manifest list downloadable profiles; INSTALL.txt wording);
+   (b) remote provider clients (OpenAI/Anthropic/OpenAI-compatible) + settings
+   UI + OS-keychain key storage — new milestone behind the existing LLMProvider
+   protocol.
 
 ## Environment notes
 

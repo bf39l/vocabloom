@@ -447,10 +447,12 @@ Distribute a pinned llama-server executable and required runtime libraries per p
 
 > **Decision 2026-12-25 (user):** UDS replaces the original loopback-port design. In-process bindings (llama-cpp-python) were rejected: no cp315 wheels exist and there are no official ggml-org Python bindings, so source compilation on user machines is unacceptable; it would also invalidate M0 benchmark evidence tied to llama-server b13698. UDS was validated end-to-end against the pinned binary (health over socket, HTTP 401 without key, generation with `enable_thinking=False`).
 
+> **Decision 2026-12-26 (user, ADR-0001):** Model acquisition is user-initiated only — no bundled GGUF in release archives and no first-run/default download. The Settings model-setup UI offers an explicit Download/repair button for pinned manifest profiles; users may instead configure their own remote provider (OpenAI, Anthropic or other standard endpoints) with their own API key. Dictionary-only remains the default offline experience. See `docs/adr/0001-ai-backend-user-choice.md`.
+
 - Build platform-specific runtime packages: Metal for macOS ARM64; CPU baseline on all platforms; accelerated CUDA/Vulkan variants only after real hardware compatibility tests.
-- Separate model weights from app code. First-run downloader installs the recommended model (default experience); optionally release a large offline installer that includes model and lexical pack.
+- Separate model weights from app code. ~~First-run downloader installs the recommended model (default experience); optionally release a large offline installer that includes model and lexical pack.~~ *Amended by ADR-0001 (2026-12-26): no default/first-run download — acquisition is user-initiated via the Settings download button or a user-supplied remote provider; archives ship without GGUF.*
 - Verify expected size and hash before activating downloaded artifacts; atomic move into model store; resume or clean up interrupted downloads.
-- Do not run an arbitrary downloaded binary. Pin and verify release assets; record component licenses; sign distributed builds.
+- Do not run an arbitrary downloaded binary. Pin and verify release assets; record component licenses; ~~sign distributed builds~~ *Signing/notarization waived for this project's distribution channel per ADR-0001 (no Mac App Store posting); document the unsigned install instead.*
 - Use subprocess APIs without shell interpolation, pass fixed arguments, redact secrets, bound log retention, and manage process ownership.
 - State model: UNINSTALLED, DOWNLOADING, READY, STARTING, RUNNING, STOPPING, ERROR.
 - Health-check readiness, handle stale socket files (orphan recovery) and process crash, surface actionable errors, support cancellation.
@@ -473,7 +475,7 @@ Show local dictionary output before AI enrichment, and preserve the verified mea
 
 Use a dedicated asynchronous worker/event loop with typed requests, Qt queued signals and explicit lifecycle. Never mutate Qt widgets from background threads. Cancel superseded lookups and discard stale results with request IDs; make cancellation work through HTTP, inference and retrieval. Close background workers cleanly.
 
-First-run flow: language/settings → storage and device check → download or import supported model → verify → ready. If model/engine is unavailable, deterministic dictionary lookup still works. Online retrieval preference is separate from the model download.
+First-run flow: language/settings → storage and device check → ~~download or import supported model~~ *ADR-0001: optional — users choose a local model download, their own remote provider (API key), or stay dictionary-only* → verify → ready. If model/engine is unavailable, deterministic dictionary lookup still works. Online retrieval preference is separate from the model download.
 
 ## 12. Persistence and cache design
 
@@ -524,7 +526,7 @@ Exit: unknown words can be researched via one constrained tool when permitted, w
 ### M3 — Self-contained model distribution
 
 - [ ] Implement download/import UI, verification, atomic model storage, health checks and process lifecycle.
-- [ ] Include/default-download tested recommended model; build lexical pack with notices.
+- [ ] ~~Include/default-download~~ *ADR-0001 (2026-12-26): recommended model is an opt-in Settings download, not bundled or default-downloaded* tested recommended model; build lexical pack with notices.
 - [ ] Test pure offline use after install and low-memory failure behavior.
 - [ ] Ensure installer needs no external Python/LLM runtime.
 
