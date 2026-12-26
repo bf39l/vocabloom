@@ -250,9 +250,10 @@ explicit Settings download button for pinned manifest profiles (qwen3-4b-ud-
 q3kxl stays the recommended suggestion). NEW direction: user-supplied remote
 providers — OpenAI, Anthropic, other standard endpoints via OpenAI-compatible
 base-URL override (covers Ollama/LM Studio/vLLM/self-hosted llama.cpp) — behind
-the existing `LLMProvider` protocol; API keys in OS keychain where available,
-never logged, sent only to the configured provider. Dictionary-only stays the
-default offline experience; §8 privacy posture and §12 provenance/cache extend
+the existing `LLMProvider` protocol; API keys in an owner-only 0600 file under
+user-data (user decision 2026-12-26 — zero deps, same posture as sidecar
+credential; ADR amended, keychain = M4 revisit candidate), never logged, sent
+only to the configured provider. Dictionary-only stays the default offline experience; §8 privacy posture and §12 provenance/cache extend
 unchanged to remote results (AI_GENERATED-unverified labelling). No Apple
 signing/notarization — user won't post to Mac App Store; §10 "sign distributed
 builds" waived for this channel, unsigned install documented instead.

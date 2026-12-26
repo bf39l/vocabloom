@@ -48,8 +48,12 @@ and notarization are unnecessary overhead for its distribution channel.
    An OpenAI-compatible base-URL override covers Ollama, LM Studio, vLLM and
    self-hosted llama.cpp servers — users who want local inference can run it
    themselves without the app bundling anything. API keys are user-provided,
-   stored in the OS keychain where available (documented fallback otherwise),
-   never logged, and sent only to the configured provider.
+   ~~stored in the OS keychain where available (documented fallback
+   otherwise)~~ *Amended 2026-12-26 (user decision): stored in an owner-only
+   0600 file under the platformdirs user-data directory — zero new
+   dependencies, the same posture as the sidecar runtime credential; OS-keychain
+   integration is an M4 revisit candidate behind the `KeyStore` seam* — never
+   logged, and sent only to the configured provider.
 
 4. **AI backend selection lives in settings**: dictionary-only (default) /
    local model (download required first) / remote provider. The verified

@@ -55,3 +55,11 @@ class InvalidModelOutputError(ProviderError):
     Never silently accept invalid model output (plan §9); this error forces an
     honest partial/not-found outcome instead.
     """
+
+
+class CredentialsStoreError(AiDictionaryError):
+    """The user credential store is unreadable or corrupt (ADR-0001).
+
+    Raised instead of silently discarding stored API keys — the user must be
+    told their credentials could not be read.
+    """

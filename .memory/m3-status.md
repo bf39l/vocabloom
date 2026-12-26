@@ -110,11 +110,14 @@ unbundle package_release.py; remote-provider milestone.
 4. M4 curation candidates: staged archive currently ships all tracked files
    minus .memory/ (includes plans/, AGENTS.md, docs/) — decide what a user-
    facing bundle needs. Signing/notarization REMOVED from scope per ADR-0001.
-5. ADR-0001 follow-ups: (a) package_release.py unbundling (~2.3 GB → ~250 MB;
-   notices/manifest list downloadable profiles; INSTALL.txt wording);
-   (b) remote provider clients (OpenAI/Anthropic/OpenAI-compatible) + settings
-   UI + OS-keychain key storage — new milestone behind the existing LLMProvider
-   protocol.
+5. ADR-0001 follow-ups: (a) ~~package_release.py unbundling~~ DONE 2026-12-26
+   (~2.3 GB → ~274 MB verified; manifest bundled=false guard; notices/INSTALL
+   reworded). (b) Remote provider milestone — IN PROGRESS: clients + keystore
+   DONE (`infrastructure/providers/{openai_compat,anthropic}.py` behind
+   LLMProvider with MockTransport tests; `infrastructure/secrets/keystore.py`
+   owner-only 0600 file store per user decision — ADR amended); REMAINING:
+   settings UI (backend selection + provider config) + composition-root wiring
+   + cache-fingerprint extension for remote models.
 
 ## Environment notes
 
