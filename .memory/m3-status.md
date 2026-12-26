@@ -74,19 +74,38 @@ type: checkpoint
       +5 unit tests (notice obligations, notices coverage, install honesty,
       manifest schema/hashes); suite **191 green**.
 
-## Next actions (M3 remainder)
+- [x] **Low-memory failure behavior** (plan §13): integration-style suite
+      (`tests/unit/test_low_memory_degradation.py`, +5 tests) wiring REAL
+      ServerManager + ManagedProvider + LookupCoordinator with fake process
+      seams simulating the OOM signature (sidecar dies during startup). Proves:
+      verified lexicon hits NEVER start the sidecar (zero engine latency/failure
+      surface — stronger than assumed, caught by my own wrong assertion);
+      unknown words degrade to honest NOT_FOUND with explanation, never
+      fabricated senses; ERROR latches without restart thrash (1 spawn across
+      repeated lookups); retry() propagates failure while unhealthy and is the
+      only recovery; §14 zero-unprompted-requests gate proven end-to-end
+      (recording fetcher sees zero calls with consent off). Suite **196 green**
+      ×3 consecutive runs.
 
-1. ~~Release packaging script~~ — DONE 2026-12-25 (above).
-2. **Low-memory failure behavior** (plan §13): ServerManager ERROR path is
-   unit-tested with fakes; add an integration-style check that a failed
-   sidecar degrades to dictionary-only with honest UI state.
-3. Installer tooling stays in M4 per plan; the packaging script here produces
-   the self-contained archive (M3 exit: non-technical macOS user can install
-   and use independently).
-4. Note for M4 unification: __main__ AI wiring uses default_profile() dev
+## M3 status: functionally complete — exit criteria partially met, honestly
+
+Plan §13 checklist: download/repair UI + verification + atomic storage +
+lifecycle ✓; tested recommended model included (UD-Q3_K_XL bundle decision) +
+lexical pack with notices ✓; pure-offline + low-memory failure behavior ✓.
+The remaining item — "installer needs no external Python/LLM runtime" — is
+installer tooling: the archive bundles the pinned llama.cpp runtime and model
+(no LM Studio / external LLM needed), but launch still requires uv/Python 3.15
+documented in INSTALL.txt until M4's signed .app bundling lands (notarization
+requires an Apple Developer account — user decision point for M4).
+
+## Next actions (M4 handoff)
+
+1. ~~Release packaging script~~ — DONE 2026-12-25.
+2. ~~Low-memory failure behavior~~ — DONE 2026-12-25 (above).
+3. Note for M4 unification: __main__ AI wiring uses default_profile() dev
    layout while model management resolves via settings — same file in dev,
    release roots must be unified when the installer lands.
-5. M4 curation candidates: staged archive currently ships all tracked files
+4. M4 curation candidates: staged archive currently ships all tracked files
    minus .memory/ (includes plans/, AGENTS.md, docs/) — decide what a user-
    facing bundle needs; consider signing/notarization for true non-technical
    install (requires Apple Developer account).
