@@ -82,14 +82,17 @@ def test_lexicon_notice_tolerates_missing_metadata() -> None:
 # -- third-party notices (§14 licensing gate) ---------------------------------------------
 
 
-def test_third_party_notices_cover_all_bundled_components() -> None:
+def test_third_party_notices_cover_all_components() -> None:
     notices = build_third_party_notices(
         _MODEL, runtime_version="version: 1.2.0-dev (build 13698)", dataset_version="dv", stamp="s"
     )
 
-    # Model weights: Apache-2.0 + conversion provenance pins.
+    # Model weights: Apache-2.0 attribution travels with the app even though
+    # ADR-0001 keeps the artifact itself out of the archive (download-time).
     assert "Apache" in notices
     assert "Qwen3-4B" in notices
+    assert "NOT bundled" in notices
+    assert "verifies size and SHA-256" in notices
     assert _MODEL.revision in notices
     assert _MODEL.expected_sha256 in notices
     assert "licenses/APACHE-2.0.txt" in notices
@@ -107,6 +110,11 @@ def test_third_party_notices_cover_all_bundled_components() -> None:
     assert "NOT bundled" in notices
     assert "redistributed in this archive" in notices
 
+    # Remote providers (ADR-0001): user-configured, terms are theirs.
+    assert "Remote AI providers" in notices
+    assert "OpenAI" in notices
+    assert "Anthropic" in notices
+
     # App code license + dependency note (PySide6 LGPL).
     assert "MIT License" in notices
     assert "LGPL-3.0" in notices
@@ -120,8 +128,11 @@ def test_install_txt_is_honest_about_current_state() -> None:
     assert "uv sync" in text
     assert "ai_dictionary" in text
     assert "offline" in text.lower()
-    # M4 .app bundling is promised, not faked as available.
-    assert ".app bundle is planned for M4" in text
+    # ADR-0001: no bundled model, opt-in AI paths documented, unsigned install
+    # is the honest supported path (no Mac App Store distribution).
+    assert "no model weights are bundled" in text
+    assert "Mac App Store" in text
+    assert "unsigned" in text
 
 
 # -- release manifest -------------------------------------------------------------------------
@@ -152,6 +163,9 @@ def test_manifest_records_pins_and_artifact_hashes(tmp_path: Path) -> None:
     model_section = cast("dict[str, object]", manifest["model"])
     runtime_section = cast("dict[str, object]", manifest["runtime"])
     assert model_section["revision"] == _MODEL.revision
+    # ADR-0001 regression guard: the manifest pins describe a downloadable
+    # profile, never a shipped artifact.
+    assert model_section["bundled"] is False
     assert runtime_section["asset_sha256"] == RUNTIME_ASSET_SHA256
     assert manifest["lexicon"] == {"dataset_version": "dv-1", "entries": 42}
     artifacts = cast("list[dict[str, object]]", manifest["artifacts"])
