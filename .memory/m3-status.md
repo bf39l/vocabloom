@@ -112,12 +112,15 @@ unbundle package_release.py; remote-provider milestone.
    facing bundle needs. Signing/notarization REMOVED from scope per ADR-0001.
 5. ADR-0001 follow-ups: (a) ~~package_release.py unbundling~~ DONE 2026-12-26
    (~2.3 GB → ~274 MB verified; manifest bundled=false guard; notices/INSTALL
-   reworded). (b) Remote provider milestone — IN PROGRESS: clients + keystore
-   DONE (`infrastructure/providers/{openai_compat,anthropic}.py` behind
-   LLMProvider with MockTransport tests; `infrastructure/secrets/keystore.py`
-   owner-only 0600 file store per user decision — ADR amended); REMAINING:
-   settings UI (backend selection + provider config) + composition-root wiring
-   + cache-fingerprint extension for remote models.
+   reworded). (b) Remote provider milestone — DONE 2026-12-26: clients
+   (`infrastructure/providers/{openai_compat,anthropic}.py` behind LLMProvider,
+   MockTransport tests), owner-only 0600 FileKeyStore (user decision — ADR
+   amended), factory with honest degradation, Settings-tab AI-backend UI
+   (none/local/remote + provider config + key save/forget via worker bridge),
+   composition-root resolution in __main__ (backend from app settings; cache
+   fingerprint `remote:<type>:<model>`). Backend/provider changes apply on NEXT
+   LAUNCH (live swap = polish backlog: sidecar lifecycle across switches).
+   Suite 229 green ×3; boot smoke clean both modes.
 
 ## Environment notes
 
