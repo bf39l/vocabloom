@@ -260,12 +260,14 @@ builds" waived for this channel, unsigned install documented instead.
 Authoritative record: `docs/adr/0001-ai-backend-user-choice.md` (first formal
 ADR in the repo); plan §10/§11/§13 amended with dated notes.
 
-**How to apply:** Follow-up implementation work, not yet done:
-(1) `package_release.py` stops copying the GGUF (~2.3 GB → ~250 MB pack+app);
-model verification becomes download-time (downloader already verifies before
-activation); THIRD_PARTY_NOTICES/RELEASE-MANIFEST list downloadable profiles
-instead of shipped files; INSTALL.txt ".app promised M4" wording replaced.
-(2) Remote provider clients + settings UI + key storage = new milestone.
+**How to apply:** Implementation status:
+(1) ~~package_release.py unbundling~~ DONE 2026-12-26 (~2.3 GB → ~274 MB
+verified; manifest bundled=false guard; notices/INSTALL reworded).
+(2) ~~Remote provider milestone~~ DONE 2026-12-26: OpenAI-compatible +
+Anthropic clients behind LLMProvider, owner-only 0600 FileKeyStore (user
+decision — ADR amended), Settings-tab backend selection UI, composition-root
+resolution with honest degradation; cache fingerprint `remote:<type>:<model>`.
+Backend/provider changes apply on next launch (live swap = polish backlog).
 (3) Never re-introduce bundled/default-downloaded models or signing requirements
 without a new user decision.
 

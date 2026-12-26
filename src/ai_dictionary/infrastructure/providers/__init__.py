@@ -7,6 +7,19 @@ are never returned, exactly like the local sidecar provider.
 """
 
 from ai_dictionary.infrastructure.providers.anthropic import AnthropicProvider
+from ai_dictionary.infrastructure.providers.factory import (
+    ANTHROPIC,
+    OPENAI_COMPAT,
+    RemoteProviderConfig,
+    build_remote_provider,
+)
 from ai_dictionary.infrastructure.providers.openai_compat import OpenAICompatibleProvider
 
-__all__ = ["AnthropicProvider", "OpenAICompatibleProvider"]
+__all__ = [
+    "ANTHROPIC",
+    "OPENAI_COMPAT",
+    "AnthropicProvider",
+    "OpenAICompatibleProvider",
+    "RemoteProviderConfig",
+    "build_remote_provider",
+]

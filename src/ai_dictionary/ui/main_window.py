@@ -40,8 +40,14 @@ from ai_dictionary.domain.models import (
     LookupResult,
     TranslationResult,
 )
+from ai_dictionary.infrastructure.providers.factory import OPENAI_COMPAT
 from ai_dictionary.infrastructure.runtime.manifest import ArtifactState, ArtifactStatus
-from ai_dictionary.ui.workers import LookupRequest, LookupWorker, TranslateRequest
+from ai_dictionary.ui.workers import (
+    LookupRequest,
+    LookupWorker,
+    RemoteBackendState,
+    TranslateRequest,
+)
 
 #: Direction options shared by the Dictionary and Translate views. The data
 #: payload is a (source, target) Language tuple; Traditional Chinese output is
@@ -144,6 +150,7 @@ class MainWindow(QMainWindow):
             app_state=services.app_state,
             retrieval_policy=services.retrieval_policy,
             model_management=services.model_management,
+            keystore=services.keystore,
             on_close=on_close,
         )
         # One request-ID space shared by lookups and translations (plan §11).
@@ -265,6 +272,65 @@ class MainWindow(QMainWindow):
         settings_tab = QWidget(self)
         set_layout = QVBoxLayout(settings_tab)
 
+        # AI backend selection (ADR-0001): dictionary-only, local model, or the
+        # user's own remote provider. Backend/provider changes persist now and
+        # apply on next launch; API keys store immediately in the owner-only file.
+        self._backend_settings_available = False
+        self._remote_state: RemoteBackendState | None = None
+
+        backend_group = QGroupBox("AI backend")
+        bg_layout = QVBoxLayout(backend_group)
+        bg_layout.addWidget(QLabel("AI features use:", self))
+        self._backend_combo = QComboBox(self)
+        self._backend_combo.addItem("Dictionary only", "none")
+        self._backend_combo.addItem("Local model (download required)", "local")
+        self._backend_combo.addItem("Remote provider (own API key)", "remote")
+        bg_layout.addWidget(self._backend_combo)
+
+        provider_row = QHBoxLayout()
+        provider_row.addWidget(QLabel("Provider:", self))
+        self._provider_type_combo = QComboBox(self)
+        self._provider_type_combo.addItem("OpenAI-compatible", OPENAI_COMPAT)
+        self._provider_type_combo.addItem("Anthropic", "anthropic")
+        provider_row.addWidget(self._provider_type_combo, stretch=1)
+        bg_layout.addLayout(provider_row)
+
+        self._base_url_edit = QLineEdit(self)
+        self._base_url_edit.setPlaceholderText("Base URL (default: the provider endpoint)")
+        bg_layout.addWidget(self._base_url_edit)
+        self._model_edit = QLineEdit(self)
+        self._model_edit.setPlaceholderText("Model name, e.g. gpt-4o-mini")
+        bg_layout.addWidget(self._model_edit)
+
+        key_row = QHBoxLayout()
+        self._api_key_edit = QLineEdit(self)
+        self._api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self._api_key_edit.setPlaceholderText("API key")
+        self._save_key_button = QPushButton("Save key")
+        self._forget_key_button = QPushButton("Forget key")
+        key_row.addWidget(self._api_key_edit, stretch=1)
+        key_row.addWidget(self._save_key_button)
+        key_row.addWidget(self._forget_key_button)
+        bg_layout.addLayout(key_row)
+
+        self._key_status_label = QLabel("")
+        self._key_status_label.setWordWrap(True)
+        bg_layout.addWidget(self._key_status_label)
+
+        self._save_remote_button = QPushButton("Save provider settings")
+        bg_layout.addWidget(self._save_remote_button)
+
+        backend_note = QLabel(
+            "Backend and provider changes apply on the next launch. The API key is "
+            "stored in an owner-only file under your user-data directory, never "
+            "logged, and sent only to the configured provider (ADR-0001)."
+        )
+        backend_note.setWordWrap(True)
+        bg_layout.addWidget(backend_note)
+
+        # Controls start disabled until persisted state arrives (no dead-widget flash).
+        self._update_backend_widgets()
+
         model_group = QGroupBox("Bundle model")
         mg_layout = QVBoxLayout(model_group)
         self._model_status_label = QLabel("")
@@ -291,6 +357,7 @@ class MainWindow(QMainWindow):
         )
         model_note.setWordWrap(True)
 
+        set_layout.addWidget(backend_group)
         set_layout.addWidget(model_group)
         set_layout.addWidget(model_note)
         set_layout.addStretch(1)
@@ -337,6 +404,13 @@ class MainWindow(QMainWindow):
         self._worker.settings_updated.connect(self._apply_history_setting)
         self._worker.retrieval_updated.connect(self._apply_retrieval_setting)
         self._worker.model_status_updated.connect(self._apply_model_status)
+
+        self._backend_combo.currentIndexChanged.connect(self._on_backend_changed)
+        self._provider_type_combo.currentIndexChanged.connect(self._on_provider_type_changed)
+        self._save_remote_button.clicked.connect(self._on_save_remote_config)
+        self._save_key_button.clicked.connect(self._on_save_api_key)
+        self._forget_key_button.clicked.connect(self._on_forget_api_key)
+        self._worker.remote_settings_updated.connect(self._apply_remote_settings)
         self._worker.download_progress.connect(self._apply_download_progress)
         self._worker.model_operation_failed.connect(self._on_model_operation_failed)
         self._model_verify_button.clicked.connect(self._on_verify_model)
@@ -468,6 +542,93 @@ class MainWindow(QMainWindow):
 
     def _on_retrieval_toggled(self, checked: bool) -> None:
         self._worker.set_retrieval_enabled(checked)
+
+    # -- AI backend slots (ADR-0001) -----------------------------------------------
+
+    def _on_backend_changed(self, _index: int) -> None:
+        backend = self._backend_combo.currentData()
+        if isinstance(backend, str):
+            self._worker.set_ai_backend(backend)
+        self._update_backend_widgets()
+
+    def _on_provider_type_changed(self, _index: int) -> None:
+        self._update_key_status()
+
+    def _on_save_remote_config(self) -> None:
+        provider_type = self._provider_type_combo.currentData()
+        if isinstance(provider_type, str):
+            self._worker.save_remote_config(
+                provider_type, self._base_url_edit.text(), self._model_edit.text()
+            )
+
+    def _on_save_api_key(self) -> None:
+        key = self._api_key_edit.text().strip()
+        provider_type = self._provider_type_combo.currentData()
+        if key and isinstance(provider_type, str):
+            self._worker.save_api_key(provider_type, key)
+            self._api_key_edit.clear()
+
+    def _on_forget_api_key(self) -> None:
+        provider_type = self._provider_type_combo.currentData()
+        if isinstance(provider_type, str):
+            self._worker.forget_api_key(provider_type)
+
+    def _apply_remote_settings(self, state: object) -> None:
+        """Populate backend controls from persisted state (signals blocked)."""
+        if not isinstance(state, RemoteBackendState):
+            return
+        self._remote_state = state
+        self._backend_settings_available = state.available
+        self._backend_combo.blockSignals(True)
+        index = self._backend_combo.findData(state.backend)
+        if index >= 0:
+            self._backend_combo.setCurrentIndex(index)
+        self._backend_combo.blockSignals(False)
+        self._provider_type_combo.blockSignals(True)
+        type_index = self._provider_type_combo.findData(state.provider_type)
+        if type_index >= 0:
+            self._provider_type_combo.setCurrentIndex(type_index)
+        self._provider_type_combo.blockSignals(False)
+        self._base_url_edit.setText(state.base_url)
+        self._model_edit.setText(state.model)
+        self._update_backend_widgets()
+        self._update_key_status()
+
+    def _update_backend_widgets(self) -> None:
+        """Remote config widgets are only meaningful when 'remote' is selected."""
+        remote_selected = self._backend_combo.currentData() == "remote"
+        available = self._backend_settings_available
+        self._backend_combo.setEnabled(available)
+        for widget in (
+            self._provider_type_combo,
+            self._base_url_edit,
+            self._model_edit,
+            self._api_key_edit,
+            self._save_remote_button,
+            self._save_key_button,
+            self._forget_key_button,
+        ):
+            widget.setEnabled(available and remote_selected)
+        if not available:
+            self._key_status_label.setText(
+                "AI backend settings unavailable in this mode (demo or storage-less)."
+            )
+
+    def _update_key_status(self) -> None:
+        state = self._remote_state
+        provider_type = self._provider_type_combo.currentData()
+        if state is None or not self._backend_settings_available:
+            return
+        if not isinstance(provider_type, str):
+            return
+        has_key = (
+            state.has_openai_key if provider_type == OPENAI_COMPAT else state.has_anthropic_key
+        )
+        self._key_status_label.setText(
+            "API key stored for this provider."
+            if has_key
+            else "No API key stored for this provider."
+        )
 
     # -- Settings tab slots (plan §13 model management) ---------------------------
 

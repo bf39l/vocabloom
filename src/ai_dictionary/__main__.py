@@ -38,6 +38,12 @@ from ai_dictionary.infrastructure.lexicon.repository import (
     SqliteLexiconRepository,
     read_dataset_version,
 )
+from ai_dictionary.infrastructure.providers.factory import (
+    OPENAI_COMPAT,
+    RemoteProviderConfig,
+    api_key_name,
+    build_remote_provider,
+)
 from ai_dictionary.infrastructure.retrieval import WiktionaryFetcher
 from ai_dictionary.infrastructure.runtime import (
     ManagedProvider,
@@ -51,6 +57,7 @@ from ai_dictionary.infrastructure.runtime import (
     mark_verified,
     verify,
 )
+from ai_dictionary.infrastructure.secrets import FileKeyStore
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 from ai_dictionary.testing.fakes import DEMO_ENTRIES, FakeLLMProvider, InMemoryLexiconRepository
 from ai_dictionary.ui.main_window import MainWindow
@@ -89,45 +96,97 @@ def main(argv: Sequence[str] | None = None) -> int:
             provider=FakeLLMProvider(drafts=(draft,)),
         )
     else:
+        # User-state storage (plan §12): history/favourites/caches live in a
+        # separate app.sqlite under the platform user-data dir — never inside
+        # the immutable lexical pack. Unavailable storage degrades honestly.
+        app_state: AppStateRepository | None = None
+        try:
+            app_state = AppStateRepository(default_app_paths().app_sqlite)
+        except (OSError, sqlite3.Error) as exc:
+            print(
+                f"warning: user-state storage unavailable ({exc}); history and cache disabled",
+                file=sys.stderr,
+            )
+
+        # ADR-0001 credential store for user-supplied remote provider API keys.
+        keystore = FileKeyStore(default_app_paths().user_data / "secrets.json")
+
         provider = None
         model_fingerprint = "dictionary-only"
         if not args.no_ai:
-            # Managed lifecycle (plan §10): the sidecar starts on demand over a
-            # UNIX domain socket and unloads when idle. Profile identity +
-            # chat-template flags come from the pinned manifest (M3); the
-            # confirmed bundle model is UD-Q3_K_XL (user decision 2026-12-25).
-            profile = default_profile()
-            if not profile.installed:
-                print(
-                    "warning: no pinned model/runtime installed; AI enrichment "
-                    "disabled (dictionary-only mode)",
-                    file=sys.stderr,
+
+            async def _read_ai_settings() -> tuple[str, str, str, str]:
+                """Persisted ADR-0001 backend selection; unset/corrupt → local."""
+                if app_state is None:
+                    return "local", OPENAI_COMPAT, "", ""
+                backend = await app_state.get_setting("ai_backend", "local") or "local"
+                if backend not in ("none", "local", "remote"):
+                    backend = "local"
+                ptype = (
+                    await app_state.get_setting("remote_provider_type", OPENAI_COMPAT)
+                    or OPENAI_COMPAT
                 )
-            else:
-                # First-run integrity (plan §13): one SHA-256 pass per install,
-                # recorded via a size-keyed marker so later launches skip it.
-                pinned = get_profile(profile.profile_id)
-                integrity_ok = True
-                if pinned is not None and not is_verified(pinned, profile.model_path):
+                base_url = await app_state.get_setting("remote_base_url", "") or ""
+                model = await app_state.get_setting("remote_model", "") or ""
+                return backend, ptype, base_url, model
+
+            ai_backend, remote_type, remote_base_url, remote_model = asyncio.run(
+                _read_ai_settings()
+            )
+
+            if ai_backend == "remote":
+                # User-supplied provider (ADR-0001): incomplete configuration
+                # degrades honestly to dictionary-only with an actionable warning.
+                config = RemoteProviderConfig(
+                    provider_type=remote_type,
+                    base_url=remote_base_url,
+                    model=remote_model,
+                )
+                api_key = keystore.get(api_key_name(remote_type))
+                remote_provider, warning = build_remote_provider(config, api_key=api_key)
+                if remote_provider is not None:
+                    provider = remote_provider
+                    model_fingerprint = f"remote:{remote_type}:{remote_model.strip()}"
+                elif warning is not None:
+                    print(f"warning: {warning}", file=sys.stderr)
+            elif ai_backend == "local":
+                # Managed lifecycle (plan §10): the sidecar starts on demand over a
+                # UNIX domain socket and unloads when idle. Profile identity +
+                # chat-template flags come from the pinned manifest (M3); the
+                # recommended model is UD-Q3_K_XL (user decision 2026-12-25,
+                # acquisition opt-in per ADR-0001).
+                profile = default_profile()
+                if not profile.installed:
                     print(
-                        "verifying model integrity (one-time SHA-256 pass) …",
+                        "warning: no pinned model/runtime installed; AI enrichment "
+                        "disabled (dictionary-only mode)",
                         file=sys.stderr,
                     )
-                    integrity_ok = verify(pinned, profile.model_path)
-                    if integrity_ok:
-                        mark_verified(pinned, profile.model_path)
-                if integrity_ok:
-                    manager = ServerManager(profile)
-                    provider = ManagedProvider(
-                        manager, chat_template_kwargs=profile.chat_template_kwargs
-                    )
-                    model_fingerprint = profile.profile_id
                 else:
-                    print(
-                        "warning: model failed integrity verification; AI "
-                        "enrichment disabled (dictionary-only mode)",
-                        file=sys.stderr,
-                    )
+                    # First-run integrity (plan §13): one SHA-256 pass per install,
+                    # recorded via a size-keyed marker so later launches skip it.
+                    pinned = get_profile(profile.profile_id)
+                    integrity_ok = True
+                    if pinned is not None and not is_verified(pinned, profile.model_path):
+                        print(
+                            "verifying model integrity (one-time SHA-256 pass) …",
+                            file=sys.stderr,
+                        )
+                        integrity_ok = verify(pinned, profile.model_path)
+                        if integrity_ok:
+                            mark_verified(pinned, profile.model_path)
+                    if integrity_ok:
+                        manager = ServerManager(profile)
+                        provider = ManagedProvider(
+                            manager, chat_template_kwargs=profile.chat_template_kwargs
+                        )
+                        model_fingerprint = profile.profile_id
+                    else:
+                        print(
+                            "warning: model failed integrity verification; AI "
+                            "enrichment disabled (dictionary-only mode)",
+                            file=sys.stderr,
+                        )
 
         lexicon_path = resolve_lexicon_path(args.lexicon)
         if lexicon_path is not None and lexicon_path.is_file():
@@ -142,18 +201,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             lexicon = InMemoryLexiconRepository()
-
-        # User-state storage (plan §12): history/favourites/caches live in a
-        # separate app.sqlite under the platform user-data dir — never inside
-        # the immutable lexical pack. Unavailable storage degrades honestly.
-        app_state: AppStateRepository | None = None
-        try:
-            app_state = AppStateRepository(default_app_paths().app_sqlite)
-        except (OSError, sqlite3.Error) as exc:
-            print(
-                f"warning: user-state storage unavailable ({exc}); history and cache disabled",
-                file=sys.stderr,
-            )
 
         # Real provenance (M3): built packs stamp their own dataset version;
         # unstamped/pre-M3 packs degrade to an honest placeholder so cache keys
@@ -193,6 +240,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             fetcher=fetcher,
             retrieval_policy=retrieval_policy,
             model_management=model_management,
+            keystore=keystore,
         )
 
     app = QApplication(list(sys.argv[:1]))

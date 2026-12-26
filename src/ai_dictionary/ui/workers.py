@@ -29,7 +29,13 @@ from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.enums import Language
 from ai_dictionary.domain.errors import ModelDownloadError, ModelVerificationError
 from ai_dictionary.domain.models import FavouriteItem, HistoryItem
+from ai_dictionary.infrastructure.providers.factory import (
+    ANTHROPIC,
+    OPENAI_COMPAT,
+    api_key_name,
+)
 from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
+from ai_dictionary.infrastructure.secrets import KeyStore
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 
@@ -51,6 +57,28 @@ class TranslateRequest:
     text: str
     source_language: Language
     target_language: Language
+
+
+#: Valid AI backend selections (ADR-0001); unset persists as "local" — the
+#: historical behaviour (use the installed bundle model when present).
+_AI_BACKENDS = frozenset({"none", "local", "remote"})
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteBackendState:
+    """Persisted AI backend selection + remote config state (ADR-0001).
+
+    ``available=False`` means demo/storage-less mode — the UI disables the
+    backend controls instead of showing dead widgets.
+    """
+
+    available: bool
+    backend: str = "local"  # "none" | "local" | "remote"
+    provider_type: str = OPENAI_COMPAT
+    base_url: str = ""
+    model: str = ""
+    has_openai_key: bool = False
+    has_anthropic_key: bool = False
 
 
 def _shutdown_loop(loop: asyncio.AbstractEventLoop) -> None:
@@ -129,6 +157,9 @@ class LookupWorker(QObject):
     #: Human-readable message when a model operation fails (not request-keyed).
     model_operation_failed = Signal(str)
 
+    #: ADR-0001 AI backend selection + remote provider config state.
+    remote_settings_updated = Signal(object)
+
     def __init__(
         self,
         coordinator: LookupCoordinator,
@@ -137,6 +168,7 @@ class LookupWorker(QObject):
         app_state: AppStateRepository | None = None,
         retrieval_policy: RetrievalPolicy | None = None,
         model_management: ModelManagement | None = None,
+        keystore: KeyStore | None = None,
         on_close: Callable[[], Awaitable[None]] | None = None,
         parent: QObject | None = None,
     ) -> None:
@@ -148,6 +180,8 @@ class LookupWorker(QObject):
         self._retrieval_policy = retrieval_policy
         #: §13 bundle-model management; None in demo/dictionary-only mode.
         self._model_management = model_management
+        #: ADR-0001 credential store for remote API keys; None in demo mode.
+        self._keystore = keystore
         # Download state — touched only from the worker loop (bridge rule);
         # cancel_download() schedules onto this loop like lookup cancellation.
         self._download_cancel: asyncio.Event | None = None
@@ -205,6 +239,24 @@ class LookupWorker(QObject):
     def set_retrieval_enabled(self, enabled: bool) -> None:
         """§8 explicit opt-in/out; persists when storage exists."""
         self._schedule_coro(self._set_retrieval_enabled(enabled))
+
+    # -- AI backend settings (ADR-0001) ------------------------------------------
+
+    def set_ai_backend(self, backend: str) -> None:
+        """Persist the AI backend choice; takes effect on next launch."""
+        self._schedule_coro(self._set_ai_backend(backend))
+
+    def save_remote_config(self, provider_type: str, base_url: str, model: str) -> None:
+        """Persist remote provider type/base-URL/model (next-launch effect)."""
+        self._schedule_coro(self._save_remote_config(provider_type, base_url, model))
+
+    def save_api_key(self, provider_type: str, key: str) -> None:
+        """Store the user's API key in the owner-only credential file."""
+        self._schedule_coro(self._save_api_key(provider_type, key))
+
+    def forget_api_key(self, provider_type: str) -> None:
+        """Remove a stored API key from the credential file."""
+        self._schedule_coro(self._forget_api_key(provider_type))
 
     # -- Bundle-model management (plan §13) ------------------------------------
 
@@ -377,6 +429,7 @@ class LookupWorker(QObject):
             self.settings_updated.emit(True)
             self.history_updated.emit(())
             self.favourites_updated.emit(())
+            self.remote_settings_updated.emit(RemoteBackendState(available=False))
             return
         enabled = await self._app_state.history_enabled()
         items = await self._app_state.list_history()
@@ -387,6 +440,7 @@ class LookupWorker(QObject):
         )
         self.history_updated.emit(items)
         self.favourites_updated.emit(favourites)
+        self.remote_settings_updated.emit(await self._remote_state_locked())
 
     async def _delete_history_item(self, item_id: int) -> None:
         async with self._app_state_lock:
@@ -427,6 +481,66 @@ class LookupWorker(QObject):
         if self._app_state is not None:
             await self._app_state.set_setting("retrieval_enabled", "1" if enabled else "0")
         self.retrieval_updated.emit(enabled)
+
+    # -- AI backend coroutines (ADR-0001) ----------------------------------------
+
+    async def _set_ai_backend(self, backend: str) -> None:
+        async with self._app_state_lock:
+            if self._app_state is not None and backend in _AI_BACKENDS:
+                await self._app_state.set_setting("ai_backend", backend)
+            self.remote_settings_updated.emit(await self._remote_state_locked())
+
+    async def _save_remote_config(self, provider_type: str, base_url: str, model: str) -> None:
+        async with self._app_state_lock:
+            if self._app_state is not None and provider_type in (OPENAI_COMPAT, ANTHROPIC):
+                await self._app_state.set_setting("remote_provider_type", provider_type)
+                await self._app_state.set_setting("remote_base_url", base_url.strip())
+                await self._app_state.set_setting("remote_model", model.strip())
+            self.remote_settings_updated.emit(await self._remote_state_locked())
+
+    async def _save_api_key(self, provider_type: str, key: str) -> None:
+        async with self._app_state_lock:
+            if self._keystore is not None and key.strip():
+                await asyncio.to_thread(
+                    self._keystore.store, api_key_name(provider_type), key.strip()
+                )
+            self.remote_settings_updated.emit(await self._remote_state_locked())
+
+    async def _forget_api_key(self, provider_type: str) -> None:
+        async with self._app_state_lock:
+            if self._keystore is not None:
+                await asyncio.to_thread(self._keystore.delete, api_key_name(provider_type))
+            self.remote_settings_updated.emit(await self._remote_state_locked())
+
+    async def _remote_state_locked(self) -> RemoteBackendState:
+        """Read persisted backend state; keystore file I/O hops to a thread."""
+        if self._app_state is None:
+            return RemoteBackendState(available=False)
+        backend = await self._app_state.get_setting("ai_backend", "local") or "local"
+        provider_type = (
+            await self._app_state.get_setting("remote_provider_type", OPENAI_COMPAT)
+            or OPENAI_COMPAT
+        )
+        base_url = await self._app_state.get_setting("remote_base_url", "") or ""
+        model = await self._app_state.get_setting("remote_model", "") or ""
+        has_openai = False
+        has_anthropic = False
+        if self._keystore is not None:
+            has_openai = (
+                await asyncio.to_thread(self._keystore.get, api_key_name(OPENAI_COMPAT)) is not None
+            )
+            has_anthropic = (
+                await asyncio.to_thread(self._keystore.get, api_key_name(ANTHROPIC)) is not None
+            )
+        return RemoteBackendState(
+            available=True,
+            backend=backend,
+            provider_type=provider_type,
+            base_url=base_url,
+            model=model,
+            has_openai_key=has_openai,
+            has_anthropic_key=has_anthropic,
+        )
 
     async def _add_favourite(self, headword: str, language: Language) -> None:
         async with self._app_state_lock:

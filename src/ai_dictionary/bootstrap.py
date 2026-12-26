@@ -21,6 +21,7 @@ from ai_dictionary.domain.protocols import (
     LLMProvider,
 )
 from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
+from ai_dictionary.infrastructure.secrets import KeyStore
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 
@@ -40,6 +41,9 @@ class ApplicationServices:
     retrieval_policy: RetrievalPolicy | None = None
     #: §13 bundle-model management (status/verify/download-repair); None in demo mode.
     model_management: ModelManagement | None = None
+    #: ADR-0001 credential store for user-supplied remote provider API keys;
+    #: None in demo/storage-less mode (remote config UI degrades honestly).
+    keystore: KeyStore | None = None
 
 
 def build_services(
@@ -53,6 +57,7 @@ def build_services(
     evidence_cache: EvidenceCacheStore | None = None,
     retrieval_policy: RetrievalPolicy | None = None,
     model_management: ModelManagement | None = None,
+    keystore: KeyStore | None = None,
 ) -> ApplicationServices:
     """Construct the application graph.
 
@@ -90,4 +95,5 @@ def build_services(
         app_state=app_state,
         retrieval_policy=retrieval_policy,
         model_management=model_management,
+        keystore=keystore,
     )
