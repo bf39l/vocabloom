@@ -50,6 +50,8 @@ def test_app_migrations_are_separate_from_lexicon_pack() -> None:
     assert [m.name for m in app] == [
         "001_app_state_init.sql",
         "002_web_cache.sql",
+        # 003: rewrite-result cache (plan §11 amendment 2026-12-26).
+        "003_rewrite_cache.sql",
     ]
     # App-state migrations must never create lexicon-pack tables.
     assert not any("CREATE TABLE IF NOT EXISTS entries" in m.sql for m in app)

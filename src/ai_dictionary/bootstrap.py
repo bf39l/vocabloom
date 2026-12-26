@@ -13,6 +13,7 @@ from ai_dictionary.application.cache import CacheContext
 from ai_dictionary.application.lookup import LookupCoordinator
 from ai_dictionary.application.prompts import PromptEngine
 from ai_dictionary.application.retrieval import RetrievalPolicy
+from ai_dictionary.application.rewrite import RewriteCoordinator
 from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.protocols import (
     EvidenceCacheStore,
@@ -44,6 +45,8 @@ class ApplicationServices:
     #: ADR-0001 credential store for user-supplied remote provider API keys;
     #: None in demo/storage-less mode (remote config UI degrades honestly).
     keystore: KeyStore | None = None
+    #: §11 amendment 2026-12-26: monolingual rewrite/rephrase coordinator.
+    rewrite: RewriteCoordinator | None = None
 
 
 def build_services(
@@ -88,6 +91,12 @@ def build_services(
         history=app_state,
         cache_context=cache_context,
     )
+    rewrite = RewriteCoordinator(
+        provider=provider,
+        prompts=engine,
+        cache=app_state,
+        cache_context=cache_context,
+    )
     return ApplicationServices(
         lexicon=lexicon,
         coordinator=coordinator,
@@ -96,4 +105,5 @@ def build_services(
         retrieval_policy=retrieval_policy,
         model_management=model_management,
         keystore=keystore,
+        rewrite=rewrite,
     )

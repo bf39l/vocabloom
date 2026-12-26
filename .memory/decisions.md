@@ -273,3 +273,33 @@ without a new user decision.
 
 Related: [[m3-status]], "M3 bundle model" entry above (amended by this),
 "Inference runtime: UNIX domain socket sidecar" entry (unchanged)
+
+## Rewrite view: monolingual rephrase with tone-scoped caching (2026-12-26)
+
+**Why:** User field-testing request — paste/type an email or message, AI
+rewrites it in a chosen tone. Recorded as plan §11 amendment (view row +
+feedback-clarity requirements); implemented mirroring TranslationCoordinator's
+discipline with three deliberate differences:
+
+1. **Monolingual** — rewrites keep the source language; `compute_cache_key`
+   gained optional direction languages (existing callers byte-identical keys,
+   cached entries stay valid) rather than fabricating a direction.
+2. **Tone-scoped cache task key** (`rewrite:<tone>`) — same text in different
+   tones never cross-replays (§12).
+3. **No history recording in V1** — a composing tool, not a lookup (plan
+   amendment records this; revisit if users ask for rewrite history).
+
+Also: `normalize_rewrite_text` preserves paragraph breaks (emails are
+multi-line) — deliberately NOT the whitespace-collapsing `normalize_sentence`.
+Input bound 4096 chars mirrors the result DTO; invalid tone/empty/oversize raise
+InvalidQueryError. Migration 003_rewrite_cache.sql (app-state package is
+idempotent CREATE TABLE IF NOT EXISTS).
+
+**How to apply:** Rewrite flows through the same worker-bridge request-ID space
+(stale-result rule), provenance labelling (AI-generated — unverified + cached
+marker + note in status label), and honest degradation (provider None → caveat,
+ProviderError → never cached). Tone list lives in `application/rewrite.py`
+(REWRITE_TONES) shared by UI combo and coordinator validation.
+
+Related: [[m3-status]], plan §11 amendment 2026-12-26, ADR-0001 (backend
+selection applies to rewrite identically — local or remote provider).

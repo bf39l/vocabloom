@@ -221,6 +221,14 @@ class AppStateRepository:
             self._put_cached_sync, "translation_cache", cache_key, result_json, None
         )
 
+    async def get_cached_rewrite(self, cache_key: str) -> str | None:
+        return await asyncio.to_thread(self._get_cached_sync, "rewrite_cache", cache_key)
+
+    async def cache_rewrite(self, cache_key: str, result_json: str) -> None:
+        await asyncio.to_thread(
+            self._put_cached_sync, "rewrite_cache", cache_key, result_json, None
+        )
+
     def _get_cached_sync(self, table: str, cache_key: str) -> str | None:
         # ``table`` is always an internal constant from this module, never user
         # input; the key itself is parameterised.

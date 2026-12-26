@@ -41,20 +41,27 @@ def compute_cache_key(
     *,
     task: str,
     query_norm: str,
-    source_language: Language,
-    target_language: Language,
     context: CacheContext,
+    source_language: Language | None = None,
+    target_language: Language | None = None,
 ) -> str:
-    """Stable sha256 over the canonical JSON of all §12 key components."""
-    payload = {
+    """Stable sha256 over the canonical JSON of all §12 key components.
+
+    Direction languages are optional: monolingual tasks (rewrite) omit them
+    rather than fabricating a direction. Existing callers pass both and keep
+    byte-identical keys, so cached entries remain valid across this change.
+    """
+    payload: dict[str, object] = {
         "task": task,
         "query_norm": query_norm,
-        "source_language": str(source_language),
-        "target_language": str(target_language),
         "model_fingerprint": context.model_fingerprint,
         "prompt_version": context.prompt_version,
         "schema_version": context.schema_version,
         "dataset_version": context.dataset_version,
     }
+    if source_language is not None:
+        payload["source_language"] = str(source_language)
+    if target_language is not None:
+        payload["target_language"] = str(target_language)
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

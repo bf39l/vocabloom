@@ -34,12 +34,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ai_dictionary.application.rewrite import REWRITE_TONES
 from ai_dictionary.bootstrap import ApplicationServices
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
 from ai_dictionary.domain.models import (
     FavouriteItem,
     HistoryItem,
     LookupResult,
+    RewriteResult,
     TranslationResult,
 )
 from ai_dictionary.infrastructure.providers.factory import OPENAI_COMPAT
@@ -48,6 +50,7 @@ from ai_dictionary.ui.workers import (
     LookupRequest,
     LookupWorker,
     RemoteBackendState,
+    RewriteRequest,
     TranslateRequest,
 )
 
@@ -196,6 +199,7 @@ class MainWindow(QMainWindow):
         self._worker = LookupWorker(
             services.coordinator,
             translation=services.translation,
+            rewrite=services.rewrite,
             app_state=services.app_state,
             retrieval_policy=services.retrieval_policy,
             model_management=services.model_management,
@@ -206,6 +210,7 @@ class MainWindow(QMainWindow):
         self._next_request_id = 0
         self._current_request_id = -1
         self._current_translation_request_id = -1
+        self._current_rewrite_request_id = -1
         self._last_result: LookupResult | None = None
         #: Cached original labels for transient copy confirmations.
         self._copy_button_originals: dict[QPushButton, str] = {}
@@ -274,6 +279,43 @@ class MainWindow(QMainWindow):
         trans_layout.addLayout(translate_buttons)
         trans_layout.addWidget(self._translate_output)
         trans_layout.addWidget(self._translate_status)
+
+        # -- Rewrite tab (§11 amendment 2026-12-26) --------------------------------
+        self._rewrite_input = QTextEdit(self)
+        self._rewrite_input.setPlaceholderText("Paste or type the email/message to re-write…")
+        self._rewrite_output = QTextEdit(self)
+        self._rewrite_output.setReadOnly(True)
+        self._rewrite_output.setPlaceholderText("Rewritten text appears here…")
+
+        self._tone_box = QComboBox(self)
+        _TONE_LABELS = {
+            "neutral": "Neutral",
+            "professional": "Professional",
+            "friendly": "Friendly",
+            "concise": "Concise",
+        }
+        for tone in REWRITE_TONES:
+            self._tone_box.addItem(_TONE_LABELS.get(tone, tone.title()), tone)
+        self._rewrite_button = QPushButton("Rewrite", self)
+        self._cancel_rewrite_button = QPushButton("Cancel", self)
+        self._copy_rewrite_button = QPushButton("Copy", self)
+
+        rewrite_buttons = QHBoxLayout()
+        rewrite_buttons.addWidget(QLabel("Tone:", self))
+        rewrite_buttons.addWidget(self._tone_box)
+        rewrite_buttons.addWidget(self._rewrite_button)
+        rewrite_buttons.addWidget(self._cancel_rewrite_button)
+        rewrite_buttons.addStretch(1)
+        rewrite_buttons.addWidget(self._copy_rewrite_button)
+
+        self._rewrite_status = QLabel("", self)
+
+        rewrite_tab = QWidget(self)
+        rw_layout = QVBoxLayout(rewrite_tab)
+        rw_layout.addWidget(self._rewrite_input)
+        rw_layout.addLayout(rewrite_buttons)
+        rw_layout.addWidget(self._rewrite_output, stretch=1)
+        rw_layout.addWidget(self._rewrite_status)
 
         # -- History & favourites tab ----------------------------------------------
         self._history_checkbox = QCheckBox("Save lookup history", self)
@@ -440,6 +482,7 @@ class MainWindow(QMainWindow):
         self._tabs = QTabWidget(self)
         self._tabs.addTab(dictionary_tab, "Dictionary")
         self._tabs.addTab(translate_tab, "Translate")
+        self._tabs.addTab(rewrite_tab, "Rewrite")
         self._tabs.addTab(history_tab, "History & favourites")
         self._tabs.addTab(sources_tab, "Sources & privacy")
         settings_scroll = QScrollArea(self)
@@ -468,6 +511,11 @@ class MainWindow(QMainWindow):
         self._worker.result_ready.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
         self._worker.translation_ready.connect(self._on_translation_result)
+
+        self._rewrite_button.clicked.connect(self._on_rewrite)
+        self._cancel_rewrite_button.clicked.connect(self._on_cancel_rewrite)
+        self._copy_rewrite_button.clicked.connect(self._on_copy_rewrite)
+        self._worker.rewrite_ready.connect(self._on_rewrite_result)
         self._worker.history_updated.connect(self._populate_history)
         self._worker.favourites_updated.connect(self._populate_favourites)
         self._worker.settings_updated.connect(self._apply_history_setting)
@@ -603,6 +651,44 @@ class MainWindow(QMainWindow):
     def _on_copy_translation(self) -> None:
         QApplication.clipboard().setText(self._translate_output.toPlainText())
         self._flash_copied(self._copy_translate_button)
+
+    # -- Rewrite slots (§11 amendment 2026-12-26) ----------------------------------
+
+    def _on_rewrite(self) -> None:
+        text = self._rewrite_input.toPlainText().strip()
+        if not text:
+            return
+        tone = self._tone_box.currentData()
+        if not isinstance(tone, str):
+            return
+        self._next_request_id += 1
+        self._current_rewrite_request_id = self._next_request_id
+        self._rewrite_status.setText("Rewriting…")
+        self._worker.submit_rewrite(
+            RewriteRequest(request_id=self._current_rewrite_request_id, text=text, tone=tone)
+        )
+
+    def _on_cancel_rewrite(self) -> None:
+        self._worker.cancel_rewrite()
+        self._current_rewrite_request_id = -1  # discard any late result
+        self._rewrite_status.setText("Cancelled")
+
+    def _on_copy_rewrite(self) -> None:
+        QApplication.clipboard().setText(self._rewrite_output.toPlainText())
+        self._flash_copied(self._copy_rewrite_button)
+
+    def _on_rewrite_result(self, request_id: int, payload: object) -> None:
+        if request_id != self._current_rewrite_request_id:
+            return  # stale (plan §11)
+        result = cast(RewriteResult, payload)
+        if result.status is not LookupStatus.FOUND or not result.rewritten:
+            self._rewrite_status.setText(result.caveat or "No result")
+            return
+        self._rewrite_output.setPlainText(result.rewritten)
+        label = "AI-generated — unverified" + (" (cached)" if result.cached else "")
+        if result.note:
+            label += f" · {result.note}"
+        self._rewrite_status.setText(label)
 
     # -- History & favourites slots ----------------------------------------------------------
 

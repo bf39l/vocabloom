@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, QThread, Signal
 
 from ai_dictionary.application.lookup import LookupCoordinator
 from ai_dictionary.application.retrieval import RetrievalPolicy
+from ai_dictionary.application.rewrite import RewriteCoordinator
 from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.enums import Language
 from ai_dictionary.domain.errors import ModelDownloadError, ModelVerificationError
@@ -57,6 +58,15 @@ class TranslateRequest:
     text: str
     source_language: Language
     target_language: Language
+
+
+@dataclass(frozen=True, slots=True)
+class RewriteRequest:
+    """Typed rewrite request (plan §11 amendment 2026-12-26; Rewrite view)."""
+
+    request_id: int
+    text: str
+    tone: str
 
 
 #: Valid AI backend selections (ADR-0001); unset persists as "local" — the
@@ -141,6 +151,8 @@ class LookupWorker(QObject):
     result_ready = Signal(int, object)
     #: (request_id, TranslationResult) — emitted only for the current translation.
     translation_ready = Signal(int, object)
+
+    rewrite_ready = Signal(int, object)
     #: (request_id, human-readable message) for operational failures of either kind.
     failed = Signal(int, str)
     #: Fresh history list after any load/mutation (plan §12 storage rules).
@@ -175,6 +187,7 @@ class LookupWorker(QObject):
         coordinator: LookupCoordinator,
         *,
         translation: TranslationCoordinator | None = None,
+        rewrite: RewriteCoordinator | None = None,
         app_state: AppStateRepository | None = None,
         retrieval_policy: RetrievalPolicy | None = None,
         model_management: ModelManagement | None = None,
@@ -185,6 +198,7 @@ class LookupWorker(QObject):
         super().__init__(parent)
         self._coordinator = coordinator
         self._translation = translation
+        self._rewrite = rewrite
         self._app_state = app_state
         #: §8 retrieval policy; mutated on the worker loop only (bridge rule).
         self._retrieval_policy = retrieval_policy
@@ -204,6 +218,8 @@ class LookupWorker(QObject):
         self._task: asyncio.Task[None] | None = None
         self._current_translation_request_id = -1
         self._translation_task: asyncio.Task[None] | None = None
+        self._current_rewrite_request_id = -1
+        self._rewrite_task: asyncio.Task[None] | None = None
         # Serialises every app-state operation on the worker loop. Without it,
         # a slow earlier read (e.g. the initial refresh yielding at its first
         # to_thread hop) could emit STALE state after a later one — overwriting
@@ -230,6 +246,14 @@ class LookupWorker(QObject):
     def cancel_translation(self) -> None:
         """Cancel the in-flight translation without emitting a result."""
         self._schedule(self._cancel_current_translation)
+
+    def submit_rewrite(self, request: RewriteRequest) -> None:
+        """Schedule a rewrite; supersedes and cancels any in-flight one."""
+        self._schedule(self._dispatch_rewrite, request)
+
+    def cancel_rewrite(self) -> None:
+        """Cancel the in-flight rewrite without emitting a result."""
+        self._schedule(self._cancel_current_rewrite)
 
     # App-state operations (plan §12): all SQLite I/O runs on the worker loop.
 
@@ -450,6 +474,28 @@ class LookupWorker(QObject):
             self.failed.emit(request.request_id, str(exc))
             return
         self.translation_ready.emit(request.request_id, result)
+
+    def _dispatch_rewrite(self, request: RewriteRequest) -> None:
+        self._current_rewrite_request_id = request.request_id
+        if self._rewrite_task is not None and not self._rewrite_task.done():
+            self._rewrite_task.cancel()
+        self._rewrite_task = asyncio.create_task(self._run_rewrite(request))
+
+    def _cancel_current_rewrite(self) -> None:
+        self._current_rewrite_request_id = -1
+        if self._rewrite_task is not None and not self._rewrite_task.done():
+            self._rewrite_task.cancel()
+
+    async def _run_rewrite(self, request: RewriteRequest) -> None:
+        assert self._rewrite is not None  # wired by the window when needed
+        try:
+            result = await self._rewrite.rewrite(request.text, tone=request.tone)
+        except asyncio.CancelledError:
+            raise  # superseded or cancelled: emit nothing (stale-result rule)
+        except Exception as exc:
+            self.failed.emit(request.request_id, str(exc))
+            return
+        self.rewrite_ready.emit(request.request_id, result)
 
     # -- app-state coroutines ----------------------------------------------------
 

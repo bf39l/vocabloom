@@ -96,6 +96,14 @@ class TranslationCache(Protocol):
     async def cache_translation(self, cache_key: str, result_json: str) -> None: ...
 
 
+class RewriteCache(Protocol):
+    """Offline rewrite-result cache (§12 task key "rewrite:<tone>")."""
+
+    async def get_cached_rewrite(self, cache_key: str) -> str | None: ...
+
+    async def cache_rewrite(self, cache_key: str, result_json: str) -> None: ...
+
+
 @runtime_checkable
 class EvidenceCacheStore(Protocol):
     """Web-evidence cache with TTL semantics (plan §8/§12).

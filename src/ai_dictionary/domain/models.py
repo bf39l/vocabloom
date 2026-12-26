@@ -114,6 +114,33 @@ class LookupResult(DomainModel):
     cached: bool = False
 
 
+class ModelRewriteDraft(DomainModel):
+    """What the model may produce for a rewrite task (§6 bounded DTO).
+
+    No provenance fields: the application attaches origins after validation.
+    """
+
+    rewritten: str = Field(min_length=1, max_length=4096)
+    #: Brief note on what changed; never a second version.
+    note: str | None = Field(default=None, max_length=500)
+
+
+class RewriteResult(DomainModel):
+    """Final typed result of a rewrite; the only object the UI renders."""
+
+    original_text: str = Field(min_length=1, max_length=4096)
+    tone: str = Field(max_length=32)
+    #: Reuses LookupStatus semantics: FOUND / NOT_FOUND (all-or-nothing).
+    status: LookupStatus
+    rewritten: str | None = Field(default=None, max_length=4096)
+    note: str | None = Field(default=None, max_length=500)
+    caveat: str | None = Field(default=None, max_length=500)
+    #: Provenance for display (§12): rewrites are always AI_GENERATED —
+    #: never presented as verified lexical data.
+    evidence_kind: EvidenceKind = EvidenceKind.AI_GENERATED
+    cached: bool = False
+
+
 class TranslationResult(DomainModel):
     """Final typed result of a translation; the only object the UI renders."""
 

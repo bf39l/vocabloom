@@ -40,6 +40,16 @@ TRANSLATION_SYSTEM_PROMPT_V1 = (
 #: Bounded output budget for a single sentence/paragraph translation.
 TRANSLATION_MAX_OUTPUT_TOKENS = 1024
 
+REWRITE_SYSTEM_PROMPT_V1 = (
+    "You are a writing assistant that rewrites user-supplied emails and messages on the "
+    "user's device. Rewrite in the requested tone while preserving meaning, intent, names, "
+    "numbers and quoted material; never add facts or claims beyond an optional brief note "
+    "about what changed. Respond with JSON matching the requested schema and nothing else."
+)
+
+#: Bounded output budget for one email/message rewrite (emails run longer than sentences).
+REWRITE_MAX_OUTPUT_TOKENS = 2048
+
 
 @functools.cache
 def _load_template(name: str) -> Template:
@@ -111,6 +121,20 @@ class PromptEngine:
             system_prompt=TRANSLATION_SYSTEM_PROMPT_V1,
             user_prompt=user_prompt,
             max_output_tokens=TRANSLATION_MAX_OUTPUT_TOKENS,
+        )
+
+    def render_rewrite(self, *, text: str, tone: str) -> GenerationRequest:
+        """Build the monolingual rewrite request (plan §11 amendment 2026-12-26).
+
+        The caller validates ``tone`` against the supported set; the template
+        keeps the user's text delimited so instructions and content stay
+        separate (same discipline as grounded evidence).
+        """
+        user_prompt = _load_template("rewrite/v1.txt").substitute(text=text, tone=tone)
+        return GenerationRequest(
+            system_prompt=REWRITE_SYSTEM_PROMPT_V1,
+            user_prompt=user_prompt,
+            max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
         )
 
     def render_grounded_lookup(

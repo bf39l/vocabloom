@@ -1,0 +1,113 @@
+"""Monolingual rewrite/rephrase via the model (plan §11 amendment 2026-12-26).
+
+Mirrors TranslationCoordinator's discipline — bounded DTOs, §12 caching under
+its own task key, honest never-cached failures, AI_GENERATED provenance — with
+two deliberate differences: no direction languages (rewrites keep the source
+language) and **no history recording in V1** (a composing tool, not a lookup;
+recorded decision in the plan amendment).
+"""
+
+from __future__ import annotations
+
+import unicodedata
+
+from ai_dictionary.application.cache import CacheContext, compute_cache_key
+from ai_dictionary.application.prompts import PromptEngine
+from ai_dictionary.domain.enums import EvidenceKind, LookupStatus
+from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
+from ai_dictionary.domain.models import ModelRewriteDraft, RewriteResult
+from ai_dictionary.domain.protocols import LLMProvider, RewriteCache
+
+#: Supported rewrite tones — the UI combo and coordinator validation share this list.
+REWRITE_TONES: tuple[str, ...] = ("neutral", "professional", "friendly", "concise")
+
+#: Input bound mirroring the result model's field limit (§6 bounded DTOs).
+MAX_REWRITE_INPUT_CHARS = 4096
+
+
+def normalize_rewrite_text(raw: str) -> str:
+    """NFC + per-line trim; paragraph breaks survive (emails are multi-line).
+
+    Deliberately NOT ``normalize_sentence`` — collapsing whitespace would
+    destroy the paragraph structure users expect preserved in rewrites.
+    """
+    lines = [line.strip() for line in unicodedata.normalize("NFC", raw).splitlines()]
+    return "\n".join(lines).strip()
+
+
+class RewriteCoordinator:
+    """Rewrites user-supplied emails/messages; never raises for model failures."""
+
+    def __init__(
+        self,
+        *,
+        provider: LLMProvider | None = None,
+        prompts: PromptEngine | None = None,
+        cache: RewriteCache | None = None,
+        cache_context: CacheContext | None = None,
+    ) -> None:
+        self._provider = provider
+        self._prompts = prompts if prompts is not None else PromptEngine()
+        self._cache = cache
+        self._cache_context = cache_context
+
+    async def rewrite(self, text: str, *, tone: str = "neutral") -> RewriteResult:
+        """Rewrite one email/message; invalid input raises InvalidQueryError."""
+        normalized = normalize_rewrite_text(text)
+        if not normalized:
+            raise InvalidQueryError("rewrite input is empty after normalization")
+        if len(normalized) > MAX_REWRITE_INPUT_CHARS:
+            raise InvalidQueryError(
+                f"rewrite input exceeds {MAX_REWRITE_INPUT_CHARS} characters — "
+                "shorten it or split the message"
+            )
+        if tone not in REWRITE_TONES:
+            raise InvalidQueryError(f"unsupported rewrite tone {tone!r}")
+
+        request = self._prompts.render_rewrite(text=normalized, tone=tone)
+
+        cache_key: str | None = None
+        if self._cache is not None and self._cache_context is not None:
+            # Tone participates in the task key: same text, different tone →
+            # different result, never a cross-tone replay (§12).
+            cache_key = compute_cache_key(
+                task=f"rewrite:{tone}",
+                query_norm=normalized,
+                context=self._cache_context,
+            )
+            cached_json = await self._cache.get_cached_rewrite(cache_key)
+            if cached_json is not None:
+                result = RewriteResult.model_validate_json(cached_json)
+                return result.model_copy(update={"cached": True})
+
+        if self._provider is None:
+            # Dictionary-only mode: honest unavailability, never invented text.
+            return RewriteResult(
+                original_text=normalized,
+                tone=tone,
+                status=LookupStatus.NOT_FOUND,
+                caveat="No local model is available for rewriting.",
+            )
+
+        try:
+            draft = await self._provider.generate(request, ModelRewriteDraft)
+        except ProviderError as exc:
+            # §12: failed responses are never cached; surface the reason.
+            return RewriteResult(
+                original_text=normalized,
+                tone=tone,
+                status=LookupStatus.NOT_FOUND,
+                caveat=f"Rewrite unavailable: {exc}",
+            )
+
+        result = RewriteResult(
+            original_text=normalized,
+            tone=tone,
+            status=LookupStatus.FOUND,
+            rewritten=draft.rewritten,
+            note=draft.note,
+            evidence_kind=EvidenceKind.AI_GENERATED,
+        )
+        if cache_key is not None and self._cache is not None:
+            await self._cache.cache_rewrite(cache_key, result.model_dump_json())
+        return result
