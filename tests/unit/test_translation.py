@@ -19,7 +19,7 @@ from vocabloom.application.translation import (
 )
 from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
 from vocabloom.domain.errors import InvalidQueryError, ProviderError
-from vocabloom.domain.models import ModelLookupDraft, TranslationDraft
+from vocabloom.domain.models import ModelLookupDraft, TranslationDraft, TranslationResult
 from vocabloom.infrastructure.storage.app_state import AppStateRepository
 from vocabloom.testing.fakes import FakeTranslationProvider
 
@@ -213,3 +213,40 @@ async def test_echo_guard_never_presents_source_as_translation(tmp_path: Path) -
     # Not cached: a retry calls the provider again.
     await coordinator.translate("hello, world", source_language=EN, target_language=ZH)
     assert len(provider.calls) == 2
+
+
+async def test_typo_correction_is_disclosed_not_silent(tmp_path: Path) -> None:
+    # User decision 2026-12-27: "hello, worlt" must surface the guessed source
+    # ("hello, world") as a disclosure note alongside the translation.
+    from vocabloom.application.translation import TranslationCoordinator
+
+    provider = FakeTranslationProvider(
+        drafts=(TranslationDraft(translation="你好，世界", source_corrected="hello, world"),)
+    )
+    coordinator = TranslationCoordinator(prompts=PromptEngine(), provider=provider)
+
+    result = await coordinator.translate("hello, worlt", source_language=EN, target_language=ZH)
+    assert result.status is LookupStatus.FOUND
+    assert result.translation == "你好，世界"
+    assert result.note is not None
+    assert "hello, world" in result.note
+    assert "typo" in result.note
+
+
+def test_correction_note_precedes_translation_in_render() -> None:
+    # The disclosure must be read BEFORE the translation it produced.
+    from vocabloom.ui.main_window import format_translation_result
+
+    rendered = format_translation_result(
+        TranslationResult(
+            source_text="hello, worlt",
+            source_language=EN,
+            target_language=ZH,
+            status=LookupStatus.FOUND,
+            translation="你好，世界",
+            note='The input may contain a typo; the model translated it as "hello, world". Note:',
+        )
+    )
+    lines = rendered.splitlines()
+    assert any("typo" in line for line in lines)
+    assert lines.index(next(l for l in lines if "typo" in l)) < lines.index("你好，世界")

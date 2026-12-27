@@ -65,7 +65,9 @@ class TranslationCoordinator:
         cache_key: str | None = None
         if self._cache is not None and self._cache_context is not None:
             cache_key = compute_cache_key(
-                task="translate",
+                # Rotated with template v2 (typo-correction disclosure): pre-change
+                # cached translations must never replay under new semantics.
+                task="translate_v2",
                 query_norm=normalized,
                 source_language=source_language,
                 target_language=target_language,
@@ -109,13 +111,24 @@ class TranslationCoordinator:
                 caveat="The model returned the input unchanged — no translation available.",
             )
 
+        correction_note: str | None = None
+        if (
+            draft.source_corrected
+            and draft.source_corrected.strip().casefold() != normalized.casefold()
+        ):
+            correction_note = (
+                f"The input may contain a typo; the model translated it as "
+                f'"{draft.source_corrected.strip()}". Note:'
+            )
+        note_parts = [part for part in (correction_note, draft.note) if part]
+
         result = TranslationResult(
             source_text=normalized,
             source_language=source_language,
             target_language=target_language,
             status=LookupStatus.FOUND,
             translation=draft.translation,
-            note=draft.note,
+            note=" ".join(note_parts) if note_parts else None,
             evidence_kind=EvidenceKind.AI_GENERATED,
         )
 

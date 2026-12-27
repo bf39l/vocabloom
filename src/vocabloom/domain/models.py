@@ -279,6 +279,10 @@ class TranslationDraft(DomainModel):
     translation: str = Field(min_length=1, max_length=4096)
     #: Brief usage/literal note; never a second translation.
     note: str | None = Field(default=None, max_length=500)
+    #: Source text the model actually translated when it fixed an obvious typo
+    #: (user decision 2026-12-27); null when nothing was corrected. The app
+    #: surfaces this as a disclosure note — never silently (plan §7 spirit).
+    source_corrected: str | None = Field(default=None, max_length=4096)
 
 
 class GenerationRequest(DomainModel):

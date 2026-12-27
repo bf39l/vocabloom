@@ -1,5 +1,0 @@
-Translate the following Chinese text into natural, faithful English.
-Keep proper nouns and any code-switching appropriate to the context.
-
-Text:
-${text}

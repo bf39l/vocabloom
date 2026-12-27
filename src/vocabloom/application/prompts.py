@@ -136,12 +136,12 @@ class PromptEngine:
         output is deferred until quality testing (plan §1).
         """
         if source_language is Language.EN and target_language is Language.ZH_HANS:
-            template_name = "translation/en_zh_v1.txt"
+            template_name = "translation/en_zh_v2.txt"
         elif (
             source_language in (Language.ZH_HANS, Language.ZH_HANT)
             and target_language is Language.EN
         ):
-            template_name = "translation/zh_en_v1.txt"
+            template_name = "translation/zh_en_v2.txt"
         else:
             raise ValueError(
                 f"unsupported translation direction {source_language!s} -> {target_language!s}"

@@ -774,3 +774,19 @@ ManagedProvider + PromptEngine) before theorising — five minutes of evidence b
 an hour of speculation about which config broke.
 
 Related: [[m3-status]], plan amendment 2026-12-27l
+
+## Typo-aware translation with disclosure (user decision 2026-12-27)
+
+**Why:** User wants "hello, worlt" to yield a correction mention ("world may be
+misspelled; model guessed hello, world") plus the translation — intelligence WITH
+transparency, not silent fixing.
+
+**How to apply:** TranslationDraft.source_corrected (optional) carries the corrected
+source when the model fixed an obvious typo; templates translation/*_v2.txt state
+the rule and are selected by render_translation (v1 deleted per rewrite precedent);
+cache task rotated "translate"→"translate_v2" so old entries never replay under new
+semantics. Coordinator composes the disclosure into result.note; format_translation_
+result renders Note BEFORE translation (disclosure first). Echo guard from 27l still
+applies before this mapping.
+
+Related: [[m3-status]], plan amendment 2026-12-27m, echo-guards entry above

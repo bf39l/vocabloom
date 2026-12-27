@@ -361,10 +361,12 @@ def format_translation_result(result: TranslationResult) -> str:
         label += " (cached)"
     lines: list[str] = [f"[{result.status}]  Provenance: {label}"]
 
-    if result.translation:
-        lines.append(result.translation)
+    # Disclosure first (user decision 2026-12-27): a typo correction must be
+    # read BEFORE the translation it produced, not after.
     if result.note:
         lines.append(f"Note: {result.note}")
+    if result.translation:
+        lines.append(result.translation)
     if result.caveat:
         lines.append(f"Caveat: {result.caveat}")
     return "\n".join(lines)

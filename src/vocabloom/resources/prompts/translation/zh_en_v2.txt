@@ -1,0 +1,9 @@
+Translate the following Simplified Chinese text into natural, faithful English.
+Keep proper nouns, numbers and any code-switching appropriate to the context.
+
+If the input contains an obvious misspelling or typo, translate the intended
+corrected text and set "source_corrected" to that corrected source; otherwise set
+it to null. Fix typos only — never change meaning beyond them.
+
+Text:
+${text}
