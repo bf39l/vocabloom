@@ -833,10 +833,16 @@ PlayingState lines in the Dictionary process log, worker `audio_feedback` signal
 (fetching / ready-with-variants / none-found / failure) wired to that log, and a
 "🔊 Fetching…" button state while in flight.
 
-**How to apply:** If silence persists on the user's machine, ask them to expand
-Dictionary → Process log after clicking: "Audio playback started" present but silent
-⇒ output-device/CoreAudio issue (not our pipeline); "Audio error (...)" ⇒ read the
-message; no lines at all ⇒ click never reached _play_audio (UI wiring). Do not guess
-further fixes without that evidence.
+**RESOLVED 2026-12-27 — output routing, not a code bug.** A live cocoa-platform
+diagnostic on the user's machine showed PlayingState + position advancing to full
+duration with zero errors, while `QMediaDevices.audioOutputs()` listed
+`Bo's NewAirPods (default)` ahead of MacBook Pro Speakers: audio played into
+Bluetooth AirPods that were not worn. No app change required; user switches output
+device or wears the AirPods. Diagnostic recipe kept for future silence reports:
+run QMediaPlayer on the cocoa platform, print states/errors/position + audioOutputs().
+
+**How to apply:** If silence is ever reported again, run that diagnostic FIRST —
+it distinguishes pipeline failure (errors/stalled position) from routing (playing
+into an unexpected default device) in one shot. Do not guess fixes without it.
 
 Related: ADR-0007, stage-B + consent entries above
