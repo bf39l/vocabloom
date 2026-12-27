@@ -37,3 +37,21 @@
   the user-selected web-lookup trigger: M3 polish.
 - Wiktionary terms-of-use review before any redistribution beyond
   cache-with-attribution (tracked in docs/data-licenses.md).
+
+## Registered source: Wikimedia Commons pronunciation audio (ADR-0007)
+
+- **What**: human word-pronunciation recordings linked from English Wiktionary's
+  `{{audio|en|File.ogg|a=UK/US}}` templates; file metadata (direct URL, per-file
+  license short name, artist) resolved via the Commons `imageinfo` API.
+- **License / attribution**: per-file (CC BY-SA / CC BY / public domain etc.,
+  verified live for hello's UK/US recordings). Every cached clip stores source URL,
+  license short name and artist; playback labels carry that attribution. Share-alike
+  obligations follow the file's own license — audio is never presented as app content.
+- **Privacy (§8)**: fetched only under the existing `retrieval_enabled` opt-in;
+  disabled by default yields an honest empty result, never synthesized substitutes.
+- **Budgets**: same throttle/retry/size discipline as evidence retrieval; audio bytes
+  capped at 2 MB per file; redirects rejected; fixed registry URLs only.
+- **Persistence (user requirement 2026-12-27)**: clips live in `audio_cache`
+  (migration 008) + files under user-data/audio — a table separate from history and
+  favourites, so clearing either never forces a re-fetch; when both preferred variants
+  are cached the coordinator replays with zero network traffic.

@@ -25,6 +25,7 @@ from vocabloom.domain.enums import CacheKind, Language
 # callers that already import from this module.
 from vocabloom.domain.errors import InvalidQueryError
 from vocabloom.domain.models import (
+    AudioClip,
     CachedEvidence,
     FavouriteItem,
     FavouriteLabel,
@@ -268,6 +269,96 @@ class AppStateRepository:
                 " ORDER BY created_at_utc DESC, id DESC"
             ).fetchall()
             return tuple(FavouriteItem(**dict(row)) for row in rows)
+        finally:
+            conn.close()
+
+    # -- pronunciation audio cache (ADR-0007) ---------------------------------------
+
+    async def get_audio_clip(
+        self, headword: str, language: Language, variant: str
+    ) -> AudioClip | None:
+        return await asyncio.to_thread(self._get_audio_clip_sync, headword, language, variant)
+
+    def _get_audio_clip_sync(
+        self, headword: str, language: Language, variant: str
+    ) -> AudioClip | None:
+        conn = connect(self._path)
+        try:
+            row = conn.execute(
+                "SELECT variant, filename, source_url, license_short, artist,"
+                " ext FROM audio_cache"
+                " WHERE headword = ? AND language = ? AND variant = ?",
+                (headword, str(language), variant),
+            ).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return None
+        return AudioClip(
+            variant=str(row["variant"]),
+            filename=str(row["filename"]),
+            url=str(row["source_url"]),
+            license_short=str(row["license_short"]),
+            artist=row["artist"],
+            # local_path stays runtime-only: the coordinator derives it from the
+            # audio dir + stored ext, so the DB never holds machine-specific paths.
+            local_path=None,
+        )
+
+    async def list_audio_variants(self, headword: str, language: Language) -> tuple[str, ...]:
+        return await asyncio.to_thread(self._list_audio_variants_sync, headword, language)
+
+    def _list_audio_variants_sync(self, headword: str, language: Language) -> tuple[str, ...]:
+        conn = connect(self._path)
+        try:
+            rows = conn.execute(
+                "SELECT variant FROM audio_cache WHERE headword = ? AND language = ?",
+                (headword, str(language)),
+            ).fetchall()
+        finally:
+            conn.close()
+        return tuple(str(row["variant"]) for row in rows)
+
+    async def save_audio_clip(
+        self,
+        clip: AudioClip,
+        *,
+        headword: str,
+        language: Language,
+        sha256: str,
+        ext: str,
+    ) -> None:
+        await asyncio.to_thread(self._save_audio_clip_sync, clip, headword, language, sha256, ext)
+
+    def _save_audio_clip_sync(
+        self,
+        clip: AudioClip,
+        headword: str,
+        language: Language,
+        sha256: str,
+        ext: str,
+    ) -> None:
+        conn = connect(self._path)
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO audio_cache"
+                " (headword, language, variant, filename, source_url,"
+                " license_short, artist, sha256, ext, fetched_at_utc)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    headword,
+                    str(language),
+                    clip.variant,
+                    clip.filename,
+                    clip.url,
+                    clip.license_short,
+                    clip.artist,
+                    sha256,
+                    ext,
+                    _now(),
+                ),
+            )
+            conn.commit()
         finally:
             conn.close()
 

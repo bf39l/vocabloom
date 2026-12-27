@@ -285,6 +285,22 @@ class TranslationDraft(DomainModel):
     source_corrected: str | None = Field(default=None, max_length=4096)
 
 
+class AudioClip(DomainModel):
+    """One cached human pronunciation recording (ADR-0007).
+
+    ``local_path`` is set once the bytes are stored under user-data/audio; a
+    clip without it has metadata only. License/artist come from Commons
+    imageinfo at fetch time — never invented later.
+    """
+
+    variant: str = Field(min_length=1, max_length=8)  # "uk", "us", ...
+    filename: str = Field(min_length=1, max_length=256)
+    url: str = Field(min_length=1, max_length=512)
+    license_short: str = Field(min_length=1, max_length=64)
+    artist: str | None = Field(default=None, max_length=256)
+    local_path: str | None = Field(default=None, max_length=512)
+
+
 class GenerationRequest(DomainModel):
     """A bounded generation request built by the application prompt engine."""
 

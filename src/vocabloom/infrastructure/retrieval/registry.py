@@ -45,8 +45,23 @@ WIKTIONARY_EN = SourceEntry(
     homepage_url_template="https://en.wiktionary.org/wiki/{title}",
 )
 
+COMMONS_AUDIO = SourceEntry(
+    source_id="wikimedia-commons-audio",
+    name="Wikimedia Commons pronunciation audio (MediaWiki action API)",
+    api_base_url="https://commons.wikimedia.org/w/api.php",
+    license_id="per-file (CC BY-SA / CC BY / public domain etc.)",
+    attribution=(
+        "Pronunciation recording from Wikimedia Commons; per-file license and "
+        "author shown with playback"
+    ),
+    homepage_url_template="https://commons.wikimedia.org/wiki/File:{title}",
+)
+
 #: Registry lookup by source_id; the fetchers only ever use these entries.
-REGISTRY: dict[str, SourceEntry] = {WIKTIONARY_EN.source_id: WIKTIONARY_EN}
+REGISTRY: dict[str, SourceEntry] = {
+    WIKTIONARY_EN.source_id: WIKTIONARY_EN,
+    COMMONS_AUDIO.source_id: COMMONS_AUDIO,
+}
 
 
 def get_source(source_id: str) -> SourceEntry | None:
