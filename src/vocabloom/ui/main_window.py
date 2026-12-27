@@ -1847,6 +1847,15 @@ class MainWindow(QMainWindow):
 
     def _on_favourites_updated(self, payload: object) -> None:
         state = cast(FavouritesState, payload)
+        signature = (
+            tuple((item.id, item.label_id) for item in state.items),
+            tuple((label.id, label.name, label.parent_id) for label in state.labels),
+        )
+        if signature == getattr(self, "_fav_signature", None):
+            # Unchanged favourites: skip rebuild churn (accessibility-bridge
+            # warnings + needless widget work on every lookup refresh).
+            return
+        self._fav_signature = signature
         self._favourite_state = state
         selected_id = self._selected_label_id()
         self._rebuild_fav_tree(selected_id)

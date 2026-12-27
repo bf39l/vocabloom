@@ -79,6 +79,11 @@ class HistoryPanel(QWidget):
         2026-12-27); rows then carry a [lookup]/[translation] tag so the two
         streams stay distinguishable in one list.
         """
+        if items == self._items and kind == self._kind:
+            # Identical payload (e.g. a refresh after an unchanged lookup):
+            # skip the clear+refill churn that makes Qt's accessibility bridge
+            # warn about stale row indices under assistive clients.
+            return
         self._items = items
         self._kind = kind
         self._refilter()
