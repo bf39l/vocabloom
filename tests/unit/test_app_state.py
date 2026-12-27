@@ -54,6 +54,8 @@ def test_app_migrations_are_separate_from_lexicon_pack() -> None:
         "003_rewrite_cache.sql",
         # 004: persistent rewrite history (§11 amendment 2026-12-27).
         "004_rewrite_history.sql",
+        # 005: favourite label trees (ADR-0003).
+        "005_favourite_labels.sql",
     ]
     # App-state migrations must never create lexicon-pack tables.
     assert not any("CREATE TABLE IF NOT EXISTS entries" in m.sql for m in app)
@@ -287,3 +289,93 @@ async def test_ai_lookup_cached_and_recorded_once(tmp_path: Path) -> None:
     assert provider.calls == 1  # model consulted exactly once
     # History holds the original success only — replays are not re-recorded.
     assert len(await repo.list_history()) == 1
+
+
+# -- ADR-0003: favourite label trees + per-tab searchable history -------------------------
+
+
+async def test_label_tree_nesting(repo: AppStateRepository) -> None:
+    games = await repo.create_label("Games")
+    fe = await repo.create_label("Fire Emblem", parent_id=games)
+    deep = await repo.create_label("xxx", parent_id=fe)
+
+    labels = {label.id: label for label in await repo.list_labels()}
+    assert labels[fe].parent_id == games
+    assert labels[deep].parent_id == fe
+    assert labels[games].parent_id is None
+
+
+async def test_duplicate_label_per_parent_rejected(repo: AppStateRepository) -> None:
+    from ai_dictionary.domain.errors import InvalidQueryError
+
+    await repo.create_label("Games")
+    with pytest.raises(InvalidQueryError):
+        await repo.create_label("Games")  # same name, same level → rejected
+    other = await repo.create_label("RPG")
+    await repo.create_label("Games", parent_id=other)  # different level → fine
+
+
+async def test_invalid_label_names_rejected(repo: AppStateRepository) -> None:
+    from ai_dictionary.domain.errors import InvalidQueryError
+
+    with pytest.raises(InvalidQueryError):
+        await repo.create_label("   ")
+    with pytest.raises(InvalidQueryError):
+        await repo.create_label("x" * 65)
+
+
+async def test_favourite_label_assign_move_and_root(repo: AppStateRepository) -> None:
+    games = await repo.create_label("Games")
+    await repo.add_favourite("run", Language.EN, label_id=games)
+
+    items = {item.headword: item for item in await repo.list_favourites()}
+    assert items["run"].label_id == games
+
+    await repo.set_favourite_label(items["run"].id, None)  # back to root bucket
+    moved = (await repo.list_favourites())[0]
+    assert moved.label_id is None
+
+
+async def test_delete_label_reparents_children_and_items(repo: AppStateRepository) -> None:
+    games = await repo.create_label("Games")
+    fe = await repo.create_label("Fire Emblem", parent_id=games)
+    deep = await repo.create_label("xxx", parent_id=fe)
+    await repo.add_favourite("run", Language.EN, label_id=fe)  # item ON the deleted node
+
+    await repo.delete_label(fe)  # nothing destroyed: children + items re-parented
+
+    labels = {label.id: label for label in await repo.list_labels()}
+    assert labels[deep].parent_id == games  # child promoted past the deletion
+    item = (await repo.list_favourites())[0]
+    assert item.label_id == games  # item moved to the deleted label's parent
+
+
+async def test_history_kind_filter_and_literal_search(repo: AppStateRepository) -> None:
+    await repo.record_history(_record("fire emblem", kind="lookup"))
+    await repo.record_history(_record("hello world", kind="translation"))
+
+    lookups = await repo.list_history(kind="lookup")
+    assert [item.query for item in lookups] == ["fire emblem"]
+
+    # User wildcards stay literal: "a%b" must not match "axxb".
+    await repo.record_history(_record("a%b", kind="lookup"))
+    await repo.record_history(_record("axxb", kind="lookup"))
+    hits = await repo.list_history(query_contains="a%b")
+    assert [item.query for item in hits] == ["a%b"]
+
+
+async def test_history_cap_prunes_per_kind(
+    repo: AppStateRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ai_dictionary.infrastructure.storage import app_state as module
+
+    monkeypatch.setattr(module, "HISTORY_CAP_PER_KIND", 3)
+    for i in range(5):
+        await repo.record_history(_record(f"lookup-{i}", kind="lookup"))
+        await repo.record_history(_record(f"trans-{i}", kind="translation"))
+
+    lookups = await repo.list_history(kind="lookup")
+    translations = await repo.list_history(kind="translation")
+    assert len(lookups) == 3 and len(translations) == 3
+    # Newest survive per kind independently.
+    assert {item.query for item in lookups} == {"lookup-2", "lookup-3", "lookup-4"}

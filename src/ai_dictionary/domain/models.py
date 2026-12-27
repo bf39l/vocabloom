@@ -216,14 +216,31 @@ class HistoryItem(DomainModel):
 
 
 class FavouriteItem(DomainModel):
-    """Read model for one favourite row."""
+    """Read model for one favourite row (ADR-0003).
+
+    ``label_id`` NULL places the item in the unlabelled root bucket; otherwise
+    it sits under that label node of the user's tree.
+    """
 
     id: int
     headword: str = Field(min_length=1, max_length=256)
     language: str
     source_entry_id: str | None = None
     note: str | None = None
+    label_id: int | None = None
     created_at_utc: str
+
+
+class FavouriteLabel(DomainModel):
+    """Read model for one user-created favourite label (ADR-0003).
+
+    Tree paths (``Games/Fire Emblem/…``) are computed from the parent chain at
+    read time — never stored — so renames and re-parents cannot drift.
+    """
+
+    id: int
+    name: str = Field(min_length=1, max_length=64)
+    parent_id: int | None = None
 
 
 class CachedEvidence(DomainModel):

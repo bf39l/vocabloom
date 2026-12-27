@@ -13,6 +13,7 @@ storage honours the user toggle; no credentials are ever written here.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -22,9 +23,11 @@ from ai_dictionary.domain.enums import CacheKind, Language
 # Read models live in the domain layer (UI/worker signals carry them without
 # the presentation tier importing infrastructure types); re-exported here for
 # callers that already import from this module.
+from ai_dictionary.domain.errors import InvalidQueryError
 from ai_dictionary.domain.models import (
     CachedEvidence,
     FavouriteItem,
+    FavouriteLabel,
     HistoryItem,
     HistoryRecord,
     RewriteHistoryItem,
@@ -34,6 +37,15 @@ from ai_dictionary.infrastructure.storage.database import (
     apply_migrations,
     connect,
 )
+
+#: ADR-0003: history is an expendable activity log — cap per kind.
+HISTORY_CAP_PER_KIND = 200
+
+
+def _like_pattern(needle: str) -> str:
+    """Escape LIKE wildcards so user search text stays literal (ADR-0003)."""
+    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def _now() -> str:
@@ -117,22 +129,54 @@ class AppStateRepository:
                     _now(),
                 ),
             )
+            # ADR-0003: history is an expendable activity log — cap each kind
+            # at the newest HISTORY_CAP_PER_KIND rows so panels stay bounded.
+            conn.execute(
+                "DELETE FROM history WHERE kind = ? AND id NOT IN"
+                " (SELECT id FROM history WHERE kind = ? ORDER BY id DESC LIMIT ?)",
+                (record.kind, record.kind, HISTORY_CAP_PER_KIND),
+            )
             conn.commit()
         finally:
             conn.close()
 
-    async def list_history(self, limit: int = 50) -> tuple[HistoryItem, ...]:
-        return await asyncio.to_thread(self._list_history_sync, limit)
+    async def list_history(
+        self,
+        limit: int = 50,
+        *,
+        kind: Literal["lookup", "translation"] | None = None,
+        query_contains: str = "",
+    ) -> tuple[HistoryItem, ...]:
+        return await asyncio.to_thread(self._list_history_sync, limit, kind, query_contains)
 
-    def _list_history_sync(self, limit: int) -> tuple[HistoryItem, ...]:
+    def _list_history_sync(
+        self,
+        limit: int,
+        kind: Literal["lookup", "translation"] | None,
+        query_contains: str,
+    ) -> tuple[HistoryItem, ...]:
         conn = connect(self._path)
         try:
-            rows = conn.execute(
+            sql = (
                 "SELECT id, query, title, source_language, target_language, kind,"
                 " status, result_json, created_at_utc FROM history"
-                " ORDER BY created_at_utc DESC, id DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+            )
+            params: list[object] = []
+            clauses: list[str] = []
+            if kind is not None:
+                clauses.append("kind = ?")
+                params.append(kind)
+            needle = query_contains.strip()
+            if needle:
+                # Substring filter with user wildcards escaped (ADR-0003 search).
+                clauses.append(r"(query LIKE ? ESCAPE '\' OR title LIKE ? ESCAPE '\')")
+                pattern = _like_pattern(needle)
+                params.extend([pattern, pattern])
+            if clauses:
+                sql += " WHERE " + " AND ".join(clauses)
+            sql += " ORDER BY created_at_utc DESC, id DESC LIMIT ?"
+            params.append(limit)
+            rows = conn.execute(sql, tuple(params)).fetchall()
             return tuple(HistoryItem(**dict(row)) for row in rows)
         finally:
             conn.close()
@@ -159,8 +203,11 @@ class AppStateRepository:
         *,
         source_entry_id: str | None = None,
         note: str | None = None,
+        label_id: int | None = None,
     ) -> None:
-        await asyncio.to_thread(self._add_favourite_sync, headword, language, source_entry_id, note)
+        await asyncio.to_thread(
+            self._add_favourite_sync, headword, language, source_entry_id, note, label_id
+        )
 
     def _add_favourite_sync(
         self,
@@ -168,16 +215,18 @@ class AppStateRepository:
         language: Language,
         source_entry_id: str | None,
         note: str | None,
+        label_id: int | None,
     ) -> None:
         conn = connect(self._path)
         try:
             # UNIQUE(headword, language): re-adding an existing favourite is a
-            # no-op rather than an error or duplicate row.
+            # no-op rather than an error or duplicate row; moving between labels
+            # goes through set_favourite_label (ADR-0003).
             conn.execute(
                 "INSERT OR IGNORE INTO favourites"
-                " (headword, language, source_entry_id, note, created_at_utc)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (headword, str(language), source_entry_id, note, _now()),
+                " (headword, language, source_entry_id, note, label_id, created_at_utc)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (headword, str(language), source_entry_id, note, label_id, _now()),
             )
             conn.commit()
         finally:
@@ -197,12 +246,124 @@ class AppStateRepository:
         conn = connect(self._path)
         try:
             rows = conn.execute(
-                "SELECT id, headword, language, source_entry_id, note, created_at_utc"
-                " FROM favourites ORDER BY created_at_utc DESC, id DESC"
+                "SELECT id, headword, language, source_entry_id, note, label_id,"
+                " created_at_utc FROM favourites ORDER BY created_at_utc DESC, id DESC"
             ).fetchall()
             return tuple(FavouriteItem(**dict(row)) for row in rows)
         finally:
             conn.close()
+
+    async def set_favourite_label(self, favourite_id: int, label_id: int | None) -> None:
+        """Move one favourite to a label node (None = unlabelled root)."""
+        await asyncio.to_thread(
+            self._write,
+            "UPDATE favourites SET label_id = ? WHERE id = ?",
+            (label_id, favourite_id),
+        )
+
+    # -- favourite labels (ADR-0003) -------------------------------------------------
+
+    async def create_label(self, name: str, parent_id: int | None = None) -> int:
+        return await asyncio.to_thread(self._create_label_sync, name, parent_id)
+
+    def _create_label_sync(self, name: str, parent_id: int | None) -> int:
+        clean = self._validated_label_name(name)
+        conn = connect(self._path)
+        try:
+            if parent_id is not None and not self._label_exists(conn, parent_id):
+                raise InvalidQueryError(f"parent label {parent_id} does not exist")
+            duplicate = conn.execute(
+                "SELECT id FROM favourite_labels WHERE COALESCE(parent_id, -1) = ? AND name = ?",
+                (-1 if parent_id is None else parent_id, clean),
+            ).fetchone()
+            if duplicate is not None:
+                raise InvalidQueryError(f"label {clean!r} already exists at this level")
+            cursor = conn.execute(
+                "INSERT INTO favourite_labels (name, parent_id, created_at_utc) VALUES (?, ?, ?)",
+                (clean, parent_id, _now()),
+            )
+            conn.commit()
+            return int(cursor.lastrowid or 0)
+        finally:
+            conn.close()
+
+    async def list_labels(self) -> tuple[FavouriteLabel, ...]:
+        return await asyncio.to_thread(self._list_labels_sync)
+
+    def _list_labels_sync(self) -> tuple[FavouriteLabel, ...]:
+        conn = connect(self._path)
+        try:
+            rows = conn.execute(
+                "SELECT id, name, parent_id FROM favourite_labels ORDER BY name"
+            ).fetchall()
+            return tuple(FavouriteLabel(**dict(row)) for row in rows)
+        finally:
+            conn.close()
+
+    async def rename_label(self, label_id: int, name: str) -> None:
+        await asyncio.to_thread(self._rename_label_sync, label_id, name)
+
+    def _rename_label_sync(self, label_id: int, name: str) -> None:
+        clean = self._validated_label_name(name)
+        conn = connect(self._path)
+        try:
+            row = conn.execute(
+                "SELECT parent_id FROM favourite_labels WHERE id = ?", (label_id,)
+            ).fetchone()
+            if row is None:
+                raise InvalidQueryError(f"label {label_id} does not exist")
+            duplicate = conn.execute(
+                "SELECT id FROM favourite_labels"
+                " WHERE COALESCE(parent_id, -1) = ? AND name = ? AND id != ?",
+                (-1 if row["parent_id"] is None else row["parent_id"], clean, label_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise InvalidQueryError(f"label {clean!r} already exists at this level")
+            conn.execute("UPDATE favourite_labels SET name = ? WHERE id = ?", (clean, label_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    async def delete_label(self, label_id: int) -> None:
+        """Delete a label without destroying anything (ADR-0003): children are
+        re-parented to the deleted label's parent and its items move there too.
+        One transaction; no reliance on FK cascade pragmas."""
+        await asyncio.to_thread(self._delete_label_sync, label_id)
+
+    def _delete_label_sync(self, label_id: int) -> None:
+        conn = connect(self._path)
+        try:
+            row = conn.execute(
+                "SELECT parent_id FROM favourite_labels WHERE id = ?", (label_id,)
+            ).fetchone()
+            if row is None:
+                return  # idempotent no-op
+            parent = row["parent_id"]
+            conn.execute(
+                "UPDATE favourites SET label_id = ? WHERE label_id = ?", (parent, label_id)
+            )
+            conn.execute(
+                "UPDATE favourite_labels SET parent_id = ? WHERE parent_id = ?",
+                (parent, label_id),
+            )
+            conn.execute("DELETE FROM favourite_labels WHERE id = ?", (label_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _validated_label_name(name: str) -> str:
+        clean = name.strip()
+        if not 1 <= len(clean) <= 64:
+            raise InvalidQueryError("label name must be 1-64 characters")
+        return clean
+
+    @staticmethod
+    def _label_exists(conn: sqlite3.Connection, label_id: int) -> bool:
+        return (
+            conn.execute("SELECT 1 FROM favourite_labels WHERE id = ?", (label_id,)).fetchone()
+            is not None
+        )
 
     # -- caches (§12 keys computed by application.cache.compute_cache_key) ----------
 
