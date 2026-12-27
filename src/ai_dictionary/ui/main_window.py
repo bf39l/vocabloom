@@ -119,11 +119,13 @@ def _flat_stylesheet(dark: bool) -> str:
         muted, accent, base_bg = "#8B9196", "#4B6EAF", "#2B2B2B"
         divider = "#71767A"  # one step brighter than borders: field feedback
         # asked for an OBVIOUS divide between compose messages.
+        card_bg = "#323537"  # AlternateBase: panel cards read as Darcula panels
     else:
         button_bg, text_fg = "#F6F8FA", "#1F2328"
         border, hover, press = "#D0D7DE", "#EBEFF3", "#DDE2E7"
         muted, accent, base_bg = "#656D76", "#0969DA", "#FFFFFF"
         divider = "#B9C0C8"
+        card_bg = "#FFFFFF"
     return f"""
 QPushButton {{
     background: {button_bg};
@@ -172,6 +174,21 @@ QFrame[objectName="messageDivider"] {{
     background: {divider};
     border: none;
     max-height: 1px;
+}}
+/* Panel backgrounds are EXPLICIT per theme (field feedback 2026-12-27): lists,
+   scroll areas and the compose card must never fall back to platform-native
+   defaults that can render light against a dark palette. */
+QListWidget {{
+    background: {base_bg};
+    color: {text_fg};
+    border: 1px solid {border};
+    border-radius: 6px;
+}}
+QListWidget::item:selected {{ background: {accent}; color: #FFFFFF; }}
+QScrollArea {{ border: none; background: transparent; }}
+QWidget#composeHost {{
+    background: {card_bg};
+    border-radius: 6px;
 }}
 QFrame[objectName="thinkingPanel"] {{
     background: {"#33373A" if dark else "#F0F3F6"};
@@ -448,6 +465,7 @@ class MainWindow(QMainWindow):
         self._compose_scroll = QScrollArea(self)
         self._compose_scroll.setWidgetResizable(True)
         self._compose_host = QWidget()
+        self._compose_host.setObjectName("composeHost")
         self._compose_column = QVBoxLayout(self._compose_host)
         self._compose_column.setContentsMargins(4, 4, 4, 4)
         self._compose_hint = QLabel(

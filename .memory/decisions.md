@@ -554,5 +554,15 @@ focus is signalled by `:focus` accent borders in the stylesheet instead. Also
 fixed same day: tone combo sized from fontMetrics so the dropdown popup (which
 inherits combo width) renders "Professional" fully.
 
+**Follow-up 2 (field feedback + user answers):** compose turns get an explicit
+hairline divider (`QFrame#messageDivider`, theme-tuned brighter than borders) —
+whitespace-only separation read as "no structure". Panel backgrounds are now
+EXPLICIT per theme in the stylesheet (QListWidget / QScrollArea /
+QWidget#composeHost) after the user reported compose card + settings/history
+panels looking wrong on their machine while offscreen sweeps looked consistent:
+never rely on platform-native defaults for panel fills. **Title bar limitation:**
+macOS native window chrome follows OS appearance; no pure-Qt override exists —
+documented in ADR-0002, not fixable without pyobjc (rejected).
+
 Related: [[m3-status]], docs/adr/0002-modern-flat-theme.md, plan §11 amendment
 2026-12-27g

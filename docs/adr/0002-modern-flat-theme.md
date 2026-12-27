@@ -72,6 +72,15 @@ messages with human-readable timestamps**.
   Darcula slate — the perceived blue came from macOS-native focus rings, which
   are suppressed app-wide (`WA_MacShowFocusRect` off); keyboard focus is
   signalled by `:focus` accent borders in the stylesheet instead.
+- **Explicit panel backgrounds (field feedback 2026-12-27):** lists,
+  scroll areas and the compose card carry per-theme stylesheet rules
+  (`QListWidget`, `QScrollArea`, `QWidget#composeHost`) so no panel can fall
+  back to platform-native defaults that render light against a dark palette.
+- **Known limitation — native window chrome:** on macOS the title bar and
+  window frame follow the *system* appearance; Qt exposes no pure-Python API
+  to override them (would need an Objective-C bridge / pyobjc, rejected under
+  the zero-dependency policy). Users who want a fully dark window should set
+  the OS appearance to Dark when using the app's Darcula theme.
 - Verified by offscreen screenshots of both themes (2026-12-27) per the
   project's post-layout-change visual-check lesson.
 

@@ -325,3 +325,34 @@ def test_every_dropdown_fits_its_widest_item(qtbot: QtBot, tmp_path: Path) -> No
         )
         assert combo.width() >= widest + 24, f"popup would clip {combo.itemText(0)!r}"
     window.close()
+
+
+def test_compose_turns_separated_by_divider(qtbot: QtBot, tmp_path: Path) -> None:
+    # Field feedback 2026-12-27: whitespace-only separation read as "no
+    # structure" — each conversation turn gets an explicit hairline rule.
+    from PySide6.QtWidgets import QFrame
+
+    from ai_dictionary.domain.enums import EvidenceKind, LookupStatus
+    from ai_dictionary.domain.models import RewriteResult
+
+    window = _window(qtbot, tmp_path, provider=_FakeRewriteProvider())
+    _show_compose(window)
+
+    def mk(orig: str, rew: str) -> RewriteResult:
+        return RewriteResult(
+            original_text=orig,
+            tone="neutral",
+            status=LookupStatus.FOUND,
+            rewritten=rew,
+            evidence_kind=EvidenceKind.AI_GENERATED,
+            cached=False,
+        )
+
+    window._current_rewrite_request_id = 1
+    window._on_rewrite_result(1, mk("first message", "First reply."))
+    window._current_rewrite_request_id = 2
+    window._on_rewrite_result(2, mk("second message", "Second reply."))
+
+    dividers = [w for w in window.findChildren(QFrame) if w.objectName() == "messageDivider"]
+    assert len(dividers) == 1  # one rule between the two turns, none before turn 1
+    window.close()
