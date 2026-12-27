@@ -155,6 +155,9 @@ class LookupWorker(QObject):
     rewrite_ready = Signal(int, object)
 
     rewrite_history_updated = Signal(object)
+
+    #: Live reasoning deltas during a streamed compose generation (amendment 2026-12-27d).
+    reasoning_delta = Signal(str)
     #: (request_id, human-readable message) for operational failures of either kind.
     failed = Signal(int, str)
     #: Fresh history list after any load/mutation (plan §12 storage rules).
@@ -496,13 +499,36 @@ class LookupWorker(QObject):
 
     async def _run_rewrite(self, request: RewriteRequest) -> None:
         assert self._rewrite is not None  # wired by the window when needed
+
+        # Throttled delta emission (amendment 2026-12-27d): per-token signals
+        # would flood the Qt event loop; batch into ~0.12 s windows instead.
+        pending: list[str] = []
+        scheduled = {"v": False}
+
+        def _flush() -> None:
+            scheduled["v"] = False
+            if not pending:
+                return
+            batch = "".join(pending)
+            pending.clear()
+            self.reasoning_delta.emit(batch)
+
+        def emit_delta(delta: str) -> None:
+            pending.append(delta)
+            if not scheduled["v"]:
+                scheduled["v"] = True
+                asyncio.get_running_loop().call_later(0.12, _flush)
+
         try:
-            result = await self._rewrite.rewrite(request.text, tone=request.tone)
+            result = await self._rewrite.rewrite(
+                request.text, tone=request.tone, on_reasoning_delta=emit_delta
+            )
         except asyncio.CancelledError:
             raise  # superseded or cancelled: emit nothing (stale-result rule)
         except Exception as exc:
             self.failed.emit(request.request_id, str(exc))
             return
+        _flush()  # deliver any tail deltas before the terminal result
         self.rewrite_ready.emit(request.request_id, result)
         if self._app_state is not None:
             # Keep the history list fresh immediately after a recorded rewrite

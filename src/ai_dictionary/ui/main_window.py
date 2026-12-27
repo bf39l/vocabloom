@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from typing import cast
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QColor, QPalette
+from PySide6.QtGui import QCloseEvent, QColor, QPalette, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -220,6 +220,10 @@ class MainWindow(QMainWindow):
         # a rewrite recorded before the first emission must not be seeded twice.
         self._compose_seeded = False
         self._compose_live_keys: set[tuple[str, str]] = set()
+        # Live streaming thinking section (amendment 2026-12-27d): one frame per
+        # in-flight generation; removed when the result or cancellation lands.
+        self._live_thinking_frame: QFrame | None = None
+        self._live_thinking_view: QTextEdit | None = None
         self._last_result: LookupResult | None = None
         #: Cached original labels for transient copy confirmations.
         self._copy_button_originals: dict[QPushButton, str] = {}
@@ -560,6 +564,7 @@ class MainWindow(QMainWindow):
         self._worker.rewrite_ready.connect(self._on_rewrite_result)
 
         self._worker.rewrite_history_updated.connect(self._on_rewrite_history)
+        self._worker.reasoning_delta.connect(self._on_reasoning_delta)
         self._clear_rewrites_button.clicked.connect(self._on_clear_rewrites)
         self._worker.history_updated.connect(self._populate_history)
         self._worker.favourites_updated.connect(self._populate_favourites)
@@ -720,16 +725,19 @@ class MainWindow(QMainWindow):
             RewriteRequest(request_id=self._current_rewrite_request_id, text=text, tone=tone)
         )
         self._compose_log.append(f"Rewrite submitted (tone={tone})")
+        self._start_live_thinking()
 
     def _on_cancel_rewrite(self) -> None:
         self._worker.cancel_rewrite()
         self._current_rewrite_request_id = -1  # discard any late result
+        self._end_live_thinking()
         self._compose_status.setText("Cancelled")
         self._compose_log.append("Rewrite cancelled")
 
     def _on_rewrite_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_rewrite_request_id:
             return  # stale (plan §11)
+        self._end_live_thinking()
         result = cast(RewriteResult, payload)
         if result.status is not LookupStatus.FOUND or not result.rewritten:
             self._compose_status.setText(result.caveat or "No result")
@@ -825,6 +833,64 @@ class MainWindow(QMainWindow):
 
         self._compose_column.insertWidget(self._compose_column.count() - 1, frame)
         self._compose_hint.setVisible(False)
+
+    # -- Live streaming thinking section (amendment 2026-12-27d) -------------------
+
+    def _start_live_thinking(self) -> None:
+        """Open the expandable live section while a generation is in flight."""
+        if self._live_thinking_frame is not None:
+            return  # one live section per generation
+        frame = QFrame(self._compose_host)
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        box = QVBoxLayout(frame)
+        box.setContentsMargins(8, 6, 8, 6)
+
+        head_row = QHBoxLayout()
+        title = QLabel("Thinking…", frame)
+        title_font = title.font()
+        title_font.setBold(True)
+        title.setFont(title_font)
+        head_row.addWidget(title)
+        head_row.addStretch(1)
+        toggle = QPushButton("Thinking process ▾", frame)
+        toggle.setCheckable(True)
+        toggle.setChecked(True)  # streaming is the point: show it live
+        view = QTextEdit(frame)
+        view.setReadOnly(True)
+        view.setMaximumHeight(160)
+
+        def _toggle_live(checked: bool, btn: QPushButton = toggle, v: QTextEdit = view) -> None:
+            btn.setText("Thinking process ▾" if checked else "Thinking process ▸")
+            v.setVisible(checked)
+
+        toggle.toggled.connect(_toggle_live)
+        head_row.addWidget(toggle)
+        box.addLayout(head_row)
+        box.addWidget(view)
+
+        self._compose_column.insertWidget(self._compose_column.count() - 1, frame)
+        self._live_thinking_frame = frame
+        self._live_thinking_view = view
+        self._compose_hint.setVisible(False)
+
+    def _on_reasoning_delta(self, text: str) -> None:
+        view = self._live_thinking_view
+        if view is None or not text:
+            return  # result already landed, or empty delta
+        view.moveCursor(QTextCursor.MoveOperation.End)
+        view.insertPlainText(text)
+        view.ensureCursorVisible()
+
+    def _end_live_thinking(self) -> None:
+        frame = self._live_thinking_frame
+        if frame is not None:
+            self._compose_column.removeWidget(frame)
+            # Detach immediately: deleteLater() alone leaves the widget a child
+            # of the host (and its buttons findable) until events are processed.
+            frame.setParent(None)
+            frame.deleteLater()
+        self._live_thinking_frame = None
+        self._live_thinking_view = None
 
     def _load_into_composer(self, text: str) -> None:
         self._compose_input.setPlainText(text)

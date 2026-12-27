@@ -180,6 +180,28 @@ async def test_reasoning_surfaces_in_result() -> None:
     assert result.reasoning == "Let me consider the tone…"
 
 
+async def test_reasoning_delta_hook_is_forwarded_to_provider() -> None:
+    # Amendment 2026-12-27d: the coordinator passes the streaming hook through;
+    # a streaming provider invokes it and the result is unaffected.
+    collected: list[str] = []
+
+    class _StreamingProvider(_ReasoningProvider):
+        async def generate_with_reasoning(
+            self, request: GenerationRequest, response_model: type[T]
+        ) -> tuple[T, str | None]:
+            if request.on_reasoning_delta is not None:
+                request.on_reasoning_delta("delta-1 ")
+                request.on_reasoning_delta("delta-2")
+            return await super().generate_with_reasoning(request, response_model)
+
+    result = await RewriteCoordinator(provider=_StreamingProvider()).rewrite(
+        "hey team", on_reasoning_delta=collected.append
+    )
+
+    assert collected == ["delta-1 ", "delta-2"]
+    assert result.status is LookupStatus.FOUND
+
+
 # -- thinking-runaway fallback (measured failure mode, 2026-12-27) -------------------------
 
 

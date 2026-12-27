@@ -423,3 +423,38 @@ quoted material instead of replying), the fix is prompt v3 + another namespace
 rotation, not parser surgery on user input.
 
 Related: [[m3-status]], plan §11 amendments 2026-12-27b/c, "Compose chat view" entry above
+
+## Streaming thinking section + anti-echo rule (user decisions 2026-12-27)
+
+**Why:** Two field-feedback items after the Compose chat view shipped:
+(1) "expandable stream section in output about thinking content" — users want to
+watch deliberation live, not find it collapsed afterwards; (2) when generating a
+reply from material + instruction ("need create an email reply"), the output must
+not parrot the instruction wording. Plan §11 amendment 2026-12-27d records both.
+
+**How:**
+1. **Streaming**: `GenerationRequest.on_reasoning_delta: Callable[[str], None] | None`
+   (excluded from serialization) is the streaming hook — a DTO field rather than a
+   new protocol method, so remote providers/fakes ignore it with zero churn.
+   LlamaServerProvider._generate_streamed parses SSE via typed pydantic envelopes
+   (_SSEChunk/_SSEChoice/_SSEDelta — same strictness discipline as the completion
+   envelope), invokes the hook per reasoning delta, joins content and validates
+   exactly like the non-streamed path. Worker batches deltas into ~0.12 s windows
+   (per-token Qt signals would flood the event loop) → `reasoning_delta` signal →
+   UI live expandable section in the conversation; removed on result/cancel with
+   **immediate detach** (`setParent(None)` before deleteLater — deferred deletion
+   left findable child widgets and broke a test). Remote providers don't stream:
+   honest degradation to the post-hoc expander. Verified on b13698: 319 deltas.
+2. **Anti-echo**: prompt/template v3 states the request is guidance, never content;
+   verified empirically (NZPost input → clean reply, no echoed wording).
+3. **PROMPT_VERSION bumped v1→v2** — the designed §12 invalidation mechanism for
+   output-semantics changes; stops the ad-hoc task-key suffix proliferation
+   (`:think` was already one rotation). All cached results regenerate once.
+
+**How to apply:** If streaming is ever extended to remote providers, the hook
+signature stays; only their generate_with_reasoning implementations change. The
+live section is per-generation (one frame); a second submit while one is in flight
+supersedes via the existing request-ID rule and _start_live_thinking no-ops.
+
+Related: [[m3-status]], plan §11 amendment 2026-12-27d, "Compose instruction
+semantics" + "Compose chat view" entries above

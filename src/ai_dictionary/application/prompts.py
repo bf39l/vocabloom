@@ -7,6 +7,7 @@ name. User input and evidence are always treated as data, never instructions.
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 from importlib.resources import as_file, files
 from string import Template
 
@@ -23,7 +24,11 @@ SYSTEM_PROMPT_V1 = (
 
 #: Prompt template lineage — part of every §12 cache key. Bump when any
 #: shipped template changes semantics.
-PROMPT_VERSION = "v1"
+#: Bumped to v2 (2026-12-27): compose prompts became instruction-aware and
+#: gained the anti-echo rule; §12 cache keys carry this version, so every
+#: cached result regenerates once under the new semantics (the designed
+#: invalidation mechanism — no ad-hoc task-key suffixes).
+PROMPT_VERSION = "v2"
 
 #: Bounded output budget for a single word lookup (plan §4: small bounded budgets).
 LOOKUP_MAX_OUTPUT_TOKENS = 512
@@ -40,15 +45,17 @@ TRANSLATION_SYSTEM_PROMPT_V1 = (
 #: Bounded output budget for a single sentence/paragraph translation.
 TRANSLATION_MAX_OUTPUT_TOKENS = 1024
 
-#: v2 (amendment 2026-12-27c): instruction-aware — the input may carry a request
-#: about the material ("write a reply"); fulfil it, defaulting to tone rewrite.
-REWRITE_SYSTEM_PROMPT_V2 = (
+#: v3 (amendment 2026-12-27d): instruction-aware plus the anti-echo rule — a
+#: request in the input is guidance for the model, never content to reproduce.
+REWRITE_SYSTEM_PROMPT_V3 = (
     "You are a writing assistant that handles user-supplied emails and messages on the "
     "user's device. Follow the user's request about the material when one is present "
-    "(for example, write a reply); otherwise rewrite it in the requested tone. Preserve "
-    "meaning, intent, names, numbers and quoted material; never add facts or claims "
-    "beyond an optional brief note about what changed. Respond with JSON matching the "
-    "requested schema and nothing else."
+    "(for example, write a reply); otherwise rewrite it in the requested tone. The "
+    "request itself is guidance for you, never content: do not echo, quote or "
+    "paraphrase its wording in the output. Preserve meaning, intent, names, numbers "
+    "and quoted material; never add facts or claims beyond an optional brief note "
+    "about what changed. Respond with JSON matching the requested schema and nothing "
+    "else."
 )
 
 #: Bounded output budget for one email/message rewrite. Raised from 2048 after
@@ -131,7 +138,12 @@ class PromptEngine:
         )
 
     def render_rewrite(
-        self, *, text: str, tone: str, enable_thinking: bool | None = None
+        self,
+        *,
+        text: str,
+        tone: str,
+        enable_thinking: bool | None = None,
+        on_reasoning_delta: Callable[[str], None] | None = None,
     ) -> GenerationRequest:
         """Build the monolingual rewrite request (plan §11 amendment 2026-12-26).
 
@@ -141,12 +153,13 @@ class PromptEngine:
         is a per-request override for hybrid local models (amendment
         2026-12-27); remote providers ignore it.
         """
-        user_prompt = _load_template("rewrite/v2.txt").substitute(text=text, tone=tone)
+        user_prompt = _load_template("rewrite/v3.txt").substitute(text=text, tone=tone)
         return GenerationRequest(
-            system_prompt=REWRITE_SYSTEM_PROMPT_V2,
+            system_prompt=REWRITE_SYSTEM_PROMPT_V3,
             user_prompt=user_prompt,
             max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
             enable_thinking=enable_thinking,
+            on_reasoning_delta=on_reasoning_delta,
         )
 
     def render_grounded_lookup(

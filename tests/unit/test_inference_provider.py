@@ -108,6 +108,35 @@ class TestGenerateHappyPath:
         assert reasoning == "Deliberating…"
 
     @respx.mock
+    async def test_streamed_generation_feeds_reasoning_hook(self) -> None:
+        # Plan §11 amendment 2026-12-27d: SSE deltas reach the hook live and
+        # the joined content validates exactly like the non-streamed path.
+        import json as _json
+
+        async def sse_body():
+            chunks = [
+                {"choices": [{"delta": {"reasoning_content": "Let me "}}]},
+                {"choices": [{"delta": {"reasoning_content": "think…"}}]},
+                {"choices": [{"delta": {"content": VALID_CONTENT}}]},
+            ]
+            for chunk in chunks:
+                yield f"data: {_json.dumps(chunk)}\n\n".encode()
+            yield b"data: [DONE]\n\n"
+
+        respx.post(ENDPOINT).mock(return_value=httpx.Response(200, content=sse_body()))
+        provider = LlamaServerProvider(base_url=BASE_URL)
+        deltas: list[str] = []
+        try:
+            request = _request().model_copy(update={"on_reasoning_delta": deltas.append})
+            draft, reasoning = await provider.generate_with_reasoning(request, ModelLookupDraft)
+        finally:
+            await provider.close()
+
+        assert draft.headword == "resilient"
+        assert reasoning == "Let me think…"
+        assert deltas == ["Let me ", "think…"]  # live hook, in order
+
+    @respx.mock
     async def test_per_request_thinking_override(self) -> None:
         # Plan §11 amendment 2026-12-27: rewrite requests think; the server-level
         # default still applies when a request carries no override.

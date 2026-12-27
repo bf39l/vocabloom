@@ -9,6 +9,7 @@ Rules encoded here:
   verified metadata (see :class:`Origin`).
 """
 
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -259,6 +260,11 @@ class GenerationRequest(DomainModel):
     #: amendment 2026-12-27): None = provider/server default; rewrite sets
     #: True. Remote providers ignore this field.
     enable_thinking: bool | None = None
+    #: Streaming hook (amendment 2026-12-27d): the local provider invokes this
+    #: with each reasoning delta as it arrives over SSE, so the UI can show a
+    #: live thinking section. Non-streaming providers ignore it; excluded from
+    #: serialization because callables are not data.
+    on_reasoning_delta: Callable[[str], None] | None = Field(default=None, exclude=True)
 
 
 class ModelSenseDraft(DomainModel):

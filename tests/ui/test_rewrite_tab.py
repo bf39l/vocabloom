@@ -45,6 +45,9 @@ class _FakeRewriteProvider:
     async def generate_with_reasoning(
         self, request: GenerationRequest, response_model: type[T]
     ) -> tuple[T, str | None]:
+        if request.on_reasoning_delta is not None:
+            # Simulate a streaming backend feeding the live hook.
+            request.on_reasoning_delta("Deliberating…")
         draft = await self.generate(request, response_model)
         return draft, self._reasoning
 
@@ -167,6 +170,35 @@ def test_rewrite_flow_appends_bubbles_with_thinking_expander(qtbot: QtBot, tmp_p
     # Queued layout settles visibility; poll instead of assuming.
     qtbot.waitUntil(lambda: thinking_view.isVisible(), timeout=2000)
     assert "▾" in toggles[0].text()
+    window.close()
+
+
+def test_live_thinking_section_streams_then_collapses(qtbot: QtBot, tmp_path: Path) -> None:
+    # Amendment 2026-12-27d: deltas stream into a live expandable section while
+    # generating; on completion it is removed and reasoning lives in the bubble.
+    provider = _FakeRewriteProvider()
+    window = _window(qtbot, tmp_path, provider=provider)
+    _show_compose(window)
+
+    seen_deltas: list[str] = []
+    window._worker.reasoning_delta.connect(seen_deltas.append)
+
+    window._compose_input.setPlainText("hey team, deadline moved to march 14")
+    with qtbot.waitSignal(window._worker.rewrite_ready, timeout=5000):
+        window._on_rewrite()
+
+    # The live section streamed the delta during generation.
+    qtbot.waitUntil(lambda: bool(seen_deltas), timeout=5000)
+    assert "Deliberating" in seen_deltas[0]
+
+    # After the result lands: live frame gone, reasoning in the bubble expander.
+    qtbot.waitUntil(lambda: window._live_thinking_frame is None, timeout=5000)
+    from PySide6.QtWidgets import QTextEdit
+
+    views = [
+        v for v in window._compose_host.findChildren(QTextEdit) if "Deliberating" in v.toPlainText()
+    ]
+    assert len(views) == 1  # the collapsed expander view inside the assistant bubble
     window.close()
 
 

@@ -11,6 +11,7 @@ language unless the request says otherwise) and instruction-aware semantics
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Callable
 
 from ai_dictionary.application.cache import CacheContext, compute_cache_key
 from ai_dictionary.application.prompts import PromptEngine
@@ -62,8 +63,19 @@ class RewriteCoordinator:
         self._history = history
         self._cache_context = cache_context
 
-    async def rewrite(self, text: str, *, tone: str = "neutral") -> RewriteResult:
-        """Rewrite one email/message; invalid input raises InvalidQueryError."""
+    async def rewrite(
+        self,
+        text: str,
+        *,
+        tone: str = "neutral",
+        on_reasoning_delta: Callable[[str], None] | None = None,
+    ) -> RewriteResult:
+        """Rewrite one email/message; invalid input raises InvalidQueryError.
+
+        ``on_reasoning_delta`` (plan §11 amendment 2026-12-27d) is forwarded to
+        the provider so streaming backends can surface live deliberation; it
+        never affects caching or recording.
+        """
         normalized = normalize_rewrite_text(text)
         if not normalized:
             raise InvalidQueryError("rewrite input is empty after normalization")
@@ -78,7 +90,12 @@ class RewriteCoordinator:
         # Thinking is ON for rewrites (plan §11 amendment 2026-12-27, measured:
         # schema compliance holds, ~4–5× latency accepted). The task key carries
         # ":think" so pre-amendment cache entries never replay as thinking results.
-        request = self._prompts.render_rewrite(text=normalized, tone=tone, enable_thinking=True)
+        request = self._prompts.render_rewrite(
+            text=normalized,
+            tone=tone,
+            enable_thinking=True,
+            on_reasoning_delta=on_reasoning_delta,
+        )
 
         cache_key: str | None = None
         if self._cache is not None and self._cache_context is not None:

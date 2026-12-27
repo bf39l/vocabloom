@@ -1,6 +1,7 @@
 The user's input may contain source material (an email or message) plus a request about what to do with it — for example "write a reply", "make this shorter". If the input contains such a request, fulfil it using the material as context; otherwise rewrite the material in a ${tone} tone.
 
 Rules:
+- The user's request is guidance for you, not content: never echo, quote or paraphrase its wording (e.g. do not write "need create an email reply" or similar) in the output.
 - Keep the original language unless the request says otherwise.
 - Preserve meaning and intent of quoted material; keep names, numbers and quoted material intact.
 - Do not add facts or claims that are not present in the source material.
