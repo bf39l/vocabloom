@@ -20,6 +20,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.cache import (
     DOMAIN_SCHEMA_VERSION,
     CacheContext,
@@ -45,6 +46,7 @@ from vocabloom.infrastructure.providers.factory import (
     build_remote_provider,
 )
 from vocabloom.infrastructure.retrieval import WiktionaryFetcher
+from vocabloom.infrastructure.retrieval.audio import PronunciationAudioFetcher
 from vocabloom.infrastructure.runtime import (
     ManagedProvider,
     ModelDownloader,
@@ -209,6 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         cache_context = None
         retrieval_policy: RetrievalPolicy | None = None
+        audio_coordinator: PronunciationCoordinator | None = None
         if app_state is not None:
             cache_context = CacheContext(
                 model_fingerprint=model_fingerprint,
@@ -222,6 +225,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             stored = asyncio.run(app_state.get_setting("retrieval_enabled", "0"))
             retrieval_policy = RetrievalPolicy(enabled=stored == "1")
             fetcher = WiktionaryFetcher()
+            # ADR-0007: pronunciation audio shares the §8 consent gate and the
+            # persistent cache; storage-less mode leaves it None (honest empty).
+            audio_coordinator = PronunciationCoordinator(
+                fetcher=PronunciationAudioFetcher(),
+                store=app_state,
+                policy=retrieval_policy,
+                audio_dir=default_app_paths().audio_dir,
+            )
 
         # Bundle-model management (plan §13): Settings-view status/verify/repair.
         # Dev layout resolves via settings; release roots come with M4 packaging.
@@ -239,6 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             cache_context=cache_context,
             fetcher=fetcher,
             retrieval_policy=retrieval_policy,
+            audio=audio_coordinator if app_state is not None else None,
             model_management=model_management,
             keystore=keystore,
         )

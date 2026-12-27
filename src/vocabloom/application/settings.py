@@ -43,6 +43,11 @@ class AppPaths:
         return self.user_data / "models"
 
     @property
+    def audio_dir(self) -> Path:
+        """Persistent pronunciation-audio store (ADR-0007)."""
+        return self.user_data / "audio"
+
+    @property
     def lexicon_path(self) -> Path:
         return self.user_data / "lexicon.sqlite"
 

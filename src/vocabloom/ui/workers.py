@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.lookup import LookupCoordinator
 from vocabloom.application.retrieval import RetrievalPolicy
 from vocabloom.application.rewrite import RewriteCoordinator
@@ -171,6 +172,9 @@ class LookupWorker(QObject):
     favourites_updated = Signal(object)
     #: Validation feedback for label/favourite mutations (ADR-0003).
     favourites_error = Signal(str)
+    #: Pronunciation clips for the current headword (ADR-0007):
+    #: (headword, tuple[AudioClip, ...]) — empty when unavailable/off-consent.
+    pronunciation_ready = Signal(str, object)
     #: Background usage examples for a verified dictionary hit (ADR-0005):
     #: (headword, tuple[Example, ...]) — empty tuple means unavailable/failed.
     examples_ready = Signal(str, object)
@@ -208,6 +212,7 @@ class LookupWorker(QObject):
         translation: TranslationCoordinator | None = None,
         rewrite: RewriteCoordinator | None = None,
         app_state: AppStateRepository | None = None,
+        audio: PronunciationCoordinator | None = None,
         lexicon: LexiconRepository | None = None,
         retrieval_policy: RetrievalPolicy | None = None,
         model_management: ModelManagement | None = None,
@@ -220,6 +225,8 @@ class LookupWorker(QObject):
         self._translation = translation
         self._rewrite = rewrite
         self._app_state = app_state
+        #: ADR-0007 pronunciation audio coordinator; None degrades honestly.
+        self._audio = audio
         #: Lexical pack for favourites detail rows (ADR-0003 follow-up).
         self._lexicon = lexicon
         #: §8 retrieval policy; mutated on the worker loop only (bridge rule).
@@ -354,6 +361,22 @@ class LookupWorker(QObject):
         result_json: str | None = None,
     ) -> None:
         self._schedule_coro(self._add_favourite(headword, language, label_id, result_json))
+
+    def request_pronunciations(self, headword: str, language_value: str) -> None:
+        """Fetch cached-or-fresh pronunciation clips for one headword."""
+        self._schedule_coro(self._run_pronunciations(headword, language_value))
+
+    async def _run_pronunciations(self, headword: str, language_value: str) -> None:
+        if self._audio is None:
+            self.pronunciation_ready.emit(headword, ())
+            return
+        try:
+            language = Language(language_value)
+        except ValueError:
+            self.pronunciation_ready.emit(headword, ())
+            return
+        clips = await self._audio.pronunciations(headword, language)
+        self.pronunciation_ready.emit(headword, clips)
 
     def request_examples(self, headword: str) -> None:
         """Kick off background example generation after a dictionary hit."""

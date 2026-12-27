@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.cache import CacheContext
 from vocabloom.application.lookup import LookupCoordinator
 from vocabloom.application.prompts import PromptEngine
@@ -40,6 +41,8 @@ class ApplicationServices:
     app_state: AppStateRepository | None = None
     #: §8 retrieval policy (default OFF); the UI toggle mutates it on the worker loop.
     retrieval_policy: RetrievalPolicy | None = None
+    #: ADR-0007 pronunciation audio; None in demo/storage-less mode.
+    audio: PronunciationCoordinator | None = None
     #: §13 bundle-model management (status/verify/download-repair); None in demo mode.
     model_management: ModelManagement | None = None
     #: ADR-0001 credential store for user-supplied remote provider API keys;
@@ -59,6 +62,7 @@ def build_services(
     fetcher: EvidenceFetcher | None = None,
     evidence_cache: EvidenceCacheStore | None = None,
     retrieval_policy: RetrievalPolicy | None = None,
+    audio: PronunciationCoordinator | None = None,
     model_management: ModelManagement | None = None,
     keystore: KeyStore | None = None,
 ) -> ApplicationServices:
@@ -104,6 +108,7 @@ def build_services(
         translation=translation,
         app_state=app_state,
         retrieval_policy=retrieval_policy,
+        audio=audio,
         model_management=model_management,
         keystore=keystore,
         rewrite=rewrite,

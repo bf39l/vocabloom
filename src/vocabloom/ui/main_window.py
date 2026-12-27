@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Literal, cast
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QPalette,
     QTextCursor,
 )
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -54,6 +55,7 @@ from vocabloom.application.settings import APP_DISPLAY_NAME
 from vocabloom.bootstrap import ApplicationServices
 from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
 from vocabloom.domain.models import (
+    AudioClip,
     Example,
     FavouriteItem,
     FavouriteLabel,
@@ -397,6 +399,7 @@ class MainWindow(QMainWindow):
             translation=services.translation,
             rewrite=services.rewrite,
             app_state=services.app_state,
+            audio=services.audio,
             lexicon=services.lexicon,
             retrieval_policy=services.retrieval_policy,
             model_management=services.model_management,
@@ -462,10 +465,15 @@ class MainWindow(QMainWindow):
         self._move_menu = QMenu(self)
         self._favourite_button.setEnabled(False)
         self._cancel_translate_button = QPushButton("Cancel", self)
+        # ADR-0007: pronunciation playback buttons (UK/US) live here; hidden
+        # until clips arrive for the current headword.
+        self._audio_row = QHBoxLayout()
+        self._audio_player: QMediaPlayer | None = None
         action_row = QHBoxLayout()
         action_row.addWidget(self._copy_button)
         action_row.addWidget(self._favourite_button)
         action_row.addWidget(self._cancel_translate_button)
+        action_row.addLayout(self._audio_row)
         action_row.addStretch(1)
 
         self._status_label = QLabel("", self)
@@ -838,6 +846,7 @@ class MainWindow(QMainWindow):
 
         self._cancel_translate_button.clicked.connect(self._on_cancel_translation)
         self._worker.examples_ready.connect(self._on_examples)
+        self._worker.pronunciation_ready.connect(self._on_pronunciations)
 
         self._history_checkbox.toggled.connect(self._on_history_toggled)
         self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
@@ -938,6 +947,8 @@ class MainWindow(QMainWindow):
             origin.kind == EvidenceKind.LEXICON for origin in result.origins
         ):
             self._worker.request_examples(result.headword)
+            # ADR-0007: pronunciation clips (cached-first; consent-gated).
+            self._worker.request_pronunciations(result.headword, result.source_language.value)
         # History/favourites panels refresh themselves after every completed
         # operation — a startup-only refresh left them stale (user report).
         self._worker.refresh_app_state()
@@ -1125,6 +1136,37 @@ class MainWindow(QMainWindow):
         # Keep the translation history panel current without manual refresh.
         self._worker.refresh_app_state()
         self._dictionary_log.append(f"Translation result: {label}")
+
+    def _on_pronunciations(self, headword: str, payload: object) -> None:
+        """Render UK/US playback buttons for the current verified hit."""
+        result = self._last_result
+        if self._last_result_kind != "lookup" or result is None or result.headword != headword:
+            return
+        clips = cast("tuple[AudioClip, ...]", payload)
+        while self._audio_row.count():
+            item = self._audio_row.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
+        for clip in clips:
+            button = QPushButton(f"🔊 {clip.variant.upper()}", self)
+            button.setToolTip(
+                f"{clip.license_short} — Wikimedia Commons recording by "
+                f"{clip.artist or 'unknown speaker'}"
+            )
+            path = clip.local_path
+            if not path:
+                button.setEnabled(False)
+                self._audio_row.addWidget(button)
+                continue
+            button.clicked.connect(lambda _checked=False, p=path: self._play_audio(p))
+            self._audio_row.addWidget(button)
+
+    def _play_audio(self, local_path: str) -> None:
+        if self._audio_player is None:
+            self._audio_player = QMediaPlayer(self)
+        self._audio_player.setSource(QUrl.fromLocalFile(local_path))
+        self._audio_player.play()
 
     def _open_settings_window(self) -> None:
         self._settings_window.show()

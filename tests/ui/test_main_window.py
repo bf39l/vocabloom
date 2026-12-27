@@ -415,7 +415,7 @@ def test_format_timestamp_human_readable() -> None:
 
 
 from PySide6.QtWidgets import QMenu as _QMenu  # noqa: E402
-from PySide6.QtWidgets import QTextEdit  # noqa: E402
+from PySide6.QtWidgets import QPushButton, QTextEdit  # noqa: E402
 
 
 def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
@@ -732,3 +732,75 @@ def test_resolve_direction_script_guard() -> None:
     assert resolve_direction("hello, world", zh_en) == en_zh  # Latin input swaps
     assert resolve_direction("你好，世界", en_zh) == zh_en  # Han input swaps
     assert resolve_direction("你好，世界", zh_en) == zh_en  # already correct
+
+
+class _StubAudioCoordinator:
+    """ADR-0007 test double: returns canned clips, records calls."""
+
+    def __init__(self, clips: tuple[object, ...]) -> None:
+        self._clips = clips
+        self.calls: list[str] = []
+
+    async def pronunciations(self, headword: str, language: object) -> tuple[object, ...]:
+        self.calls.append(headword)
+        return self._clips
+
+
+def test_pronunciation_buttons_render_and_play(qtbot: QtBot, tmp_path: Path) -> None:
+    # ADR-0007 stage B: verified hits show UK/US playback buttons carrying the
+    # per-file license attribution; clicking loads the cached file.
+    from vocabloom.bootstrap import build_services
+    from vocabloom.domain.models import AudioClip
+
+    audio_file = tmp_path / "en-uk-hello.ogg"
+    audio_file.write_bytes(b"OGGS")
+    clip = AudioClip(
+        variant="uk",
+        filename="en-uk-hello.ogg",
+        url="https://upload.wikimedia.org/x/en-uk-hello.ogg",
+        license_short="CC BY 3.0 us",
+        artist="Speaker",
+        local_path=str(audio_file),
+    )
+    stub = _StubAudioCoordinator((clip,))
+
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+        provider=None,
+        app_state=app_state,
+        audio=stub,  # type: ignore[arg-type]
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+
+    qtbot.waitUntil(lambda: len(stub.calls) == 1, timeout=5000)
+    qtbot.waitUntil(
+        lambda: any(b.text().startswith("🔊") for b in window.findChildren(QPushButton)),
+        timeout=5000,
+    )
+    button = next(b for b in window.findChildren(QPushButton) if b.text().startswith("🔊"))
+    assert "CC BY 3.0 us" in button.toolTip()
+
+    button.click()
+    qtbot.wait(100)
+    assert window._audio_player is not None
+    assert audio_file.name in (window._audio_player.source().toString())
+    window.close()
+
+
+def test_no_audio_buttons_without_coordinator(qtbot: QtBot, tmp_path: Path) -> None:
+    # Demo/storage-less mode degrades honestly: no buttons, no crash.
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+    qtbot.wait(200)
+    assert not any(b.text().startswith("🔊") for b in window.findChildren(QPushButton))
+    window.close()

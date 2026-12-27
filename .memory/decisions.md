@@ -790,3 +790,21 @@ result renders Note BEFORE translation (disclosure first). Echo guard from 27l s
 applies before this mapping.
 
 Related: [[m3-status]], plan amendment 2026-12-27m, echo-guards entry above
+
+## Pronunciation audio UI (ADR-0007 stage B, 2026-12-27)
+
+**Why:** Stage A built the fetcher/cache; users need audible playback with UK+US
+variants and per-file license attribution visible at play time.
+
+**How to apply:** Verified dictionary hits trigger worker.request_pronunciations →
+PronunciationCoordinator (consent-gated, cache-first). pronunciation_ready signal
+renders "🔊 UK"/"🔊 US" buttons in the Lookup action row; tooltip carries the
+Commons license short name + artist. Playback via lazily-constructed QMediaPlayer
+(QtMultimedia ships inside the PySide6 wheel — no new dependency); source is the
+cached user-data/audio file, so playback works offline forever after first fetch.
+audio=None (demo mode) degrades to no buttons, tested both ways.
+
+**Gotcha:** QUrl lives in QtCore, not QtMultimedia; takeAt() returns Optional and
+widget() needs a local-variable narrowing for pyright strict.
+
+Related: [[m3-status]], ADR-0007, stage-A entry above
