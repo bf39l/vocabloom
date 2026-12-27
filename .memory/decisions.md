@@ -739,3 +739,18 @@ grep quoted strings in ui/*.py — docstrings/comments may keep old terminology 
 status/hint strings must not slip through (one did: "Favourites (root)").
 
 Related: [[m3-status]], ADR-0005/0006, plan §11 amendments 27i/27j
+
+## Merged single History panel (user decision 2026-12-27)
+
+**Why:** After the Lookup-tab merge, two collapsible panels (Lookup history /
+Translation history) were redundant; user asked for one.
+
+**How to apply:** One `HistoryPanel("History")` in the Lookup tab fed by a single
+set_items(items) call with kind="" (mixed mode). Rows carry a [lookup]/[translation]
+tag so streams stay distinguishable; search spans both; Delete works per row on
+either kind; Clear wipes BOTH kinds via worker.clear_history() (no kind arg).
+Reopen routing stays kind-aware (_on_history_activate dispatches to the existing
+per-kind handlers). Per-kind 200-row caps remain at repository level. Plan §11
+amendment 27k records it.
+
+Related: [[m3-status]], ADR-0003, plan amendment 2026-12-27k

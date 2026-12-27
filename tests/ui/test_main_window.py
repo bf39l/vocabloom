@@ -207,9 +207,12 @@ def test_translate_flow(qtbot: QtBot, tmp_path: Path) -> None:
     assert "你好，世界" in window._result_view.toPlainText()
     assert "AI-generated — unverified" in window._status_label.text()
 
-    # The successful translation reached history (§12) and shows in the
-    # Translate tab's own panel WITHOUT any manual refresh (user report).
-    qtbot.waitUntil(lambda: len(window._translate_history_panel.shown_items()) == 1, timeout=5000)
+    # The successful translation reached history (§12) and shows in the merged
+    # History panel WITHOUT any manual refresh (user report).
+    qtbot.waitUntil(
+        lambda: sum(1 for i in window._history_panel.shown_items() if i.kind == "translation") == 1,
+        timeout=5000,
+    )
     window.close()
 
 
@@ -227,7 +230,7 @@ def test_history_delete_and_clear(qtbot: QtBot, tmp_path: Path) -> None:
         with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
             window._on_search()
 
-    panel = window._dict_history_panel
+    panel = window._history_panel
     window._worker.refresh_app_state()
     qtbot.waitUntil(lambda: len(panel.shown_items()) == 2, timeout=5000)
 
@@ -249,7 +252,7 @@ def test_history_toggle_disables_recording(qtbot: QtBot, tmp_path: Path) -> None
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
     window._worker.refresh_app_state()
-    panel = window._dict_history_panel
+    panel = window._history_panel
     qtbot.waitUntil(lambda: len(panel.shown_items()) == 1, timeout=5000)
 
     # Disable storage (§12 user control); the setting write lands on the loop.
@@ -306,26 +309,21 @@ def test_reopen_history_switches_tab(qtbot: QtBot, tmp_path: Path) -> None:
         window._on_search()
 
     window._worker.refresh_app_state()
-    qtbot.waitUntil(
-        lambda: (
-            len(window._translate_history_panel.shown_items()) == 1
-            and len(window._dict_history_panel.shown_items()) == 1
-        ),
-        timeout=5000,
-    )
+    panel = window._history_panel
+    qtbot.waitUntil(lambda: len(panel.shown_items()) == 2, timeout=5000)
 
-    # Reopen the translation entry → Translate tab populated and focused.
+    # Reopen the translation entry (newest first) → Lookup tab populated.
     window._tabs.setCurrentIndex(0)
-    tpanel = window._translate_history_panel
-    tpanel._list.setCurrentRow(0)
-    tpanel._emit_current()
+    panel._list.setCurrentRow(0)
+    panel._emit_current()
     assert window._tabs.currentIndex() == 0
     assert "你好，世界" in window._result_view.toPlainText()
 
-    # Reopen the lookup entry → Dictionary tab populated and focused.
-    dpanel = window._dict_history_panel
-    dpanel._list.setCurrentRow(0)
-    dpanel._emit_current()
+    # Reopen the lookup entry → same merged tab, dictionary rendering.
+    shown = panel.shown_items()
+    lookup_row = next(i for i, item in enumerate(shown) if item.kind == "lookup")
+    panel._list.setCurrentRow(lookup_row)
+    panel._emit_current()
     assert window._tabs.currentIndex() == 0
     assert "resilient" in window._result_view.toPlainText()
     window.close()
@@ -499,7 +497,7 @@ def test_lookup_history_updates_without_manual_refresh(qtbot: QtBot, tmp_path: P
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
 
-    panel = window._dict_history_panel
+    panel = window._history_panel
     qtbot.waitUntil(lambda: len(panel.shown_items()) == 1, timeout=5000)
     assert "resilient" in panel.shown_items()[0].title
     window.close()

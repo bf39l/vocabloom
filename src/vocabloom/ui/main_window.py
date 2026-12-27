@@ -455,13 +455,14 @@ class MainWindow(QMainWindow):
         # ADR-0003: lookup history lives in its own tab now — collapsible,
         # searchable panel here; the storage toggle travels with it.
         self._history_checkbox = QCheckBox("Save lookup history", self)
-        self._dict_history_panel = HistoryPanel("Lookup history", self)
+        # User decision 2026-12-27: lookup and translation history share ONE
+        # panel; rows carry a kind tag and Clear wipes both streams.
+        self._history_panel = HistoryPanel("History", self)
         self._dictionary_log = ProcessLogPanel(self)
 
         # ADR-0005: the merged Lookup tab keeps translation history as its own
         # collapsible panel; the separate Translate tab's input/output/status/
         # log widgets are gone — one input, one result area, one status line.
-        self._translate_history_panel = HistoryPanel("Translation history", self)
 
         dictionary_tab = QWidget(self)
         dict_layout = QVBoxLayout(dictionary_tab)
@@ -470,8 +471,7 @@ class MainWindow(QMainWindow):
         dict_layout.addLayout(action_row)
         dict_layout.addWidget(self._status_label)
         dict_layout.addWidget(self._history_checkbox)
-        dict_layout.addWidget(self._dict_history_panel)
-        dict_layout.addWidget(self._translate_history_panel)
+        dict_layout.addWidget(self._history_panel)
         dict_layout.addWidget(self._dictionary_log)
 
         # -- Compose tab (§11 amendment 2026-12-27b: chat-style rewrite view) -------
@@ -824,18 +824,10 @@ class MainWindow(QMainWindow):
 
         self._history_checkbox.toggled.connect(self._on_history_toggled)
         self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
-        self._dict_history_panel.item_activated.connect(self._on_dict_history_activate)
-        self._dict_history_panel.item_delete_requested.connect(self._on_delete_dict_history)
-        self._dict_history_panel.clear_requested.connect(
-            lambda: self._worker.clear_history("lookup")
-        )
-        self._translate_history_panel.item_activated.connect(self._on_translate_history_activate)
-        self._translate_history_panel.item_delete_requested.connect(
-            self._on_delete_translate_history
-        )
-        self._translate_history_panel.clear_requested.connect(
-            lambda: self._worker.clear_history("translation")
-        )
+        self._history_panel.item_activated.connect(self._on_history_activate)
+        self._history_panel.item_delete_requested.connect(self._on_delete_history_row)
+        self._history_panel.clear_requested.connect(self._on_clear_all_history)
+
         self._new_label_button.clicked.connect(self._on_new_label)
         self._rename_label_button.clicked.connect(self._on_rename_label)
         self._delete_label_button.clicked.connect(self._on_delete_label)
@@ -1427,8 +1419,21 @@ class MainWindow(QMainWindow):
 
     def _on_histories_updated(self, payload: object) -> None:
         items = cast("tuple[HistoryItem, ...]", payload)
-        self._dict_history_panel.set_items(items, "lookup")
-        self._translate_history_panel.set_items(items, "translation")
+        self._history_panel.set_items(items)
+
+    def _on_history_activate(self, item: HistoryItem) -> None:
+        if item.kind == "lookup":
+            self._on_dict_history_activate(item)
+        else:
+            self._on_translate_history_activate(item)
+
+    def _on_delete_history_row(self, item: HistoryItem) -> None:
+        self._worker.delete_history_item(item.id)
+
+    def _on_clear_all_history(self) -> None:
+        # Merged panel: Clear wipes both streams (per-kind caps still apply at
+        # the repository level).
+        self._worker.clear_history()
 
     def _on_delete_dict_history(self, item: HistoryItem) -> None:
         self._worker.delete_history_item(item.id)

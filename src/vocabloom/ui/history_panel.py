@@ -72,8 +72,13 @@ class HistoryPanel(QWidget):
         self._kind = ""
         self._shown: list[HistoryItem] = []
 
-    def set_items(self, items: tuple[HistoryItem, ...], kind: str) -> None:
-        """Store the full log for this kind and re-apply search filtering."""
+    def set_items(self, items: tuple[HistoryItem, ...], kind: str = "") -> None:
+        """Store the full log and re-apply search filtering.
+
+        An empty ``kind`` shows every kind (merged panel, user decision
+        2026-12-27); rows then carry a [lookup]/[translation] tag so the two
+        streams stay distinguishable in one list.
+        """
         self._items = items
         self._kind = kind
         self._refilter()
@@ -89,14 +94,15 @@ class HistoryPanel(QWidget):
         self._shown = [
             item
             for item in self._items
-            if item.kind == self._kind
+            if (not self._kind or item.kind == self._kind)
             and (not needle or needle in item.query.casefold() or needle in item.title.casefold())
         ]
         self._list.clear()
         for item in self._shown:
             stamp = item.created_at_utc[11:16] if len(item.created_at_utc) >= 16 else ""
             suffix = f" · {stamp}" if stamp else ""
-            self._list.addItem(f"{item.title}{suffix}")
+            tag = f"[{item.kind}] " if not self._kind else ""
+            self._list.addItem(f"{tag}{item.title}{suffix}")
 
     def shown_items(self) -> tuple[HistoryItem, ...]:
         """Currently filtered rows (tests and callers read this)."""
