@@ -40,11 +40,15 @@ TRANSLATION_SYSTEM_PROMPT_V1 = (
 #: Bounded output budget for a single sentence/paragraph translation.
 TRANSLATION_MAX_OUTPUT_TOKENS = 1024
 
-REWRITE_SYSTEM_PROMPT_V1 = (
-    "You are a writing assistant that rewrites user-supplied emails and messages on the "
-    "user's device. Rewrite in the requested tone while preserving meaning, intent, names, "
-    "numbers and quoted material; never add facts or claims beyond an optional brief note "
-    "about what changed. Respond with JSON matching the requested schema and nothing else."
+#: v2 (amendment 2026-12-27c): instruction-aware — the input may carry a request
+#: about the material ("write a reply"); fulfil it, defaulting to tone rewrite.
+REWRITE_SYSTEM_PROMPT_V2 = (
+    "You are a writing assistant that handles user-supplied emails and messages on the "
+    "user's device. Follow the user's request about the material when one is present "
+    "(for example, write a reply); otherwise rewrite it in the requested tone. Preserve "
+    "meaning, intent, names, numbers and quoted material; never add facts or claims "
+    "beyond an optional brief note about what changed. Respond with JSON matching the "
+    "requested schema and nothing else."
 )
 
 #: Bounded output budget for one email/message rewrite. Raised from 2048 after
@@ -137,9 +141,9 @@ class PromptEngine:
         is a per-request override for hybrid local models (amendment
         2026-12-27); remote providers ignore it.
         """
-        user_prompt = _load_template("rewrite/v1.txt").substitute(text=text, tone=tone)
+        user_prompt = _load_template("rewrite/v2.txt").substitute(text=text, tone=tone)
         return GenerationRequest(
-            system_prompt=REWRITE_SYSTEM_PROMPT_V1,
+            system_prompt=REWRITE_SYSTEM_PROMPT_V2,
             user_prompt=user_prompt,
             max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
             enable_thinking=enable_thinking,

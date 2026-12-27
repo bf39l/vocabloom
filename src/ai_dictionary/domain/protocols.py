@@ -109,7 +109,7 @@ class TranslationCache(Protocol):
 
 
 class RewriteCache(Protocol):
-    """Offline rewrite-result cache (§12 task key "rewrite:<tone>:think")."""
+    """Offline compose-result cache (§12 task key "compose:<tone>:think")."""
 
     async def get_cached_rewrite(self, cache_key: str) -> str | None: ...
 

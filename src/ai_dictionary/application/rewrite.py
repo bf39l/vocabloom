@@ -1,10 +1,11 @@
-"""Monolingual rewrite/rephrase via the model (plan §11 amendment 2026-12-26).
+"""Instruction-aware compose/rewrite via the model (plan §11 amendments 2026-12-26…c).
 
 Mirrors TranslationCoordinator's discipline — bounded DTOs, §12 caching under
 its own task key, honest never-cached failures, AI_GENERATED provenance — with
-two deliberate differences: no direction languages (rewrites keep the source
-language) and **no history recording in V1** (a composing tool, not a lookup;
-recorded decision in the plan amendment).
+deliberate differences: no direction languages (output keeps the source
+language unless the request says otherwise) and instruction-aware semantics
+(amendment 2026-12-27c): the input may carry a request about the material
+("write a reply"), which the model fulfils; tone rewrite is the default.
 """
 
 from __future__ import annotations
@@ -82,9 +83,12 @@ class RewriteCoordinator:
         cache_key: str | None = None
         if self._cache is not None and self._cache_context is not None:
             # Tone participates in the task key: same text, different tone →
-            # different result, never a cross-tone replay (§12).
+            # different result, never a cross-tone replay (§12). The "compose"
+            # namespace rotated from "rewrite" when instruction-aware semantics
+            # landed (amendment 2026-12-27c) so pre-change entries can never
+            # replay under the new meaning.
             cache_key = compute_cache_key(
-                task=f"rewrite:{tone}:think",
+                task=f"compose:{tone}:think",
                 query_norm=normalized,
                 context=self._cache_context,
             )

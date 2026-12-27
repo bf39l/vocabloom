@@ -394,3 +394,32 @@ window offscreen, `window.grab().save(png)` per tab, read the images. Catches
 orphaned/misplaced widgets that object-level assertions cannot see.
 
 Related: "Compose chat view" entry above.
+
+## Compose instruction semantics (user field-test gap, 2026-12-27)
+
+**Why:** User's real input was source material PLUS a request ("need create an
+email reply" appended to the NZPost email), but the feature only rephrased the
+material — the model had no way to know the trailing line was a request. Plan
+§11 amendment 2026-12-27c records the fix before implementation.
+
+**How:** The Compose task is now instruction-aware: prompt v2 (system +
+template `rewrite/v2.txt`, v1 deleted) states the input may contain material
+plus a request about what to do with it; when present the model fulfils it
+using the material as context, otherwise tone-rewrite remains the default.
+Output semantics changed → §12 cache namespace rotated to
+`compose:<tone>:think` so pre-change rewrite-only entries can never replay
+under the new meaning (task-string rotation is the surgical invalidation;
+PROMPT_VERSION stays global). UI placeholders/hint advertise the instruction
+channel ("plus what you need, e.g. 'write a reply'").
+
+**Verified empirically** on the real bundle model with the user's exact input:
+output is a proper email reply (greeting + acknowledgment of the $5.23 quote +
+sign-off), not a rephrase. STATUS found, no caveat.
+
+**How to apply:** `ModelRewriteDraft.rewritten` now holds "the produced text"
+(reply or rewrite) — field name kept for DTO stability; document rather than
+rename. If instruction-following ever misfires (model answers questions inside
+quoted material instead of replying), the fix is prompt v3 + another namespace
+rotation, not parser surgery on user input.
+
+Related: [[m3-status]], plan §11 amendments 2026-12-27b/c, "Compose chat view" entry above

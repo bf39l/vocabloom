@@ -295,7 +295,9 @@ class MainWindow(QMainWindow):
 
         # -- Compose tab (§11 amendment 2026-12-27b: chat-style rewrite view) -------
         self._compose_input = QTextEdit(self)
-        self._compose_input.setPlaceholderText("Paste or type the email/message to re-write…")
+        self._compose_input.setPlaceholderText(
+            'Paste or type the email/message — plus what you need, e.g. "write a reply"…'
+        )
         # Plain-text only (amendment 2026-12-27b): pasting keeps characters and
         # URLs but never carries source styling into prompts or cache keys.
         self._compose_input.setAcceptRichText(False)
@@ -323,8 +325,8 @@ class MainWindow(QMainWindow):
         self._compose_column = QVBoxLayout(self._compose_host)
         self._compose_column.setContentsMargins(4, 4, 4, 4)
         self._compose_hint = QLabel(
-            "Paste an email or message, pick a tone, and Rewrite.\n"
-            "Past rewrites load here from history.",
+            'Paste an email or message, add what you need (e.g. "write a reply"),\n'
+            "pick a tone, and Rewrite. Past results load here from history.",
             self._compose_host,
         )
         self._compose_hint.setWordWrap(True)
