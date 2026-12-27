@@ -695,3 +695,19 @@ layout consumes a widget created later (HistoryPanel AttributeError crash-looped
 the UI suite until creation moved above dict_layout assembly).
 
 Related: [[m3-status]], ADR-0005, plan §11 amendment 2026-12-27i
+
+## Bookmark rename + tab order (user decision 2026-12-27)
+
+**Why:** User renamed the favourites collection user-facing to "Bookmark" and
+fixed tab order Lookup | Bookmark | Compose. Internal identifiers (FavouriteItem,
+_favourite_button, worker signals, migrations) intentionally keep the old name —
+the rename is UI-surface only; docs/ADR-0003 remain the historical record.
+
+**How to apply:** Every user-visible string renamed: tab label, tree root node,
+button "☆ Bookmark"/"★ Bookmarked", picker root action, status/log lines
+("Bookmark 'x' moved to …"), _label_path fallback, new-label hint. Tests assert
+exact order texts[:3] == ["Lookup","Bookmark","Compose"]. When renaming UI text,
+grep quoted strings in ui/*.py — docstrings/comments may keep old terminology but
+status/hint strings must not slip through (one did: "Favourites (root)").
+
+Related: [[m3-status]], ADR-0005/0006, plan §11 amendments 27i/27j

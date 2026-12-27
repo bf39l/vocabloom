@@ -437,7 +437,7 @@ class MainWindow(QMainWindow):
         self._result_view.setReadOnly(True)
 
         self._copy_button = QPushButton("Copy", self)
-        self._favourite_button = QPushButton("☆ Favourite", self)
+        self._favourite_button = QPushButton("☆ Bookmark", self)
         # Label picker popups (field feedback 2026-12-27: a silent add-to-root
         # gave no way to choose where the favourite lands; "Move to…" uses the
         # same picker instead of the old armed two-pane gesture).
@@ -783,8 +783,10 @@ class MainWindow(QMainWindow):
         self._tabs.setUsesScrollButtons(True)
         # ADR-0005: Dictionary and Translate merged into one smart-routed tab.
         self._tabs.addTab(dictionary_tab, "Lookup")
+        # User decision 2026-12-27: order Lookup | Bookmark | Compose; the
+        # favourites collection is user-facing named "Bookmark" everywhere.
+        self._tabs.addTab(favourites_tab, "Bookmark")
         self._tabs.addTab(compose_tab, "Compose")
-        self._tabs.addTab(favourites_tab, "Favourites")
         # ADR-0006: Settings leaves the tab bar for a dedicated window opened
         # from the product menu (⌘, on macOS / Ctrl+, elsewhere). Built once at
         # startup so worker signals keep feeding it without rebuilds.
@@ -968,7 +970,7 @@ class MainWindow(QMainWindow):
     def _populate_label_menu(self, menu: QMenu, on_pick: Callable[[int | None], None]) -> None:
         """Fill a popup with the label tree (root action + nested submenus)."""
         menu.clear()
-        root_action = menu.addAction("Favourites (no label)")
+        root_action = menu.addAction("Bookmark (no label)")
         root_action.triggered.connect(lambda _checked=False: on_pick(None))
 
         by_parent: dict[int | None, list[FavouriteLabel]] = {}
@@ -1010,7 +1012,7 @@ class MainWindow(QMainWindow):
             # One row per word: picking another label moves it (no duplicates).
             if existing.label_id != label_id:
                 self._worker.set_favourite_label(existing.id, label_id)
-                self._fav_log.append(f"Favourite {result.headword!r} moved to {path}")
+                self._fav_log.append(f"Bookmark {result.headword!r} moved to {path}")
             return
         self._worker.add_favourite(
             result.headword,
@@ -1020,11 +1022,11 @@ class MainWindow(QMainWindow):
             # favourite row can show its detail offline forever after.
             result_json=result.model_dump_json(),
         )
-        self._fav_log.append(f"Favourite {result.headword!r} added under {path}")
+        self._fav_log.append(f"Bookmark {result.headword!r} added under {path}")
 
     def _label_path(self, label_id: int | None) -> str:
         if label_id is None:
-            return "Favourites"
+            return "Bookmark"
         by_id = {label.id: label for label in self._favourite_state.labels}
         names: list[str] = []
         seen: set[int] = set()
@@ -1033,7 +1035,7 @@ class MainWindow(QMainWindow):
             seen.add(current.id)
             names.append(current.name)
             current = by_id.get(current.parent_id) if current.parent_id is not None else None
-        return "/".join(reversed(names)) or "Favourites"
+        return "/".join(reversed(names)) or "Bookmark"
 
     def _refresh_favourite_feedback(self) -> None:
         result = self._last_result
@@ -1048,11 +1050,11 @@ class MainWindow(QMainWindow):
                 None,
             )
         if item is None:
-            self._favourite_button.setText("☆ Favourite")
+            self._favourite_button.setText("☆ Bookmark")
             self._favourite_button.setStyleSheet("")
         else:
             # Lit star = already favourited; the status line names its label.
-            self._favourite_button.setText("★ Favourited")
+            self._favourite_button.setText("★ Bookmarked")
             self._favourite_button.setStyleSheet("color: #d4a017; font-weight: bold;")
         if result is not None and result.status is not LookupStatus.NOT_FOUND:
             base = provenance_label(result)
@@ -1686,7 +1688,7 @@ class MainWindow(QMainWindow):
     def _rebuild_fav_tree(self, selected_id: int | None) -> None:
         self._fav_tree.blockSignals(True)
         self._fav_tree.clear()
-        root = QTreeWidgetItem(self._fav_tree, ["Favourites"])
+        root = QTreeWidgetItem(self._fav_tree, ["Bookmark"])
         root.setData(0, Qt.ItemDataRole.UserRole, -1)  # unlabelled bucket
         by_parent: dict[int | None, list[FavouriteLabel]] = {}
         for label in self._favourite_state.labels:
@@ -1871,7 +1873,7 @@ class MainWindow(QMainWindow):
 
     def _on_move_to_clicked(self) -> None:
         if not self._selected_fav_items():
-            self._fav_status.setText("Select favourite(s) first.")
+            self._fav_status.setText("Select bookmark(s) first.")
             return
         menu = self._move_menu
         self._populate_label_menu(menu, self._on_pick_move_label)
@@ -1887,10 +1889,10 @@ class MainWindow(QMainWindow):
             if item.label_id != label_id:
                 self._worker.set_favourite_label(item.id, label_id)
                 # Log names the destination — a bare "moved" was useless.
-                self._fav_log.append(f"Favourite {item.headword!r} moved to {path}")
+                self._fav_log.append(f"Bookmark {item.headword!r} moved to {path}")
                 moved += 1
         self._fav_status.setText(
-            f"Moved {moved} favourite(s) to {path}." if moved else f"Already in {path}."
+            f"Moved {moved} bookmark(s) to {path}." if moved else f"Already in {path}."
         )
 
     # -- inline label editor (no modal dialogs, ADR-0003) -------------------------------
@@ -1900,7 +1902,7 @@ class MainWindow(QMainWindow):
         self._label_edit_parent = self._selected_label_id()
         self._label_editor_box.setVisible(True)
         self._label_editor.clear()
-        where = "Favourites (root)" if self._label_edit_parent is None else "the selected label"
+        where = "Bookmark (root)" if self._label_edit_parent is None else "the selected label"
         self._fav_status.setText(f"New label under {where}:")
 
     def _on_rename_label(self) -> None:
@@ -1921,7 +1923,7 @@ class MainWindow(QMainWindow):
             return
         # Non-destructive by design (ADR-0003): children and items re-parent.
         self._worker.delete_label(label_id)
-        self._fav_log.append("Favourite label deleted (items re-parented)")
+        self._fav_log.append("Bookmark label deleted (items re-parented)")
         self._fav_status.setText("Label deleted — its items moved up one level.")
 
     def _on_label_editor_ok(self) -> None:
@@ -1940,7 +1942,7 @@ class MainWindow(QMainWindow):
     def _on_remove_favourite(self) -> None:
         items = self._selected_fav_items()
         if not items:
-            self._fav_status.setText("Select favourite(s) first.")
+            self._fav_status.setText("Select bookmark(s) first.")
             return
         for item in items:
             self._worker.remove_favourite(item.headword, Language(item.language))

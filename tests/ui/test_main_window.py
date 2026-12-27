@@ -457,7 +457,7 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
     fe_child = games_node.child(0)
     assert fe_child is not None
     fe_id = fe_child.data(0, Qt.ItemDataRole.UserRole)
-    window._tabs.setCurrentIndex(3)
+    window._tabs.setCurrentIndex(1)
     qtbot.waitUntil(lambda: window._fav_item_tree.topLevelItemCount() == 1, timeout=5000)
     first_row = window._fav_item_tree.topLevelItem(0)
     assert first_row is not None
@@ -522,7 +522,7 @@ def test_favourite_menu_picks_label_and_lights_star(qtbot: QtBot, tmp_path: Path
     # The picker menu mirrors the label tree (root + nested submenus).
     window._open_favourite_menu()
     texts = [a.text() for a in window._favourite_menu.actions()]
-    assert "Favourites (no label)" in texts
+    assert "Bookmark (no label)" in texts
     titles = [
         m.title() if isinstance(m, _QMenu) else ""
         for m in (a.menu() for a in window._favourite_menu.actions())
@@ -535,7 +535,7 @@ def test_favourite_menu_picks_label_and_lights_star(qtbot: QtBot, tmp_path: Path
     assert window._favourite_state.items[0].label_id == games_id
 
     # Feedback: lit star on the button + label path in the status line.
-    qtbot.waitUntil(lambda: "Favourited" in window._favourite_button.text(), timeout=5000)
+    qtbot.waitUntil(lambda: "Bookmarked" in window._favourite_button.text(), timeout=5000)
     assert "Games" in window._status_label.text()
 
     # Picking another label MOVES the single row (no duplicate).

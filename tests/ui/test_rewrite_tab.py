@@ -100,9 +100,8 @@ def test_compose_tab_exists_and_sources_merged(qtbot: QtBot, tmp_path: Path) -> 
     window = _window(qtbot, tmp_path)
     texts = [window._tabs.tabText(i) for i in range(window._tabs.count())]
     assert "Compose" in texts
-    # ADR-0005: Lookup and Translate merged; Compose follows the Lookup tab.
-    assert "Lookup" in texts
-    assert texts.index("Compose") == texts.index("Lookup") + 1
+    # User decision 2026-12-27: exact order Lookup | Bookmark | Compose.
+    assert texts[:3] == ["Lookup", "Bookmark", "Compose"]
     # Amendment 2026-12-27b: Sources & privacy merged into Settings.
     assert "Sources & privacy" not in texts
     window.close()
@@ -376,5 +375,5 @@ def test_tab_bar_never_elides_labels(qtbot: QtBot, tmp_path: Path) -> None:
     assert window._tabs.elideMode() == Qt.TextElideMode.ElideNone
     assert window._tabs.usesScrollButtons() is True
     texts = [window._tabs.tabText(i) for i in range(window._tabs.count())]
-    assert any("favourites" in t.lower() for t in texts)
+    assert any("bookmark" in t.lower() for t in texts)
     window.close()
