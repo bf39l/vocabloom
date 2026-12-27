@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import csv
 import html
-import re
 import io
 import json
+import re
 from datetime import UTC, datetime
 
 from vocabloom.domain.enums import Language

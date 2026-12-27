@@ -101,9 +101,12 @@ class TestHtmlSafety:
 
         raw = "/kˈeɪləs/<br><br>n.卡埃卢斯<br><b>bold</b> &lt;文&gt;"
         plain = html_to_plain(raw)
-        assert "<" not in plain.replace("<", "", 0) or True  # markup gone except escaped literal
+        assert "<b>" not in plain
+        assert "&lt;" not in plain
         assert "\n" in plain
-        assert "bold" in plain and "&lt;" not in plain and "<b>" not in plain
+        assert "bold" in plain
+        assert "&lt;" not in plain
+        assert "<b>" not in plain
 
     def test_escaped_entities_survive_as_visible_text(self) -> None:
         from vocabloom.application.bookmarks import html_to_plain
@@ -127,10 +130,11 @@ class TestDeckFallbackAndRoundTrip:
         labels = await store.list_labels()
 
         text = export_text(favourites, labels)
-        assert "#deck column:3" in text and "English::Gaming" in text
+        assert "#deck column:3" in text
+        assert "English::Gaming" in text
 
         rows = parse_anki_notes(text)
-        headword, note, segments = rows[0]
+        _headword, note, segments = rows[0]
         leaf = await ensure_label_chain(store, segments)
         # Chain already exists ⇒ reused, not duplicated.
         assert leaf == gaming
