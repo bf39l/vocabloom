@@ -833,13 +833,18 @@ PlayingState lines in the Dictionary process log, worker `audio_feedback` signal
 (fetching / ready-with-variants / none-found / failure) wired to that log, and a
 "🔊 Fetching…" button state while in flight.
 
-**RESOLVED 2026-12-27 — output routing, not a code bug.** A live cocoa-platform
-diagnostic on the user's machine showed PlayingState + position advancing to full
-duration with zero errors, while `QMediaDevices.audioOutputs()` listed
-`Bo's NewAirPods (default)` ahead of MacBook Pro Speakers: audio played into
-Bluetooth AirPods that were not worn. No app change required; user switches output
-device or wears the AirPods. Diagnostic recipe kept for future silence reports:
-run QMediaPlayer on the cocoa platform, print states/errors/position + audioOutputs().
+**RESOLVED 2026-12-27 — stale output-device binding (code fix shipped).** Evidence
+chain: cached oggs contain real speech (-14.5 dB mean), system volume 38/unmuted,
+Qt reaches PlayingState with full position advance and zero errors, silence on BOTH
+AirPods and speakers — while `afplay` of the same file IS audible. Root cause: Qt
+caches the audio output device when the backend initialises; the app launched while
+idle AirPods were default and kept writing into them after the user switched system
+output (afplay, a fresh process, picks the current default). Fix in `_play_audio`:
+rebind via `QAudioOutput(QMediaDevices.defaultAudioOutput())` whenever the default
+device id changes (cached sink + QByteArray→str key; PySide6 stubs type
+`QByteArray.data()` as memoryview but it is bytes at runtime — cast required for
+pyright strict). Diagnostic recipe kept: cocoa-platform QMediaPlayer states/errors/
+position + `QMediaDevices.audioOutputs()`, plus an afplay A/B to split Qt from macOS.
 
 **How to apply:** If silence is ever reported again, run that diagnostic FIRST —
 it distinguishes pipeline failure (errors/stalled position) from routing (playing
