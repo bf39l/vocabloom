@@ -343,9 +343,14 @@ class LookupWorker(QObject):
         self._schedule(self._cancel_download)
 
     def add_favourite(
-        self, headword: str, language: Language, *, label_id: int | None = None
+        self,
+        headword: str,
+        language: Language,
+        *,
+        label_id: int | None = None,
+        result_json: str | None = None,
     ) -> None:
-        self._schedule_coro(self._add_favourite(headword, language, label_id))
+        self._schedule_coro(self._add_favourite(headword, language, label_id, result_json))
 
     def load_favourite_detail(self, headword: str, language_value: str) -> None:
         """Fetch lexical detail for an expanded favourites row (lazy, cached UI-side)."""
@@ -713,15 +718,27 @@ class LookupWorker(QObject):
             has_anthropic_key=has_anthropic,
         )
 
-    async def _add_favourite(self, headword: str, language: Language, label_id: int | None) -> None:
+    async def _add_favourite(
+        self,
+        headword: str,
+        language: Language,
+        label_id: int | None,
+        result_json: str | None,
+    ) -> None:
         async with self._app_state_lock:
-            await self._add_favourite_locked(headword, language, label_id)
+            await self._add_favourite_locked(headword, language, label_id, result_json)
 
     async def _add_favourite_locked(
-        self, headword: str, language: Language, label_id: int | None
+        self,
+        headword: str,
+        language: Language,
+        label_id: int | None,
+        result_json: str | None,
     ) -> None:
         if self._app_state is not None:
-            await self._app_state.add_favourite(headword, language, label_id=label_id)
+            await self._app_state.add_favourite(
+                headword, language, label_id=label_id, result_json=result_json
+            )
         self.favourites_updated.emit(await self._favourites_state_locked())
 
     async def _load_favourite_detail(self, headword: str, language_value: str) -> None:

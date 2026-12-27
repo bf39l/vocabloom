@@ -228,6 +228,9 @@ class FavouriteItem(DomainModel):
     source_entry_id: str | None = None
     note: str | None = None
     label_id: int | None = None
+    #: Serialized LookupResult cloned at favourite time (user decision
+    #: 2026-12-27); None for rows predating migration 006.
+    result_json: str | None = None
     created_at_utc: str
 
 

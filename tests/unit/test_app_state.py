@@ -7,6 +7,7 @@ cache round-trips, and cache-key sensitivity to every mandated component.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,7 @@ def test_app_migrations_are_separate_from_lexicon_pack() -> None:
         "004_rewrite_history.sql",
         # 005: favourite label trees (ADR-0003).
         "005_favourite_labels.sql",
+        "006_favourite_result_snapshot.sql",
     ]
     # App-state migrations must never create lexicon-pack tables.
     assert not any("CREATE TABLE IF NOT EXISTS entries" in m.sql for m in app)
@@ -380,3 +382,19 @@ async def test_history_cap_prunes_per_kind(
     assert len(translations) == 3
     # Newest survive per kind independently.
     assert {item.query for item in lookups} == {"lookup-2", "lookup-3", "lookup-4"}
+
+
+def test_favourite_snapshot_round_trip(tmp_path: Path) -> None:
+    # Migration 006: the cloned lookup result survives a store/read cycle and
+    # stays NULL for rows added without one (pre-snapshot fallback path).
+    repo = AppStateRepository(tmp_path / "app.sqlite")
+
+    async def run() -> tuple[str | None, str | None]:
+        await repo.add_favourite("resilient", Language.EN, result_json='{"query": "x"}')
+        await repo.add_favourite("plateau", Language.EN)
+        items = {i.headword: i for i in await repo.list_favourites()}
+        return items["resilient"].result_json, items["plateau"].result_json
+
+    with_snapshot, without = asyncio.run(run())
+    assert with_snapshot == '{"query": "x"}'
+    assert without is None

@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -40,7 +39,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from shiboken6 import isValid as _qt_isValid
 
 from ai_dictionary.application.rewrite import REWRITE_TONES
 from ai_dictionary.bootstrap import ApplicationServices
@@ -380,8 +378,6 @@ class MainWindow(QMainWindow):
         # ADR-0003 favourites state (atomic snapshot from the worker).
         self._favourite_state = FavouritesState()
         self._fav_items_shown: list[FavouriteItem] = []
-        #: In-flight favourites-row translations keyed by shared request id.
-        self._fav_translate_requests: dict[int, QTreeWidgetItem] = {}
         self._label_edit_mode = "create"
         self._label_edit_parent: int | None = None
         self._label_edit_target: int | None = None
@@ -586,12 +582,9 @@ class MainWindow(QMainWindow):
         # (field feedback 2026-12-27 — a bare word list was not enough).
         self._fav_item_tree = QTreeWidget(self)
         self._fav_item_tree.setHeaderHidden(True)
-        # Column 1 hosts the per-row Translate button widget (column 0 keeps
-        # headword + detail children).
-        self._fav_item_tree.setColumnCount(2)
-        # Detail text owns the width; the Translate button column stays fixed.
-        self._fav_item_tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self._fav_item_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        # Single column: expanded detail owns the full panel width (user
+        # request 2026-12-27 — the per-row Translate button was removed in
+        # favour of cloning the result at favourite time).
         # Multi-select so several favourites can move/remove together.
         self._fav_item_tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._fav_item_tree.itemExpanded.connect(self._on_fav_item_expanded)
@@ -622,6 +615,12 @@ class MainWindow(QMainWindow):
         right_box.addLayout(move_remove_row)
         fav_split.addWidget(left_pane)
         fav_split.addWidget(right_pane)
+        # 1/3 labels : 2/3 items, preserved across resizes (user request).
+        fav_split.setStretchFactor(0, 1)
+        fav_split.setStretchFactor(1, 2)
+        # setSizes takes PIXELS (relative values mis-distribute): seed with the
+        # default window width so the label pane starts at ~1/3.
+        fav_split.setSizes([290, 580])
         fav_layout.addWidget(fav_split, stretch=1)
         fav_layout.addWidget(self._fav_status)
         fav_layout.addWidget(self._fav_log)
@@ -974,7 +973,14 @@ class MainWindow(QMainWindow):
                 self._worker.set_favourite_label(existing.id, label_id)
                 self._fav_log.append(f"Favourite {result.headword!r} moved to {path}")
             return
-        self._worker.add_favourite(result.headword, result.source_language, label_id=label_id)
+        self._worker.add_favourite(
+            result.headword,
+            result.source_language,
+            label_id=label_id,
+            # Clone the displayed result (verified dictionary OR AI/web) so the
+            # favourite row can show its detail offline forever after.
+            result_json=result.model_dump_json(),
+        )
         self._fav_log.append(f"Favourite {result.headword!r} added under {path}")
 
     def _label_path(self, label_id: int | None) -> str:
@@ -1044,13 +1050,6 @@ class MainWindow(QMainWindow):
         self._translate_log.append("Translation cancelled")
 
     def _on_translation_result(self, request_id: int, payload: object) -> None:
-        if request_id in self._fav_translate_requests:
-            # Favourites-row translation lane: shares the request-ID space but
-            # must NOT touch the Translate tab's output.
-            node = self._fav_translate_requests.pop(request_id)
-            result = cast(TranslationResult, payload)
-            self._insert_favourite_translation(node, result)
-            return
         if request_id != self._current_translation_request_id:
             return  # stale (plan §11)
         result = cast(TranslationResult, payload)
@@ -1064,49 +1063,6 @@ class MainWindow(QMainWindow):
         self._translate_log.append(f"Translation result: {label}")
         # Keep the Translate tab's history panel current without manual refresh.
         self._worker.refresh_app_state()
-
-    def _on_fav_translate(self, node: QTreeWidgetItem) -> None:
-        """Translate a favourites row through the current backend + direction."""
-        if not _qt_isValid(node):
-            return
-        item = next(
-            (
-                i
-                for i in self._favourite_state.items
-                if i.id == node.data(0, Qt.ItemDataRole.UserRole)
-            ),
-            None,
-        )
-        if item is None:
-            return
-        source_language, target_language = cast(
-            "tuple[Language, Language]", self._translate_direction_box.currentData()
-        )
-        self._next_request_id += 1
-        request_id = self._next_request_id
-        self._fav_translate_requests[request_id] = node
-        self._worker.submit_translation(
-            TranslateRequest(
-                request_id=request_id,
-                text=item.headword,
-                source_language=source_language,
-                target_language=target_language,
-            )
-        )
-        self._fav_log.append(f"Translating favourite {item.headword!r}")
-
-    def _insert_favourite_translation(
-        self, node: QTreeWidgetItem, result: TranslationResult
-    ) -> None:
-        if not _qt_isValid(node):
-            return
-        if result.status is LookupStatus.FOUND and result.translation:
-            QTreeWidgetItem(node, [f"→ {result.translation}"])
-            suffix = " (cached)" if result.cached else ""
-            QTreeWidgetItem(node, [f"AI-generated — unverified{suffix}"])
-        else:
-            # Honest failure: never present a missing translation as content.
-            QTreeWidgetItem(node, [result.caveat or "No translation available."])
 
     def _on_copy_translation(self) -> None:
         QApplication.clipboard().setText(self._translate_output.toPlainText())
@@ -1710,11 +1666,6 @@ class MainWindow(QMainWindow):
             # the branch arrow only for rows with children — a placeholder child
             # is the affordance that makes detail reachable by mouse.
             QTreeWidgetItem(node, ["(expand for detail)"])
-            translate_button = QPushButton("Translate", self)
-            translate_button.clicked.connect(
-                lambda _checked=False, n=node: self._on_fav_translate(n)
-            )
-            self._fav_item_tree.setItemWidget(node, 1, translate_button)
 
     def _current_fav_row(self) -> int:
         """Top-level row of the current selection (children walk up to it)."""
@@ -1740,7 +1691,33 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         node.setData(0, Qt.ItemDataRole.UserRole + 1, True)
+        if item.result_json:
+            self._render_snapshot(node, item.result_json)
+            return
         self._worker.load_favourite_detail(item.headword, item.language)
+
+    def _render_snapshot(self, node: QTreeWidgetItem, result_json: str) -> None:
+        """Render the cloned lookup result stored on the favourite row."""
+        try:
+            result = LookupResult.model_validate_json(result_json)
+        except ValueError:
+            # Corrupt snapshot: fall through to an honest empty state.
+            QTreeWidgetItem(node, ["Stored detail could not be read."])
+            return
+        while node.childCount():
+            child = node.child(0)
+            if child is not None:
+                node.removeChild(child)
+        QTreeWidgetItem(node, [provenance_label(result)])
+        for index, sense in enumerate(result.senses, start=1):
+            parts = [p for p in (sense.part_of_speech, sense.definition_en) if p]
+            text = " — ".join(parts) if parts else "(no definition recorded)"
+            QTreeWidgetItem(node, [f"{index}. {text}"])
+            if sense.meaning_zh:
+                QTreeWidgetItem(node, ["中文：" + " / ".join(sense.meaning_zh)])
+        if result.ipa or result.pinyin:
+            phonetic = result.ipa or result.pinyin
+            QTreeWidgetItem(node, [f"Pronunciation: {phonetic}"])
 
     def _on_fav_details(self, headword: str, language_value: str, entries: object) -> None:
         rows = cast("tuple[LexicalEntry, ...]", entries)

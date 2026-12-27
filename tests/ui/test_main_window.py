@@ -652,31 +652,37 @@ def test_favourite_multi_select_move_and_remove(qtbot: QtBot, tmp_path: Path) ->
     window.close()
 
 
-def test_favourite_row_translate_uses_own_lane(qtbot: QtBot, tmp_path: Path) -> None:
-    # The per-row Translate button must not hijack the Translate tab output.
-    window = MainWindow(_services(tmp_path, provider=_DualProvider()))
+def test_favourite_expands_stored_snapshot(qtbot: QtBot, tmp_path: Path) -> None:
+    # User decision 2026-12-27: favouriting clones the displayed result (here a
+    # verified dictionary hit); expanding shows it without any further fetch.
+    window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
 
-    from ai_dictionary.domain.enums import Language as _Lang
-
-    repo = AppStateRepository(tmp_path / "app.sqlite")
-    asyncio.run(repo.add_favourite("hello", _Lang.EN))
-    window._worker.refresh_app_state()
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+    window._open_favourite_menu()
+    window._on_pick_favourite_label(None)
     qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
-    qtbot.wait(300)
+    assert window._favourite_state.items[0].result_json is not None
 
     node = window._fav_item_tree.topLevelItem(0)
     assert node is not None
-    translate_before = window._translate_output.toPlainText()
-    window._on_fav_translate(node)
-    qtbot.waitUntil(lambda: node.childCount() >= 2, timeout=5000)
+    node.setExpanded(True)
+    qtbot.waitUntil(
+        lambda: (
+            node.childCount() >= 1
+            and (c := node.child(0)) is not None
+            and c.text(0) != "(expand for detail)"
+        ),
+        timeout=5000,
+    )
     texts: list[str] = []
     for index in range(node.childCount()):
         child = node.child(index)
         if child is not None:
             texts.append(child.text(0))
-    assert any("你好，世界" in text for text in texts)
-    assert any("AI-generated — unverified" in text for text in texts)
-    # Translate tab untouched.
-    assert window._translate_output.toPlainText() == translate_before
+    joined = " ".join(texts)
+    assert "Verified local dictionary data" in joined
+    assert "able to recover quickly" in joined
     window.close()

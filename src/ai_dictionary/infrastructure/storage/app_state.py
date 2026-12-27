@@ -204,9 +204,16 @@ class AppStateRepository:
         source_entry_id: str | None = None,
         note: str | None = None,
         label_id: int | None = None,
+        result_json: str | None = None,
     ) -> None:
         await asyncio.to_thread(
-            self._add_favourite_sync, headword, language, source_entry_id, note, label_id
+            self._add_favourite_sync,
+            headword,
+            language,
+            source_entry_id,
+            note,
+            label_id,
+            result_json,
         )
 
     def _add_favourite_sync(
@@ -216,6 +223,7 @@ class AppStateRepository:
         source_entry_id: str | None,
         note: str | None,
         label_id: int | None,
+        result_json: str | None,
     ) -> None:
         conn = connect(self._path)
         try:
@@ -224,9 +232,18 @@ class AppStateRepository:
             # goes through set_favourite_label (ADR-0003).
             conn.execute(
                 "INSERT OR IGNORE INTO favourites"
-                " (headword, language, source_entry_id, note, label_id, created_at_utc)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (headword, str(language), source_entry_id, note, label_id, _now()),
+                " (headword, language, source_entry_id, note, label_id,"
+                " created_at_utc, result_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    headword,
+                    str(language),
+                    source_entry_id,
+                    note,
+                    label_id,
+                    _now(),
+                    result_json,
+                ),
             )
             conn.commit()
         finally:
@@ -247,7 +264,8 @@ class AppStateRepository:
         try:
             rows = conn.execute(
                 "SELECT id, headword, language, source_entry_id, note, label_id,"
-                " created_at_utc FROM favourites ORDER BY created_at_utc DESC, id DESC"
+                " created_at_utc, result_json FROM favourites"
+                " ORDER BY created_at_utc DESC, id DESC"
             ).fetchall()
             return tuple(FavouriteItem(**dict(row)) for row in rows)
         finally:
