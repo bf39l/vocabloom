@@ -303,3 +303,25 @@ def test_seeds_from_persistent_history(qtbot: QtBot, tmp_path: Path) -> None:
     assert "deadline moved" in window._compose_input.toPlainText()
     assert "Loaded" in window._compose_status.text()
     window.close()
+
+
+def test_every_dropdown_fits_its_widest_item(qtbot: QtBot, tmp_path: Path) -> None:
+    # Regression guard (field feedback 2026-12-27): dropdown popups inherit the
+    # combo's width, so any combo whose popup would ellipsize its longest label
+    # fails here — new combos must go through _fit_combo_to_items.
+    from PySide6.QtWidgets import QComboBox
+
+    window = _window(qtbot, tmp_path, provider=_FakeRewriteProvider())
+    _show_compose(window)
+    qtbot.waitExposed(window)
+
+    combos = window.findChildren(QComboBox)
+    assert len(combos) >= 6  # the audit covered six; a drop means wiring broke
+    for combo in combos:
+        metrics = combo.fontMetrics()
+        widest = max(
+            (metrics.horizontalAdvance(combo.itemText(i)) for i in range(combo.count())),
+            default=0,
+        )
+        assert combo.width() >= widest + 24, f"popup would clip {combo.itemText(0)!r}"
+    window.close()

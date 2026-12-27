@@ -172,6 +172,21 @@ QFrame[objectName="thinkingPanel"] {{
 """
 
 
+def _fit_combo_to_items(combo: QComboBox) -> None:
+    """Size a combo so its dropdown popup renders every item fully.
+
+    The popup inherits the combo's width; without this the longest label gets
+    ellipsized (field feedback 2026-12-27: tone showed "Profe…ional", and the
+    backend list carries even longer strings). Margin covers the arrow, cell
+    padding and selection inset.
+    """
+    if combo.count() == 0:
+        return
+    metrics = combo.fontMetrics()
+    widest = max(metrics.horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+    combo.setMinimumWidth(widest + 56)
+
+
 def _format_timestamp(moment: datetime, *, now: datetime | None = None) -> str:
     """Human-readable message time (ADR-0002): clock time for today, month-day
     plus clock time otherwise — the Slack-style meta line."""
@@ -331,6 +346,7 @@ class MainWindow(QMainWindow):
         self._direction_box = QComboBox(self)
         for label, pair in _DIRECTIONS:
             self._direction_box.addItem(label, pair)
+        _fit_combo_to_items(self._direction_box)
         self._search_button = QPushButton("Search", self)
 
         top_row = QHBoxLayout()
@@ -370,6 +386,7 @@ class MainWindow(QMainWindow):
         self._translate_direction_box = QComboBox(self)
         for label, pair in _DIRECTIONS:
             self._translate_direction_box.addItem(label, pair)
+        _fit_combo_to_items(self._translate_direction_box)
         self._translate_button = QPushButton("Translate", self)
         self._cancel_translate_button = QPushButton("Cancel", self)
         self._copy_translate_button = QPushButton("Copy", self)
@@ -412,14 +429,7 @@ class MainWindow(QMainWindow):
         }
         for tone in REWRITE_TONES:
             self._tone_box.addItem(_TONE_LABELS.get(tone, tone.title()), tone)
-        # The dropdown popup inherits the combo's width; size it so the longest
-        # tone name renders fully (field feedback 2026-12-27: "Profe…ional").
-        metrics = self._tone_box.fontMetrics()
-        widest = max(
-            metrics.horizontalAdvance(self._tone_box.itemText(i))
-            for i in range(self._tone_box.count())
-        )
-        self._tone_box.setMinimumWidth(widest + 56)  # arrow, padding, selection margin
+        _fit_combo_to_items(self._tone_box)
         self._rewrite_button = QPushButton("Generate", self)
         self._cancel_rewrite_button = QPushButton("Cancel", self)
         self._clear_rewrites_button = QPushButton("Clear history", self)
@@ -526,6 +536,7 @@ class MainWindow(QMainWindow):
         self._theme_combo.addItem("System", "system")
         self._theme_combo.addItem("Light", "light")
         self._theme_combo.addItem("Dark", "dark")
+        _fit_combo_to_items(self._theme_combo)
         appearance_row.addWidget(self._theme_combo)
         appearance_row.addStretch(1)
 
@@ -542,6 +553,7 @@ class MainWindow(QMainWindow):
         self._backend_combo.addItem("Dictionary only", "none")
         self._backend_combo.addItem("Local model (download required)", "local")
         self._backend_combo.addItem("Remote provider (own API key)", "remote")
+        _fit_combo_to_items(self._backend_combo)
         bg_layout.addWidget(self._backend_combo)
 
         provider_row = QHBoxLayout()
@@ -549,6 +561,7 @@ class MainWindow(QMainWindow):
         self._provider_type_combo = QComboBox(self)
         self._provider_type_combo.addItem("OpenAI-compatible", OPENAI_COMPAT)
         self._provider_type_combo.addItem("Anthropic", "anthropic")
+        _fit_combo_to_items(self._provider_type_combo)
         provider_row.addWidget(self._provider_type_combo, stretch=1)
         bg_layout.addLayout(provider_row)
 
