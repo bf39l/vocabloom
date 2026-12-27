@@ -17,12 +17,14 @@ from typing import cast
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QColor, QPalette, QTextCursor
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
     QFrame,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -38,6 +40,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid as _qt_isValid
 
 from ai_dictionary.application.rewrite import REWRITE_TONES
 from ai_dictionary.bootstrap import ApplicationServices
@@ -377,7 +380,8 @@ class MainWindow(QMainWindow):
         # ADR-0003 favourites state (atomic snapshot from the worker).
         self._favourite_state = FavouritesState()
         self._fav_items_shown: list[FavouriteItem] = []
-        self._move_armed_item: FavouriteItem | None = None
+        #: In-flight favourites-row translations keyed by shared request id.
+        self._fav_translate_requests: dict[int, QTreeWidgetItem] = {}
         self._label_edit_mode = "create"
         self._label_edit_parent: int | None = None
         self._label_edit_target: int | None = None
@@ -401,9 +405,11 @@ class MainWindow(QMainWindow):
 
         self._copy_button = QPushButton("Copy", self)
         self._favourite_button = QPushButton("☆ Favourite", self)
-        # Label picker popup (field feedback 2026-12-27: a silent add-to-root
-        # gave no way to choose where the favourite lands).
+        # Label picker popups (field feedback 2026-12-27: a silent add-to-root
+        # gave no way to choose where the favourite lands; "Move to…" uses the
+        # same picker instead of the old armed two-pane gesture).
         self._favourite_menu = QMenu(self)
+        self._move_menu = QMenu(self)
         self._favourite_button.setEnabled(False)
         action_row = QHBoxLayout()
         action_row.addWidget(self._copy_button)
@@ -580,7 +586,16 @@ class MainWindow(QMainWindow):
         # (field feedback 2026-12-27 — a bare word list was not enough).
         self._fav_item_tree = QTreeWidget(self)
         self._fav_item_tree.setHeaderHidden(True)
+        # Column 1 hosts the per-row Translate button widget (column 0 keeps
+        # headword + detail children).
+        self._fav_item_tree.setColumnCount(2)
+        # Detail text owns the width; the Translate button column stays fixed.
+        self._fav_item_tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._fav_item_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        # Multi-select so several favourites can move/remove together.
+        self._fav_item_tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._fav_item_tree.itemExpanded.connect(self._on_fav_item_expanded)
+        self._fav_item_tree.itemDoubleClicked.connect(self._on_fav_double_clicked)
         move_remove_row = QHBoxLayout()
         self._fav_move_button = QPushButton("Move to…", self)
         self._remove_favourite_button = QPushButton("Remove", self)
@@ -798,7 +813,7 @@ class MainWindow(QMainWindow):
         self._delete_label_button.clicked.connect(self._on_delete_label)
         self._label_ok_button.clicked.connect(self._on_label_editor_ok)
         self._label_cancel_button.clicked.connect(self._hide_label_editor)
-        self._fav_move_button.clicked.connect(self._on_arm_favourite_move)
+        self._fav_move_button.clicked.connect(self._on_move_to_clicked)
         self._remove_favourite_button.clicked.connect(self._on_remove_favourite)
 
         self._worker.result_ready.connect(self._on_result)
@@ -912,14 +927,11 @@ class MainWindow(QMainWindow):
 
     # -- Favourite button: label picker + state feedback (field feedback 2026-12-27) ----
 
-    def _open_favourite_menu(self) -> None:
-        result = self._last_result
-        if result is None or result.status is LookupStatus.NOT_FOUND:
-            return
-        menu = self._favourite_menu
+    def _populate_label_menu(self, menu: QMenu, on_pick: Callable[[int | None], None]) -> None:
+        """Fill a popup with the label tree (root action + nested submenus)."""
         menu.clear()
         root_action = menu.addAction("Favourites (no label)")
-        root_action.triggered.connect(lambda _checked=False: self._on_pick_favourite_label(None))
+        root_action.triggered.connect(lambda _checked=False: on_pick(None))
 
         by_parent: dict[int | None, list[FavouriteLabel]] = {}
         for label in self._favourite_state.labels:
@@ -930,12 +942,17 @@ class MainWindow(QMainWindow):
             for label in children:
                 submenu = parent_menu.addMenu(label.name)
                 action = submenu.addAction("Here")
-                action.triggered.connect(
-                    lambda _checked=False, lid=label.id: self._on_pick_favourite_label(lid)
-                )
+                action.triggered.connect(lambda _checked=False, lid=label.id: on_pick(lid))
                 add_level(submenu, label.id)
 
         add_level(menu, None)
+
+    def _open_favourite_menu(self) -> None:
+        result = self._last_result
+        if result is None or result.status is LookupStatus.NOT_FOUND:
+            return
+        menu = self._favourite_menu
+        self._populate_label_menu(menu, self._on_pick_favourite_label)
         menu.popup(self._favourite_button.mapToGlobal(self._favourite_button.rect().bottomLeft()))
 
     def _on_pick_favourite_label(self, label_id: int | None) -> None:
@@ -950,12 +967,15 @@ class MainWindow(QMainWindow):
             ),
             None,
         )
+        path = self._label_path(label_id)
         if existing is not None:
             # One row per word: picking another label moves it (no duplicates).
             if existing.label_id != label_id:
                 self._worker.set_favourite_label(existing.id, label_id)
+                self._fav_log.append(f"Favourite {result.headword!r} moved to {path}")
             return
         self._worker.add_favourite(result.headword, result.source_language, label_id=label_id)
+        self._fav_log.append(f"Favourite {result.headword!r} added under {path}")
 
     def _label_path(self, label_id: int | None) -> str:
         if label_id is None:
@@ -1024,6 +1044,13 @@ class MainWindow(QMainWindow):
         self._translate_log.append("Translation cancelled")
 
     def _on_translation_result(self, request_id: int, payload: object) -> None:
+        if request_id in self._fav_translate_requests:
+            # Favourites-row translation lane: shares the request-ID space but
+            # must NOT touch the Translate tab's output.
+            node = self._fav_translate_requests.pop(request_id)
+            result = cast(TranslationResult, payload)
+            self._insert_favourite_translation(node, result)
+            return
         if request_id != self._current_translation_request_id:
             return  # stale (plan §11)
         result = cast(TranslationResult, payload)
@@ -1037,6 +1064,49 @@ class MainWindow(QMainWindow):
         self._translate_log.append(f"Translation result: {label}")
         # Keep the Translate tab's history panel current without manual refresh.
         self._worker.refresh_app_state()
+
+    def _on_fav_translate(self, node: QTreeWidgetItem) -> None:
+        """Translate a favourites row through the current backend + direction."""
+        if not _qt_isValid(node):
+            return
+        item = next(
+            (
+                i
+                for i in self._favourite_state.items
+                if i.id == node.data(0, Qt.ItemDataRole.UserRole)
+            ),
+            None,
+        )
+        if item is None:
+            return
+        source_language, target_language = cast(
+            "tuple[Language, Language]", self._translate_direction_box.currentData()
+        )
+        self._next_request_id += 1
+        request_id = self._next_request_id
+        self._fav_translate_requests[request_id] = node
+        self._worker.submit_translation(
+            TranslateRequest(
+                request_id=request_id,
+                text=item.headword,
+                source_language=source_language,
+                target_language=target_language,
+            )
+        )
+        self._fav_log.append(f"Translating favourite {item.headword!r}")
+
+    def _insert_favourite_translation(
+        self, node: QTreeWidgetItem, result: TranslationResult
+    ) -> None:
+        if not _qt_isValid(node):
+            return
+        if result.status is LookupStatus.FOUND and result.translation:
+            QTreeWidgetItem(node, [f"→ {result.translation}"])
+            suffix = " (cached)" if result.cached else ""
+            QTreeWidgetItem(node, [f"AI-generated — unverified{suffix}"])
+        else:
+            # Honest failure: never present a missing translation as content.
+            QTreeWidgetItem(node, [result.caveat or "No translation available."])
 
     def _on_copy_translation(self) -> None:
         QApplication.clipboard().setText(self._translate_output.toPlainText())
@@ -1636,6 +1706,15 @@ class MainWindow(QMainWindow):
         for item in self._fav_items_shown:
             node = QTreeWidgetItem(self._fav_item_tree, [f"{item.headword} ({item.language})"])
             node.setData(0, Qt.ItemDataRole.UserRole, item.id)
+            # This PySide6 build exposes no ItemIsExpandable flag and Qt draws
+            # the branch arrow only for rows with children — a placeholder child
+            # is the affordance that makes detail reachable by mouse.
+            QTreeWidgetItem(node, ["(expand for detail)"])
+            translate_button = QPushButton("Translate", self)
+            translate_button.clicked.connect(
+                lambda _checked=False, n=node: self._on_fav_translate(n)
+            )
+            self._fav_item_tree.setItemWidget(node, 1, translate_button)
 
     def _current_fav_row(self) -> int:
         """Top-level row of the current selection (children walk up to it)."""
@@ -1680,46 +1759,73 @@ class MainWindow(QMainWindow):
             if item is None or item.headword != headword or item.language != language_value:
                 continue
             node.setData(0, Qt.ItemDataRole.UserRole + 2, True)
+            # Drop the placeholder affordance before inserting real detail.
+            while node.childCount():
+                child = node.child(0)
+                if child is not None:
+                    node.removeChild(child)
             if not rows:
                 QTreeWidgetItem(node, ["No lexical entry in the bundled pack."])
                 continue
             for entry in rows:
-                parts = [
-                    p
-                    for p in (
-                        entry.part_of_speech,
-                        entry.definition_en or " / ".join(entry.meaning_zh),
-                    )
-                    if p
-                ]
+                if entry.ipa or entry.pinyin:
+                    phonetic = entry.ipa or entry.pinyin
+                    QTreeWidgetItem(node, [f"Pronunciation: {phonetic}"])
+                parts = [p for p in (entry.part_of_speech, entry.definition_en) if p]
                 text = " — ".join(parts) if parts else "(no definition recorded)"
                 QTreeWidgetItem(node, [f"{text}  [{entry.source_id}]"])
+                if entry.meaning_zh:
+                    # The verified en→zh translation carried by the lexical pack.
+                    QTreeWidgetItem(node, ["中文：" + " / ".join(entry.meaning_zh)])
 
     def _on_fav_node_selected(self) -> None:
-        if self._move_armed_item is not None:
-            # Armed move: the clicked node is the destination (ADR-0003).
-            item = self._move_armed_item
-            label_id = self._selected_label_id()
-            self._disarm_move()
-            self._worker.set_favourite_label(item.id, label_id)
-            self._fav_log.append(f"Favourite {item.headword!r} moved")
-            return
         self._refresh_fav_list()
 
-    def _on_arm_favourite_move(self) -> None:
-        row = self._current_fav_row()
-        if not 0 <= row < len(self._fav_items_shown):
-            self._fav_status.setText("Select a favourite first.")
-            return
-        self._move_armed_item = self._fav_items_shown[row]
-        self._fav_status.setText(
-            f"Move {self._move_armed_item.headword!r}: click a label in the tree."
-        )
+    def _selected_fav_items(self) -> list[FavouriteItem]:
+        """Favourites behind the current multi-selection (children walk up)."""
+        ids: set[int] = set()
+        for node in self._fav_item_tree.selectedItems():
+            top: QTreeWidgetItem | None = node
+            while top is not None and top.parent() is not None:
+                top = top.parent()
+            if top is None:
+                continue
+            value = top.data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(value, int):
+                ids.add(value)
+        return [item for item in self._favourite_state.items if item.id in ids]
 
-    def _disarm_move(self) -> None:
-        self._move_armed_item = None
-        if not self._label_editor_box.isVisible():
-            self._fav_status.setText("")
+    def _on_fav_double_clicked(self, node: QTreeWidgetItem, _column: int) -> None:
+        # Double-click is an alternative to the expander arrow (user request).
+        top: QTreeWidgetItem | None = node
+        while top is not None and top.parent() is not None:
+            top = top.parent()
+        if top is not None:
+            top.setExpanded(not top.isExpanded())
+
+    def _on_move_to_clicked(self) -> None:
+        if not self._selected_fav_items():
+            self._fav_status.setText("Select favourite(s) first.")
+            return
+        menu = self._move_menu
+        self._populate_label_menu(menu, self._on_pick_move_label)
+        menu.popup(self._fav_move_button.mapToGlobal(self._fav_move_button.rect().bottomLeft()))
+
+    def _on_pick_move_label(self, label_id: int | None) -> None:
+        items = self._selected_fav_items()
+        if not items:
+            return
+        path = self._label_path(label_id)
+        moved = 0
+        for item in items:
+            if item.label_id != label_id:
+                self._worker.set_favourite_label(item.id, label_id)
+                # Log names the destination — a bare "moved" was useless.
+                self._fav_log.append(f"Favourite {item.headword!r} moved to {path}")
+                moved += 1
+        self._fav_status.setText(
+            f"Moved {moved} favourite(s) to {path}." if moved else f"Already in {path}."
+        )
 
     # -- inline label editor (no modal dialogs, ADR-0003) -------------------------------
 
@@ -1766,9 +1872,11 @@ class MainWindow(QMainWindow):
         self._label_editor_box.setVisible(False)
 
     def _on_remove_favourite(self) -> None:
-        row = self._current_fav_row()
-        if 0 <= row < len(self._fav_items_shown):
-            item = self._fav_items_shown[row]
+        items = self._selected_fav_items()
+        if not items:
+            self._fav_status.setText("Select favourite(s) first.")
+            return
+        for item in items:
             self._worker.remove_favourite(item.headword, Language(item.language))
 
     # -- lifecycle ------------------------------------------------------------------------

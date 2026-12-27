@@ -415,6 +415,9 @@ def test_format_timestamp_human_readable() -> None:
     assert _format_timestamp(datetime(2025, 3, 4, 7, 30), now=now) == "Mar 4, 2025 07:30"
 
 
+from PySide6.QtWidgets import QMenu as _QMenu  # noqa: E402
+
+
 def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
     # ADR-0003: nested user labels render as a tree; moving is an armed
     # two-pane gesture (select item → "Move to…" → click target node).
@@ -446,9 +449,9 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
     assert games_node.text(0) == "Games"
     assert games_node.childCount() == 1
 
-    # Armed move: select the item, arm, click the nested node. Node objects are
-    # rebuilt on every emission, so ids are captured up front and nodes
-    # re-fetched by path afterwards.
+    # Move via the label picker (same menu as the favourite button). Node
+    # objects are rebuilt on every emission, so ids are captured up front and
+    # nodes re-fetched by path afterwards.
     fe_child = games_node.child(0)
     assert fe_child is not None
     fe_id = fe_child.data(0, Qt.ItemDataRole.UserRole)
@@ -457,15 +460,19 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
     first_row = window._fav_item_tree.topLevelItem(0)
     assert first_row is not None
     window._fav_item_tree.setCurrentItem(first_row)
-    window._on_arm_favourite_move()
-    assert "Move" in window._fav_status.text()
-    window._fav_tree.setCurrentItem(fe_child)
+    # The picker menu mirrors the label tree for moves too.
+    window._on_move_to_clicked()
+    titles = [
+        m.title() if isinstance(m, _QMenu) else ""
+        for m in (a.menu() for a in window._move_menu.actions())
+    ]
+    assert "Games" in titles
+    window._on_pick_move_label(fe_id)
     qtbot.waitUntil(lambda: window._favourite_state.items[0].label_id is not None, timeout=5000)
     assert window._favourite_state.items[0].label_id == fe_id
 
-    # The move landed; the tree keeps the selection on the destination node.
+    # The move landed (menu pick does not change the label-tree selection).
     qtbot.waitUntil(lambda: window._favourite_state.items[0].label_id == fe_id, timeout=5000)
-    assert window._fav_item_tree.topLevelItemCount() == 1
 
     # Root bucket no longer holds it; re-selecting root shows an empty list.
     r2 = window._fav_tree.topLevelItem(0)
@@ -514,8 +521,6 @@ def test_favourite_menu_picks_label_and_lights_star(qtbot: QtBot, tmp_path: Path
     window._open_favourite_menu()
     texts = [a.text() for a in window._favourite_menu.actions()]
     assert "Favourites (no label)" in texts
-    from PySide6.QtWidgets import QMenu as _QMenu
-
     titles = [
         m.title() if isinstance(m, _QMenu) else ""
         for m in (a.menu() for a in window._favourite_menu.actions())
@@ -560,7 +565,14 @@ def test_favourite_row_expands_to_lexical_detail(qtbot: QtBot, tmp_path: Path) -
     node = window._fav_item_tree.topLevelItem(0)
     assert node is not None
     node.setExpanded(True)
-    qtbot.waitUntil(lambda: node.childCount() >= 1, timeout=5000)
+    qtbot.waitUntil(
+        lambda: (
+            node.childCount() >= 1
+            and (c := node.child(0)) is not None
+            and c.text(0) != "(expand for detail)"
+        ),
+        timeout=5000,
+    )
     child_texts: list[str] = []
     for index in range(node.childCount()):
         child = node.child(index)
@@ -569,4 +581,102 @@ def test_favourite_row_expands_to_lexical_detail(qtbot: QtBot, tmp_path: Path) -
     joined = " ".join(child_texts)
     assert "able to recover quickly" in joined
     assert "demo-fixture" in joined
+    window.close()
+
+
+def test_favourite_multi_select_move_and_remove(qtbot: QtBot, tmp_path: Path) -> None:
+    # Field feedback 2026-12-27: several favourites move (or remove) together.
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+
+    from ai_dictionary.domain.enums import Language as _Lang
+
+    repo = AppStateRepository(tmp_path / "app.sqlite")
+
+    async def seed() -> int:
+        games = await repo.create_label("Games")
+        for word in ("hello", "plateau"):
+            await repo.add_favourite(word, _Lang.EN)
+        return games
+
+    games_id = asyncio.run(seed())
+    window._worker.refresh_app_state()
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 2, timeout=5000)
+    qtbot.wait(300)
+
+    tree = window._fav_item_tree
+    assert tree.topLevelItemCount() == 2
+    # Placeholder child makes the row expandable by mouse (no ItemIsExpandable
+    # flag in this PySide6 build).
+    first = tree.topLevelItem(0)
+    assert first is not None
+    assert first.childCount() == 1
+
+    model = tree.selectionModel()
+    assert model is not None
+    from PySide6.QtCore import QItemSelectionModel
+
+    for index in range(tree.topLevelItemCount()):
+        node = tree.topLevelItem(index)
+        if node is not None:
+            idx = tree.indexFromItem(node)
+            model.select(
+                idx,
+                QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+            )
+    assert len(window._selected_fav_items()) == 2
+
+    window._on_pick_move_label(games_id)
+    qtbot.waitUntil(
+        lambda: all(i.label_id == games_id for i in window._favourite_state.items),
+        timeout=5000,
+    )
+
+    # Multi-remove clears both rows — first show them by selecting the label.
+    label_root = window._fav_tree.topLevelItem(0)
+    assert label_root is not None
+    games_label_node = label_root.child(0)
+    assert games_label_node is not None
+    window._fav_tree.setCurrentItem(games_label_node)
+    qtbot.waitUntil(lambda: tree.topLevelItemCount() == 2, timeout=5000)
+    for index in range(tree.topLevelItemCount()):
+        node = tree.topLevelItem(index)
+        if node is not None:
+            idx = tree.indexFromItem(node)
+            model.select(
+                idx,
+                QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+            )
+    window._on_remove_favourite()
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 0, timeout=5000)
+    window.close()
+
+
+def test_favourite_row_translate_uses_own_lane(qtbot: QtBot, tmp_path: Path) -> None:
+    # The per-row Translate button must not hijack the Translate tab output.
+    window = MainWindow(_services(tmp_path, provider=_DualProvider()))
+    qtbot.addWidget(window)
+
+    from ai_dictionary.domain.enums import Language as _Lang
+
+    repo = AppStateRepository(tmp_path / "app.sqlite")
+    asyncio.run(repo.add_favourite("hello", _Lang.EN))
+    window._worker.refresh_app_state()
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
+    qtbot.wait(300)
+
+    node = window._fav_item_tree.topLevelItem(0)
+    assert node is not None
+    translate_before = window._translate_output.toPlainText()
+    window._on_fav_translate(node)
+    qtbot.waitUntil(lambda: node.childCount() >= 2, timeout=5000)
+    texts: list[str] = []
+    for index in range(node.childCount()):
+        child = node.child(index)
+        if child is not None:
+            texts.append(child.text(0))
+    assert any("你好，世界" in text for text in texts)
+    assert any("AI-generated — unverified" in text for text in texts)
+    # Translate tab untouched.
+    assert window._translate_output.toPlainText() == translate_before
     window.close()

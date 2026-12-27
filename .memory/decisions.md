@@ -638,3 +638,33 @@ that waits on an already-true condition (len==1 before the move lands) races the
 mutation emission — wait for the POST-mutation field instead.
 
 Related: [[m3-status]], ADR-0003, plan §11 amendment 2026-12-27h
+
+## Favourites rows: reachable detail + picker-based multi-move (user report 2026-12-27)
+
+**Why:** Field feedback after ADR-0003 stage 2: (1) favourited words showed only
+"xxx (en)" — the expandable-detail feature was UNREACHABLE by mouse because this
+PySide6 build exposes no Qt.ItemIsExpandable flag and Qt draws branch arrows only
+for rows with children; my test expanded programmatically and missed it. (2) "Move
+to…" used an armed two-pane gesture inconsistent with the favourite button's label
+picker, and its log line said bare "moved" without a destination. (3) Users want
+multi-select moves and per-row translation.
+
+**How to apply:** Placeholder child "(expand for detail)" is the expand affordance;
+_on_fav_details clears children before inserting real rows (pronunciation / POS+
+definition [source] / 中文 meanings from the verified pack). Double-click toggles
+expansion. "Move to…" opens the SAME label picker (_populate_label_menu shared by
+favourite button and move menu) over the multi-selection; log lines name the
+destination path ("moved to Games/Fire Emblem"). Remove also applies to the whole
+selection. Per-row Translate button (column 1, column 0 stretched via QHeaderView)
+submits through the SHARED request-ID space but routes by _fav_translate_requests
+dict BEFORE the stale gate in _on_translation_result — favourites translations must
+never touch the Translate tab output; results insert as child rows labelled
+AI-generated—unverified (+cached), honest caveat row on failure.
+
+**Gotchas:** this PySide6 build's enum members differ from C++ docs (ExtendedSelection,
+not Extended) and ItemIsExpandable does not exist at all — probe with hasattr before
+using Qt enums; QTreeWidgetItem has no .index() (use view.indexFromItem); menu-based
+moves do NOT change label-tree selection, so tests must select the destination label
+node before asserting on the item list.
+
+Related: [[m3-status]], ADR-0003, "Favourite feedback + auto-refreshing history" entry above
