@@ -402,6 +402,14 @@ class MainWindow(QMainWindow):
         }
         for tone in REWRITE_TONES:
             self._tone_box.addItem(_TONE_LABELS.get(tone, tone.title()), tone)
+        # The dropdown popup inherits the combo's width; size it so the longest
+        # tone name renders fully (field feedback 2026-12-27: "Profe…ional").
+        metrics = self._tone_box.fontMetrics()
+        widest = max(
+            metrics.horizontalAdvance(self._tone_box.itemText(i))
+            for i in range(self._tone_box.count())
+        )
+        self._tone_box.setMinimumWidth(widest + 56)  # arrow, padding, selection margin
         self._rewrite_button = QPushButton("Generate", self)
         self._cancel_rewrite_button = QPushButton("Cancel", self)
         self._clear_rewrites_button = QPushButton("Clear history", self)
