@@ -24,7 +24,7 @@ from PySide6.QtGui import (
     QPalette,
     QTextCursor,
 )
-from PySide6.QtMultimedia import QMediaPlayer
+from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -473,6 +473,9 @@ class MainWindow(QMainWindow):
         # first click is not racing player creation (user report: silent first
         # play). Errors/state land in the Dictionary process log for diagnosis.
         self._audio_player = QMediaPlayer(self)
+        # Cached output sink + the device id it was bound to (see _play_audio).
+        self._audio_output: QAudioOutput | None = None
+        self._audio_output_device_id: str = ""
         action_row = QHBoxLayout()
         action_row.addWidget(self._copy_button)
         action_row.addWidget(self._favourite_button)
@@ -1222,6 +1225,23 @@ class MainWindow(QMainWindow):
         self._dictionary_log.append(f"Audio error ({err}): {msg}")
 
     def _play_audio(self, local_path: str) -> None:
+        # Rebind to the CURRENT system default on every click. Qt caches the
+        # output device when the audio backend initialises, so a user who
+        # switches devices mid-session (user report 2026-12-27: afplay audible
+        # while the long-running app stayed silent) would otherwise keep writing
+        # into a stale device — e.g. idle AirPods left as default at launch.
+        device = QMediaDevices.defaultAudioOutput()
+        # QByteArray id → str cache key; PySide6's stubs type data() as
+        # memoryview but it is bytes at runtime (verified on 3.15/Qt 6.12).
+        device_key = cast("bytes", device.id().data()).decode("utf-8", "replace")
+        if not device.isNull() and (
+            self._audio_output is None or self._audio_output_device_id != device_key
+        ):
+            # Rebind only when the default actually changed; the player keeps
+            # ownership of the sink we hand it.
+            self._audio_output = QAudioOutput(device)
+            self._audio_output_device_id = device_key
+            self._audio_player.setAudioOutput(self._audio_output)
         self._audio_player.setSource(QUrl.fromLocalFile(local_path))
         self._audio_player.play()
 
