@@ -1,5 +1,5 @@
 [project]
-name = "ai-dictionary"
+name = "vocabloom"
 version = "0.1.0"
 description = "Offline-first English-Chinese dictionary and learning application with a managed local LLM."
 readme = "README.md"

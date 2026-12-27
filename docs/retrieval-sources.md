@@ -10,7 +10,7 @@
   missing page: `missing: true` marker). Unit tests use httpx MockTransport —
   CI never touches the network.
 - **User agent**: stable identifier per Wikimedia UA policy —
-  `AI-Dictionary/0.1-dev (offline-first local dictionary; bounded lookup tool)`
+  `Vocabloom/0.1-dev (offline-first local dictionary; bounded lookup tool)`
   — enforced at request level regardless of client configuration.
 - **License / attribution**: Wiktionary content is CC BY-SA 4.0. Every result
   synthesised from retrieved evidence carries attribution in its caveat: entry

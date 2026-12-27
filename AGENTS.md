@@ -1,4 +1,4 @@
-# AGENTS.md — AI Dictionary repository guide
+# AGENTS.md — Vocabloom repository guide
 
 Authoritative specification: `plans/PLAN-V1.md`. Project memory: `.memory/`.
 

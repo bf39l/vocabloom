@@ -101,7 +101,7 @@ async def test_fetch_positive_parses_evidence_record() -> None:
     url = str(seen[0].url)
     assert url.startswith(WIKTIONARY_EN.api_base_url)
     assert "titles=enshittification" in url
-    assert seen[0].headers["user-agent"].startswith("AI-Dictionary/")
+    assert seen[0].headers["user-agent"].startswith("Vocabloom/")
 
 
 def _missing_handler(request: httpx.Request) -> httpx.Response:

@@ -1,4 +1,4 @@
-# AI Dictionary
+# Vocabloom
 
 Offline-first English–Chinese dictionary and learning application with a managed
 local LLM. Working title; see `plans/PLAN-V1.md` for the full V1 specification.

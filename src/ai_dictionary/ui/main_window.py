@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from ai_dictionary.application.rewrite import REWRITE_TONES
+from ai_dictionary.application.settings import APP_DISPLAY_NAME
 from ai_dictionary.bootstrap import ApplicationServices
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
 from ai_dictionary.domain.models import (
@@ -331,7 +332,7 @@ class MainWindow(QMainWindow):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("AI Dictionary")
+        self.setWindowTitle(APP_DISPLAY_NAME)
         # Field feedback 2026-12-26: the old 640×520 default hid Settings-tab
         # content; larger default + a real minimum keep everything reachable.
         # 720 default: the expandable process log (+~130 px) must not squeeze

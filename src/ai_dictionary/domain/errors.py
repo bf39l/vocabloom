@@ -6,7 +6,7 @@ invalid model output without string matching (plan §6).
 
 
 class AiDictionaryError(Exception):
-    """Base class for all AI Dictionary errors."""
+    """Base class for all Vocabloom errors."""
 
 
 class InvalidQueryError(AiDictionaryError):

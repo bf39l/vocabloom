@@ -127,7 +127,7 @@ def build_lexicon_notice(metadata: dict[str, str], *, stamp: str, entry_count: i
         "| MIT (repo), © 2025 Linwei (skywind3000) "
         f"| `{ec_sha}` |"
     )
-    return f"""# Lexical pack notice — AI Dictionary release {stamp}
+    return f"""# Lexical pack notice — Vocabloom release {stamp}
 
 This directory contains the lexical pack (``lexicon.sqlite``), a derived work
 distributed under the Creative Commons Attribution-ShareAlike 4.0 International
@@ -172,7 +172,7 @@ def build_third_party_notices(
     model: ModelProfile, *, runtime_version: str, dataset_version: str, stamp: str
 ) -> str:
     """Archive-root attribution for bundled AND downloadable components (§14)."""
-    return f"""# Third-party notices — AI Dictionary release {stamp}
+    return f"""# Third-party notices — Vocabloom release {stamp}
 
 ## Model weights (user-initiated download — NOT bundled)
 
@@ -232,7 +232,7 @@ terms are in each package's metadata within the synced environment (`uv sync`).
 
 
 def write_install_txt(stamp: str) -> str:
-    return f"""AI Dictionary {stamp} — installation instructions (macOS arm64)
+    return f"""Vocabloom {stamp} — installation instructions (macOS arm64)
 
 This archive is a self-contained, checkout-style release: application source,
 the pinned llama.cpp inference runtime and the CC BY-SA lexical pack ship

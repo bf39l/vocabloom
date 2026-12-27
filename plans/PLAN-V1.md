@@ -1,8 +1,8 @@
-# AI Dictionary — V1 implementation plan
+# Vocabloom — V1 implementation plan
 
 **Date:** 2026-12-24  
 **Status:** Proposed specification for implementation  
-**Working title:** AI Dictionary (name to be decided)  
+**Name:** Vocabloom (decided 2026-12-27 — see docs/adr/0004-app-name-vocabloom.md; storage identity keys stay frozen there)  
 **Primary development platform:** macOS Apple Silicon (MacBook Pro M5 Max, 36 GB)  
 **Release targets:** macOS, Windows x64, Linux x64
 

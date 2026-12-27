@@ -34,7 +34,7 @@ from ai_dictionary.domain.models import (
 from ai_dictionary.infrastructure.retrieval.registry import WIKTIONARY_EN, SourceEntry
 
 #: Stable user agent per Wikimedia UA policy — identifies the app and purpose.
-USER_AGENT = "AI-Dictionary/0.1-dev (offline-first local dictionary; bounded lookup tool)"
+USER_AGENT = "Vocabloom/0.1-dev (offline-first local dictionary; bounded lookup tool)"
 
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 

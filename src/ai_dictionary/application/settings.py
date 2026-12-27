@@ -16,8 +16,12 @@ from pathlib import Path
 
 from platformdirs import user_data_dir
 
+#: Storage identity keys — FROZEN (ADR-0004): they key the platformdirs
+#: user-data location; renaming them would orphan existing installs.
 APP_NAME: str = "ai-dictionary"
 APP_AUTHOR: str = "AI Dictionary"
+#: Product name shown to users (ADR-0004).
+APP_DISPLAY_NAME: str = "Vocabloom"
 
 
 @dataclass(frozen=True, slots=True)
