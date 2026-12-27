@@ -171,6 +171,9 @@ class LookupWorker(QObject):
     favourites_updated = Signal(object)
     #: Validation feedback for label/favourite mutations (ADR-0003).
     favourites_error = Signal(str)
+    #: Background usage examples for a verified dictionary hit (ADR-0005):
+    #: (headword, tuple[Example, ...]) — empty tuple means unavailable/failed.
+    examples_ready = Signal(str, object)
     #: Lazy lexical detail for an expanded favourites row:
     #: (headword, language value, tuple[LexicalEntry, ...]) — empty tuple means
     #: the bundled pack has no entry (honest "no result", never fabricated).
@@ -351,6 +354,14 @@ class LookupWorker(QObject):
         result_json: str | None = None,
     ) -> None:
         self._schedule_coro(self._add_favourite(headword, language, label_id, result_json))
+
+    def request_examples(self, headword: str) -> None:
+        """Kick off background example generation after a dictionary hit."""
+        self._schedule_coro(self._run_examples(headword))
+
+    async def _run_examples(self, headword: str) -> None:
+        examples = await self._coordinator.generate_examples(headword)
+        self.examples_ready.emit(headword, examples)
 
     def load_favourite_detail(self, headword: str, language_value: str) -> None:
         """Fetch lexical detail for an expanded favourites row (lazy, cached UI-side)."""

@@ -65,6 +65,10 @@ REWRITE_SYSTEM_PROMPT_V5 = (
 #: unusual — 4096 leaves room for reasoning plus the JSON answer.
 REWRITE_MAX_OUTPUT_TOKENS = 4096
 
+#: Bounded budget for the background usage-example task (ADR-0005): a handful
+#: of short bilingual sentences; deliberation is OFF for this task.
+EXAMPLES_MAX_OUTPUT_TOKENS = 1024
+
 
 @functools.cache
 def _load_template(name: str) -> Template:
@@ -105,6 +109,22 @@ class PromptEngine:
             system_prompt=SYSTEM_PROMPT_V1,
             user_prompt=user_prompt,
             max_output_tokens=LOOKUP_MAX_OUTPUT_TOKENS,
+        )
+
+    def render_examples(self, *, term: str, target_language: Language) -> GenerationRequest:
+        """Build the background usage-example request (ADR-0005).
+
+        Monolingual-source task: examples are anchored on an English headword,
+        so no source direction is fabricated in the cache key.
+        """
+        user_prompt = _load_template("dictionary/examples_v1.txt").substitute(
+            term=term,
+            target_language=str(target_language),
+        )
+        return GenerationRequest(
+            system_prompt=SYSTEM_PROMPT_V1,
+            user_prompt=user_prompt,
+            max_output_tokens=EXAMPLES_MAX_OUTPUT_TOKENS,
         )
 
     def render_translation(

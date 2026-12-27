@@ -1,13 +1,19 @@
 """Lookup coordinator behaviour: lexical-first, honest failures, cancellation."""
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
 from ai_dictionary.application.lookup import LookupCoordinator, normalize_query
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import InvalidQueryError
-from ai_dictionary.domain.models import ModelExampleDraft, ModelLookupDraft, ModelSenseDraft
+from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
+from ai_dictionary.domain.models import (
+    ModelExampleDraft,
+    ModelExamplesDraft,
+    ModelLookupDraft,
+    ModelSenseDraft,
+)
 from ai_dictionary.testing.fakes import (
     DEMO_ENTRIES,
     FakeLLMProvider,
@@ -170,3 +176,69 @@ class TestCancellation:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+class TestUsageExamples:
+    """ADR-0005 background example enrichment: honest, cached, never invented."""
+
+    def _cached_coordinator(
+        self, tmp_path: Path, provider: FakeLLMProvider | None
+    ) -> LookupCoordinator:
+        from ai_dictionary.application.cache import CacheContext
+        from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
+
+        repo = AppStateRepository(tmp_path / "app.sqlite")
+        return LookupCoordinator(
+            lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+            provider=provider,
+            lookup_cache=repo,
+            cache_context=CacheContext(
+                model_fingerprint="fake",
+                prompt_version="v1",
+                schema_version=1,
+                dataset_version="dev-test",
+            ),
+        )
+
+    async def test_no_provider_returns_empty(self) -> None:
+        coordinator = _coordinator(provider=None)
+        assert await coordinator.generate_examples("resilient") == ()
+
+    async def test_generates_then_serves_from_cache(self, tmp_path: Path) -> None:
+        provider = FakeLLMProvider(
+            examples=(
+                ModelExamplesDraft(
+                    examples=(
+                        ModelExampleDraft(
+                            english="She stayed resilient after the setback.",
+                            chinese="她在挫折之后依然保持韧性。",
+                        ),
+                    )
+                ),
+            )
+        )
+        coordinator = self._cached_coordinator(tmp_path, provider)
+
+        first = await coordinator.generate_examples("resilient")
+        assert len(first) == 1
+        assert first[0].generated is True
+        assert "resilient" in first[0].english.lower()
+
+        # Second call replays from cache: the provider is not touched again.
+        second = await coordinator.generate_examples("resilient")
+        assert [e.english for e in second] == [e.english for e in first]
+        assert len(provider.calls) == 1
+
+    async def test_provider_error_is_honest_and_uncached(self, tmp_path: Path) -> None:
+        provider = FakeLLMProvider(error=ProviderError("boom"))
+        coordinator = self._cached_coordinator(tmp_path, provider)
+
+        assert await coordinator.generate_examples("resilient") == ()
+        # Failure never caches: a retry actually calls the provider again.
+        assert await coordinator.generate_examples("resilient") == ()
+        assert len(provider.calls) == 2
+
+    async def test_empty_draft_yields_nothing(self, tmp_path: Path) -> None:
+        provider = FakeLLMProvider(examples=(ModelExamplesDraft(),))
+        coordinator = self._cached_coordinator(tmp_path, provider)
+        assert await coordinator.generate_examples("resilient") == ()

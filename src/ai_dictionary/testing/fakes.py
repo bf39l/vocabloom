@@ -21,6 +21,7 @@ from ai_dictionary.domain.errors import (
 from ai_dictionary.domain.models import (
     GenerationRequest,
     LexicalEntry,
+    ModelExamplesDraft,
     ModelLookupDraft,
     TranslationDraft,
 )
@@ -117,10 +118,12 @@ class FakeLLMProvider:
         *,
         drafts: tuple[ModelLookupDraft, ...] = (ModelLookupDraft(),),
         delay_seconds: float = 0.0,
+        examples: tuple[ModelExamplesDraft, ...] = (),
         error: Exception | None = None,
     ) -> None:
         if not drafts:
             raise ValueError("FakeLLMProvider requires at least one draft")
+        self._examples = examples or (ModelExamplesDraft(),)
         self._drafts = drafts
         self._delay_seconds = delay_seconds
         self._error = error
@@ -133,8 +136,12 @@ class FakeLLMProvider:
             await asyncio.sleep(self._delay_seconds)
         if self._error is not None:
             raise self._error
+        if response_model is ModelExamplesDraft:
+            draft = self._examples[min(len(self.calls) - 1, len(self._examples) - 1)]
+            return cast(T, draft)
         if response_model is not ModelLookupDraft:
-            # The fake only understands lookup drafts; anything else is a test bug.
+            # The fake only understands lookup/examples drafts; anything else
+            # is a test bug.
             raise TypeError(f"FakeLLMProvider cannot produce {response_model.__name__}")
         draft = self._drafts[min(len(self.calls) - 1, len(self._drafts) - 1)]
         return cast(T, draft)

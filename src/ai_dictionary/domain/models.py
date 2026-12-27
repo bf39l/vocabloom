@@ -311,6 +311,12 @@ class ModelSenseDraft(DomainModel):
     usage_note: str | None = Field(default=None, max_length=300)
 
 
+class ModelExamplesDraft(DomainModel):
+    """Validated structured output for the background examples task (ADR-0005)."""
+
+    examples: tuple[ModelExampleDraft, ...] = Field(default=(), max_length=5)
+
+
 class ModelExampleDraft(DomainModel):
     """An original illustrative example proposed by the model."""
 

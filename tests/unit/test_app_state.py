@@ -58,6 +58,7 @@ def test_app_migrations_are_separate_from_lexicon_pack() -> None:
         # 005: favourite label trees (ADR-0003).
         "005_favourite_labels.sql",
         "006_favourite_result_snapshot.sql",
+        "007_lookup_cache_examples_kind.sql",
     ]
     # App-state migrations must never create lexicon-pack tables.
     assert not any("CREATE TABLE IF NOT EXISTS entries" in m.sql for m in app)

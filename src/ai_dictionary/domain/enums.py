@@ -38,3 +38,5 @@ class CacheKind(StrEnum):
     OFFLINE = "offline"
     GROUNDED = "grounded"
     AI_ONLY = "ai_only"
+    #: Background usage-example enrichment (ADR-0005).
+    EXAMPLES = "examples"

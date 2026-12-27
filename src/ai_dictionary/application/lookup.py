@@ -34,6 +34,7 @@ from ai_dictionary.domain.models import (
     HistoryRecord,
     LexicalEntry,
     LookupResult,
+    ModelExamplesDraft,
     ModelLookupDraft,
     Origin,
     Sense,
@@ -88,6 +89,52 @@ class LookupCoordinator:
         self._fetcher = fetcher
         self._evidence_cache = evidence_cache
         self._retrieval_policy = retrieval_policy
+
+    async def generate_examples(self, headword: str) -> tuple[Example, ...]:
+        """Background usage-example enrichment (ADR-0005).
+
+        Honest empty tuple on every failure mode: no backend, cache unavailable,
+        provider error or invalid model output. Never cached failures; never
+        invented examples presented as lexical content.
+        """
+        if self._provider is None:
+            return ()
+        normalized = headword.strip()
+        if not normalized:
+            return ()
+
+        cache_key: str | None = None
+        if self._lookup_cache is not None and self._cache_context is not None:
+            cache_key = compute_cache_key(
+                task="lookup_examples",
+                query_norm=normalized.casefold(),
+                target_language=Language.ZH_HANS,
+                context=self._cache_context,
+            )
+            cached_json = await self._lookup_cache.get_cached_lookup(cache_key)
+            if cached_json is not None:
+                draft = ModelExamplesDraft.model_validate_json(cached_json)
+                return tuple(
+                    Example(english=e.english, chinese=e.chinese, generated=True)
+                    for e in draft.examples
+                )
+
+        request = self._prompts.render_examples(term=normalized, target_language=Language.ZH_HANS)
+        try:
+            draft = await self._provider.generate(request, ModelExamplesDraft)
+        except InvalidModelOutputError, ProviderError:
+            return ()
+        if not draft.examples:
+            return ()
+
+        examples = tuple(
+            Example(english=e.english, chinese=e.chinese, generated=True) for e in draft.examples
+        )
+        if cache_key is not None and self._lookup_cache is not None:
+            await self._lookup_cache.cache_lookup(
+                cache_key, draft.model_dump_json(), CacheKind.EXAMPLES
+            )
+        return examples
 
     async def lookup(
         self,
