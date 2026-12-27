@@ -93,15 +93,17 @@ def test_verify_failure_gives_explicit_feedback(qtbot: QtBot, tmp_path: Path) ->
     window.close()
 
 
-def test_settings_tab_scrollable_and_window_has_minimum(qtbot: QtBot, tmp_path: Path) -> None:
-    """Field feedback: Settings content was unreachable at the old 640×520."""
+def test_settings_window_scrollable_and_main_has_minimum(qtbot: QtBot, tmp_path: Path) -> None:
+    """Field feedback: Settings content was unreachable at the old 640×520.
+
+    ADR-0006 moved Settings into its own window; the scrollability guarantee
+    travels with it.
+    """
     window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
 
-    settings_index = next(
-        i for i in range(window._tabs.count()) if window._tabs.tabText(i) == "Settings"
-    )
-    assert isinstance(window._tabs.widget(settings_index), QScrollArea)
+    scrolls = [w for w in window._settings_window.findChildren(QScrollArea)]
+    assert any(s.widgetResizable() for s in scrolls)
     minimum = window.minimumSize()
     assert minimum.width() >= 720
     assert minimum.height() >= 540

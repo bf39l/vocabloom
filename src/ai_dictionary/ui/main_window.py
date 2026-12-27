@@ -10,17 +10,26 @@ fetched/AI result is never presented as verified dictionary data.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import cast
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QColor, QPalette, QTextCursor
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QColor,
+    QKeySequence,
+    QPalette,
+    QTextCursor,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -779,10 +788,31 @@ class MainWindow(QMainWindow):
         self._tabs.addTab(translate_tab, "Translate")
         self._tabs.addTab(compose_tab, "Compose")
         self._tabs.addTab(favourites_tab, "Favourites")
+        # ADR-0006: Settings leaves the tab bar for a dedicated window opened
+        # from the product menu (⌘, on macOS / Ctrl+, elsewhere). Built once at
+        # startup so worker signals keep feeding it without rebuilds.
         settings_scroll = QScrollArea(self)
         settings_scroll.setWidgetResizable(True)
         settings_scroll.setWidget(settings_inner)
-        self._tabs.addTab(settings_scroll, "Settings")
+        self._settings_window = QDialog(self)
+        self._settings_window.setWindowTitle(f"{APP_DISPLAY_NAME} — Settings")
+        self._settings_window.resize(760, 680)
+        dialog_layout = QVBoxLayout(self._settings_window)
+        dialog_layout.setContentsMargins(0, 0, 0, 0)
+        dialog_layout.addWidget(settings_scroll)
+
+        menubar = self.menuBar()
+        app_menu = menubar.addMenu(APP_DISPLAY_NAME)
+        self._settings_action = QAction("Settings…", self)
+        # Explicit per-platform literals: Qt's StandardKey.Preferences is not
+        # deterministic across platforms/versions (ADR-0006).
+        if sys.platform == "darwin":
+            self._settings_action.setShortcut(QKeySequence("Cmd+,"))
+        else:
+            self._settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        self._settings_action.triggered.connect(self._open_settings_window)
+        app_menu.addAction(self._settings_action)
+
         self.setCentralWidget(self._tabs)
 
         self._search_edit.returnPressed.connect(self._on_search)
@@ -1064,6 +1094,11 @@ class MainWindow(QMainWindow):
         self._translate_log.append(f"Translation result: {label}")
         # Keep the Translate tab's history panel current without manual refresh.
         self._worker.refresh_app_state()
+
+    def _open_settings_window(self) -> None:
+        self._settings_window.show()
+        self._settings_window.raise_()
+        self._settings_window.activateWindow()
 
     def _on_copy_translation(self) -> None:
         QApplication.clipboard().setText(self._translate_output.toPlainText())
