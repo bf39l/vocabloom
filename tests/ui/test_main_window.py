@@ -918,3 +918,40 @@ def test_bookmark_export_import_buttons_present(qtbot: QtBot, tmp_path: Path) ->
     assert "Export…" in texts
     assert "Import Anki notes…" in texts
     window.close()
+
+
+def test_import_uses_typed_fallback_label(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Anki plain-text exports carry no deck info; a typed fallback label must
+    # create the chain for every imported row (user workflow 2026-12-28).
+    from vocabloom.ui import main_window as mw
+
+    source = tmp_path / "English__Gaming.txt"
+    source.write_text(
+        "#separator:tab\n#html:true\nhello\tback<br>text\tagreeting\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        mw.QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(source), ""))
+    )
+
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES), provider=None, app_state=app_state
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+    window._import_fallback_edit.setText("English/Gaming")
+
+    window._on_import_bookmarks()
+    qtbot.waitUntil(
+        lambda: any(label.name == "Gaming" for label in asyncio.run(app_state.list_labels())),
+        timeout=5000,
+    )
+    items = asyncio.run(app_state.list_favourites())
+    assert len(items) == 1 and items[0].headword == "hello"
+    labels = {label.name: label for label in asyncio.run(app_state.list_labels())}
+    assert labels["Gaming"].parent_id == labels["English"].id
+    # HTML back-field stored as safe plain text.
+    assert "<br>" not in (items[0].note or "") and "back" in (items[0].note or "")
+    window.close()

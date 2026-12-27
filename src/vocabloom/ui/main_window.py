@@ -599,6 +599,13 @@ class MainWindow(QMainWindow):
         # JSON and CSV out; Anki notes-in-plain-text back in.
         self._export_bookmarks_button = QPushButton("Export…", self)
         self._import_bookmarks_button = QPushButton("Import Anki notes…", self)
+        # Explicit fallback label for files whose deck info is absent (Anki's
+        # plain-text export omits decks); placeholder hints from the filename,
+        # value only ever comes from what the user types.
+        self._import_fallback_edit = QLineEdit(self)
+        self._import_fallback_edit.setPlaceholderText(
+            "Fallback label for files without deck info (e.g. English/Gaming)"
+        )
         for button in (
             self._new_label_button,
             self._rename_label_button,
@@ -607,6 +614,7 @@ class MainWindow(QMainWindow):
             self._import_bookmarks_button,
         ):
             label_buttons_row.addWidget(button)
+        label_buttons_row.addWidget(self._import_fallback_edit)
         label_buttons_row.addStretch(1)
 
         # Inline label editor — no modal dialogs anywhere (field-verified failure
@@ -1278,7 +1286,13 @@ class MainWindow(QMainWindow):
         )
         if not choice:
             return
-        self._worker.import_anki_notes(choice)
+        # Hint only: derive a placeholder from the filename convention
+        # (English__Gaming.txt → English/Gaming); never applied unless typed.
+        stem = Path(choice).stem.replace("__", "/")
+        self._import_fallback_edit.setPlaceholderText(
+            f"Fallback label for files without deck info (e.g. {stem})"
+        )
+        self._worker.import_anki_notes(choice, self._import_fallback_edit.text())
 
     def _open_settings_window(self) -> None:
         self._settings_window.show()

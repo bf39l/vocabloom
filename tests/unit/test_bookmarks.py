@@ -139,3 +139,17 @@ class TestDeckFallbackAndRoundTrip:
         # Chain already exists ⇒ reused, not duplicated.
         assert leaf == gaming
         assert note == "greeting"
+
+
+class TestFallbackLabelResolution:
+    def test_file_deck_info_wins_over_fallback(self) -> None:
+        from vocabloom.application.bookmarks import resolve_deck_segments
+
+        assert resolve_deck_segments(("a", "b"), "x/y") == ("a", "b")
+
+    def test_fallback_applies_only_when_absent(self) -> None:
+        from vocabloom.application.bookmarks import resolve_deck_segments
+
+        assert resolve_deck_segments((), "English/Gaming") == ("English", "Gaming")
+        assert resolve_deck_segments((), "") == ()
+        assert resolve_deck_segments((), None) == ()

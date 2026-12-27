@@ -152,6 +152,20 @@ async def ensure_label_chain(store: AppStateRepository, segments: tuple[str, ...
     return parent
 
 
+def resolve_deck_segments(segments: tuple[str, ...], fallback_label: str | None) -> tuple[str, ...]:
+    """File deck info wins; an explicit user fallback applies only when absent.
+
+    The fallback is never guessed from filenames — the user types it (the UI
+    offers a placeholder hint), so imports stay predictable.
+    """
+    if segments:
+        return segments
+    if not fallback_label or not fallback_label.strip():
+        return ()
+    parts = [seg.strip() for seg in re.split(r"[/::]+", fallback_label) if seg.strip()]
+    return tuple(parts)
+
+
 def _parse_column_directive(directive: str) -> int | None:
     try:
         return int(directive.split(":", 1)[1].strip()) - 1

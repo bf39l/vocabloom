@@ -27,6 +27,7 @@ from PySide6.QtCore import QObject, QThread, Signal
 from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.bookmarks import (
     AnkiNotesImportError,
+    resolve_deck_segments,
     ensure_label_chain,
     export_csv,
     export_json,
@@ -442,10 +443,10 @@ class LookupWorker(QObject):
         except Exception as exc:  # honest failure line; never a silent stall
             self.bookmark_feedback.emit(f"Bookmark export failed: {exc}")
 
-    def import_anki_notes(self, path_str: str) -> None:
-        self._schedule_coro(self._run_import_anki_notes(Path(path_str)))
+    def import_anki_notes(self, path_str: str, fallback_label: str = "") -> None:
+        self._schedule_coro(self._run_import_anki_notes(Path(path_str), fallback_label))
 
-    async def _run_import_anki_notes(self, path: Path) -> None:
+    async def _run_import_anki_notes(self, path: Path, fallback_label: str = "") -> None:
         if self._app_state is None:
             self.bookmark_feedback.emit("Import unavailable: no user-state storage")
             return
@@ -461,7 +462,8 @@ class LookupWorker(QObject):
                 "default) — bookmarks added without labels"
             )
         imported = skipped = 0
-        for headword, note, segments in rows:
+        for headword, note, raw_segments in rows:
+            segments = resolve_deck_segments(raw_segments, fallback_label)
             try:
                 label_id = await ensure_label_chain(self._app_state, segments)
                 await self._app_state.add_favourite(
