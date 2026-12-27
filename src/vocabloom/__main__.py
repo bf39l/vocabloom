@@ -224,13 +224,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             # consent, so online retrieval stays unavailable entirely.
             stored = asyncio.run(app_state.get_setting("retrieval_enabled", "0"))
             retrieval_policy = RetrievalPolicy(enabled=stored == "1")
+            # ADR-0007 consent is its own setting (one-time speaker-button prompt),
+            # deliberately NOT coupled to the web-evidence opt-in.
+            stored_audio = asyncio.run(app_state.get_setting("audio_enabled", "0"))
             fetcher = WiktionaryFetcher()
             # ADR-0007: pronunciation audio shares the §8 consent gate and the
             # persistent cache; storage-less mode leaves it None (honest empty).
             audio_coordinator = PronunciationCoordinator(
                 fetcher=PronunciationAudioFetcher(),
                 store=app_state,
-                policy=retrieval_policy,
+                policy=RetrievalPolicy(enabled=stored_audio == "1"),
                 audio_dir=default_app_paths().audio_dir,
             )
 

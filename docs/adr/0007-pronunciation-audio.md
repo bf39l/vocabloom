@@ -47,3 +47,15 @@ artifacts need no TTL.
 ## Related
 
 docs/retrieval-sources.md §"Registered source: Wikimedia Commons audio", plan §8, §12
+
+
+## Amendment 2026-12-27 (user decision): consent lives on the speaker button
+
+Stage A coupled audio to the web-evidence opt-in (`retrieval_enabled`), which made
+the feature invisible for users who never enabled web lookup (user report: "no
+button" on a verified hit). User chose instead: the 🔊 Pronounce button appears on
+every verified hit with NO network activity; the first click asks once ("Fetch
+pronunciation recordings … from Wikimedia Commons?"), and Yes persists
+`audio_enabled=1` in app settings. Decline ⇒ zero requests, zero persistence.
+Audio consent is deliberately its own setting — not coupled to web-evidence
+retrieval. The coordinator's policy gate remains as defense-in-depth.

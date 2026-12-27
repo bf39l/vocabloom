@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -947,8 +948,9 @@ class MainWindow(QMainWindow):
             origin.kind == EvidenceKind.LEXICON for origin in result.origins
         ):
             self._worker.request_examples(result.headword)
-            # ADR-0007: pronunciation clips (cached-first; consent-gated).
-            self._worker.request_pronunciations(result.headword, result.source_language.value)
+            # ADR-0007: speaker button first; the network fetch (and its
+            # one-time consent prompt) happens on click, never automatically.
+            self._render_pronounce_button(result.headword, result.source_language.value)
         # History/favourites panels refresh themselves after every completed
         # operation — a startup-only refresh left them stale (user report).
         self._worker.refresh_app_state()
@@ -1137,17 +1139,57 @@ class MainWindow(QMainWindow):
         self._worker.refresh_app_state()
         self._dictionary_log.append(f"Translation result: {label}")
 
+    def _clear_audio_row(self) -> None:
+        while self._audio_row.count():
+            item = self._audio_row.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
+
+    def _render_pronounce_button(self, headword: str, language_value: str) -> None:
+        """Single 🔊 button on every verified hit; consent prompt lives in the click."""
+        self._clear_audio_row()
+        if self._services.audio is None:
+            return  # demo/storage-less mode degrades honestly
+        button = QPushButton("🔊 Pronounce", self)
+        button.setToolTip("Play or download pronunciation recordings (Wikimedia Commons)")
+        button.clicked.connect(
+            lambda _checked=False, h=headword, lv=language_value: self._on_pronunciation_clicked(
+                h, lv
+            )
+        )
+        self._audio_row.addWidget(button)
+
+    def _on_pronunciation_clicked(self, headword: str, language_value: str) -> None:
+        audio = self._services.audio
+        if audio is not None and not audio.enabled:
+            answer = QMessageBox.question(
+                self,
+                "Download pronunciation?",
+                f'Fetch pronunciation recordings for "{headword}" from\n'
+                "Wikimedia Commons? Recordings are cached on this device.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            self._worker.set_audio_enabled(True)  # persists; one-time consent
+        self._worker.request_pronunciations(headword, language_value)
+
     def _on_pronunciations(self, headword: str, payload: object) -> None:
         """Render UK/US playback buttons for the current verified hit."""
         result = self._last_result
         if self._last_result_kind != "lookup" or result is None or result.headword != headword:
             return
         clips = cast("tuple[AudioClip, ...]", payload)
-        while self._audio_row.count():
-            item = self._audio_row.takeAt(0)
-            widget = item.widget() if item is not None else None
-            if widget is not None:
-                widget.deleteLater()
+        self._clear_audio_row()
+        if not clips:
+            # Honest empty state: no recordings exist (or fetch failed).
+            button = QPushButton("🔊 Pronounce", self)
+            button.setEnabled(False)
+            button.setToolTip("No pronunciation recordings found for this word")
+            self._audio_row.addWidget(button)
+            return
         for clip in clips:
             button = QPushButton(f"🔊 {clip.variant.upper()}", self)
             button.setToolTip(

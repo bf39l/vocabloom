@@ -808,3 +808,17 @@ audio=None (demo mode) degrades to no buttons, tested both ways.
 widget() needs a local-variable narrowing for pyright strict.
 
 Related: [[m3-status]], ADR-0007, stage-A entry above
+
+## Pronunciation consent surface (user decision 2026-12-27)
+
+**Why:** Stage A gated audio behind `retrieval_enabled` (§8 web-evidence opt-in);
+users who never enabled web lookup saw no speaker buttons at all ("no button" on a
+verified hello hit). Wiring was proven fine — the gate was the cause.
+
+**How to apply:** 🔊 Pronounce renders on every verified hit with zero network;
+first click shows a one-time QMessageBox (Yes persists `audio_enabled=1`, its own
+setting, NOT coupled to retrieval consent); decline ⇒ no request, no persistence.
+Coordinator policy gate kept as defense-in-depth. Tests: prompt-then-play,
+decline-makes-no-request, honest absence without coordinator.
+
+Related: ADR-0007 amendment, stage-A/B entries above

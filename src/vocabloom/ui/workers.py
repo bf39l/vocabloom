@@ -309,6 +309,18 @@ class LookupWorker(QObject):
         """§8 explicit opt-in/out; persists when storage exists."""
         self._schedule_coro(self._set_retrieval_enabled(enabled))
 
+    def set_audio_enabled(self, enabled: bool) -> None:
+        """ADR-0007 consent (one-time prompt); persists + flips the coordinator flag."""
+        self._schedule_coro(self._set_audio_enabled(enabled))
+
+    async def _set_audio_enabled(self, enabled: bool) -> None:
+        if self._app_state is not None:
+            await self._app_state.set_setting("audio_enabled", "1" if enabled else "0")
+        if self._audio is not None:
+            # Worker-loop mutation only — the coordinator reads this flag on
+            # the same loop (bridge rule; no cross-thread mutable state).
+            self._audio.set_enabled(enabled)
+
     # -- AI backend settings (ADR-0001) ------------------------------------------
 
     def set_ai_backend(self, backend: str) -> None:

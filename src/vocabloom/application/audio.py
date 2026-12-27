@@ -35,6 +35,15 @@ class PronunciationCoordinator:
         self._policy = policy
         self._audio_dir = audio_dir
 
+    @property
+    def enabled(self) -> bool:
+        """Consent state; the worker mutates it on its loop (bridge rule)."""
+        return self._policy is not None and self._policy.enabled
+
+    def set_enabled(self, value: bool) -> None:
+        if self._policy is not None:
+            self._policy.enabled = value
+
     async def pronunciations(self, headword: str, language: Language) -> tuple[AudioClip, ...]:
         """Cached clips first; honest empty tuple when unavailable or unverified."""
         if self._fetcher is None or self._store is None:

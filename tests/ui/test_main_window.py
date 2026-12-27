@@ -14,6 +14,7 @@ import asyncio
 from pathlib import Path
 from typing import TypeVar, cast
 
+import pytest
 from pydantic import BaseModel
 from pytestqt.qtbot import QtBot
 
@@ -735,22 +736,34 @@ def test_resolve_direction_script_guard() -> None:
 
 
 class _StubAudioCoordinator:
-    """ADR-0007 test double: returns canned clips, records calls."""
+    """ADR-0007 test double: returns canned clips, records calls + consent."""
 
-    def __init__(self, clips: tuple[object, ...]) -> None:
+    def __init__(self, clips: tuple[object, ...], *, enabled: bool = False) -> None:
         self._clips = clips
         self.calls: list[str] = []
+        self.enabled = enabled
+
+    def set_enabled(self, value: bool) -> None:
+        self.enabled = value
 
     async def pronunciations(self, headword: str, language: object) -> tuple[object, ...]:
         self.calls.append(headword)
         return self._clips
 
 
-def test_pronunciation_buttons_render_and_play(qtbot: QtBot, tmp_path: Path) -> None:
-    # ADR-0007 stage B: verified hits show UK/US playback buttons carrying the
-    # per-file license attribution; clicking loads the cached file.
+def _pronounce_button(window: MainWindow) -> QPushButton | None:
+    return next((b for b in window.findChildren(QPushButton) if b.text().startswith("🔊")), None)
+
+
+def test_pronunciation_consent_prompt_then_play(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ADR-0007 consent flow: speaker button appears on verified hits WITHOUT
+    # network; first click asks once (Yes persists), then clips render with
+    # per-file license attribution and play from the cached file.
     from vocabloom.bootstrap import build_services
     from vocabloom.domain.models import AudioClip
+    from vocabloom.ui import main_window as mw
 
     audio_file = tmp_path / "en-uk-hello.ogg"
     audio_file.write_bytes(b"OGGS")
@@ -778,18 +791,78 @@ def test_pronunciation_buttons_render_and_play(qtbot: QtBot, tmp_path: Path) -> 
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
 
+    # Button visible immediately; NO fetch happened yet (consent gate).
+    button = _pronounce_button(window)
+    assert button is not None
+    assert button.text() == "🔊 Pronounce"
+    qtbot.wait(150)
+    assert stub.calls == []
+
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        mw.QMessageBox,
+        "question",
+        staticmethod(
+            lambda *a: (
+                (prompts.append(str(a[2])) if len(a) > 2 else None)
+                or mw.QMessageBox.StandardButton.Yes
+            )
+        ),
+    )
+    button.click()
     qtbot.waitUntil(lambda: len(stub.calls) == 1, timeout=5000)
+    assert prompts
+    assert "resilient" in prompts[0]
+
+    # Consent persisted + per-variant buttons with license attribution.
+    stored = asyncio.run(app_state.get_setting("audio_enabled", "0"))
+    assert stored == "1"
     qtbot.waitUntil(
-        lambda: any(b.text().startswith("🔊") for b in window.findChildren(QPushButton)),
+        lambda: any(b.text() == "🔊 UK" for b in window.findChildren(QPushButton)),
         timeout=5000,
     )
-    button = next(b for b in window.findChildren(QPushButton) if b.text().startswith("🔊"))
-    assert "CC BY 3.0 us" in button.toolTip()
+    uk = next(b for b in window.findChildren(QPushButton) if b.text() == "🔊 UK")
+    assert "CC BY 3.0 us" in uk.toolTip()
 
-    button.click()
+    uk.click()
     qtbot.wait(100)
     assert window._audio_player is not None
     assert audio_file.name in (window._audio_player.source().toString())
+    window.close()
+
+
+def test_pronunciation_consent_decline_makes_no_request(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vocabloom.bootstrap import build_services
+    from vocabloom.ui import main_window as mw
+
+    stub = _StubAudioCoordinator(())
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+        provider=None,
+        app_state=app_state,
+        audio=stub,  # type: ignore[arg-type]
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    monkeypatch.setattr(
+        mw.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: mw.QMessageBox.StandardButton.No),
+    )
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+    button = _pronounce_button(window)
+    assert button is not None
+    button.click()
+    qtbot.wait(200)
+    assert stub.calls == []  # decline ⇒ zero network, zero persistence
+    stored = asyncio.run(app_state.get_setting("audio_enabled", "0"))
+    assert stored != "1"
     window.close()
 
 
@@ -802,5 +875,5 @@ def test_no_audio_buttons_without_coordinator(qtbot: QtBot, tmp_path: Path) -> N
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
     qtbot.wait(200)
-    assert not any(b.text().startswith("🔊") for b in window.findChildren(QPushButton))
+    assert _pronounce_button(window) is None
     window.close()
