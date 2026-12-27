@@ -696,6 +696,34 @@ the UI suite until creation moved above dict_layout assembly).
 
 Related: [[m3-status]], ADR-0005, plan §11 amendment 2026-12-27i
 
+## Full package rename to vocabloom + repo dir move (user decision 2026-12-27)
+
+**Why:** User ordered full consistency: `uv run python -m vocabloom` must work and
+the checkout itself lives at ~/github/bf39l/vocabloom. This executes the chore
+ADR-0004 had deferred.
+
+**How to apply:** src/ai_dictionary → src/vocabloom (69 files rewritten: imports,
+files('vocabloom') resource lookups, scripts, CI paths, pyproject packages).
+Storage keys APP_NAME/APP_AUTHOR renamed to vocabloom/Vocabloom WITH a one-time
+legacy migration in default_app_paths() (_migrate_legacy_user_data moves the old
+platformdirs dir once; failure-tolerant; tested). Historical records (plans/, docs/
+adr/) keep their wording; ADR-0004 carries amendment 2.
+
+**Session state at move time:** repo dir renamed on disk; git clean at HEAD 26c9f4b;
+suite was 299 green ×3 immediately before the move and `-m vocabloom --demo` booted
+from the new path. The pi session's workspace root still pointed at the old path,
+so shell tools died mid-task.
+
+**RESOLVED 2026-12-27:** after reopening at the new directory, `uv sync` alone was
+NOT enough — `.venv/bin/*` script shebangs still named the dead llm-dict path
+("Failed to spawn: pytest"). Fix: `rm -rf .venv && uv sync --all-groups`. Verified
+afterwards from ~/github/bf39l/vocabloom: ruff + pyright clean, 299 green ×3, and
+BOTH launch paths boot (`uv run python -m vocabloom --demo` and the `vocabloom`
+console script). Lesson: moving a checkout invalidates venv script shebangs; a
+plain uv sync checks package metadata but does not rewrite them.
+
+Related: [[m3-status]], ADR-0004 amendment 2
+
 ## Bookmark rename + tab order (user decision 2026-12-27)
 
 **Why:** User renamed the favourites collection user-facing to "Bookmark" and
