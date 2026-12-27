@@ -248,5 +248,6 @@ def test_correction_note_precedes_translation_in_render() -> None:
         )
     )
     lines = rendered.splitlines()
-    assert any("typo" in line for line in lines)
-    assert lines.index(next(l for l in lines if "typo" in l)) < lines.index("你好，世界")
+    typo_lines = [line for line in lines if "typo" in line]
+    assert typo_lines
+    assert lines.index(typo_lines[0]) < lines.index("你好，世界")
