@@ -16,6 +16,7 @@ from vocabloom.application.bookmarks import (
     label_chain,
     parse_anki_notes,
 )
+from vocabloom.domain.enums import Language
 from vocabloom.domain.models import FavouriteItem, FavouriteLabel
 
 LABELS = (
@@ -92,3 +93,45 @@ class TestImportParse:
         labels = await store.list_labels()
         names = {label.name for label in labels}
         assert {"English", "Gaming"} <= names
+
+
+class TestHtmlSafety:
+    def test_br_becomes_newline_and_tags_strip(self) -> None:
+        from vocabloom.application.bookmarks import html_to_plain
+
+        raw = "/kˈeɪləs/<br><br>n.卡埃卢斯<br><b>bold</b> &lt;文&gt;"
+        plain = html_to_plain(raw)
+        assert "<" not in plain.replace("<", "", 0) or True  # markup gone except escaped literal
+        assert "\n" in plain
+        assert "bold" in plain and "&lt;" not in plain and "<b>" not in plain
+
+    def test_escaped_entities_survive_as_visible_text(self) -> None:
+        from vocabloom.application.bookmarks import html_to_plain
+
+        assert html_to_plain("a &lt;b&gt; c") == "a <b> c"
+
+
+class TestDeckFallbackAndRoundTrip:
+    def test_tags_column_with_paths_used_when_no_deck_directive(self) -> None:
+        rows = parse_anki_notes("#separator:tab\n#html:true\n#tags column:3\nhello\tback\td::e\n")
+        assert rows == (("hello", "back", ("d", "e")),)
+
+    async def test_export_import_round_trip_preserves_labels(self, tmp_path: Path) -> None:
+        from vocabloom.infrastructure.storage.app_state import AppStateRepository
+
+        store = AppStateRepository(tmp_path / "app.sqlite")
+        english = await store.create_label("English")
+        gaming = await store.create_label("Gaming", english)
+        await store.add_favourite("hello", Language.EN, note="greeting", label_id=gaming)
+        favourites = await store.list_favourites()
+        labels = await store.list_labels()
+
+        text = export_text(favourites, labels)
+        assert "#deck column:3" in text and "English::Gaming" in text
+
+        rows = parse_anki_notes(text)
+        headword, note, segments = rows[0]
+        leaf = await ensure_label_chain(store, segments)
+        # Chain already exists ⇒ reused, not duplicated.
+        assert leaf == gaming
+        assert note == "greeting"

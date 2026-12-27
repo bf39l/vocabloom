@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import csv
 import html
+import re
 import io
 import json
 from datetime import UTC, datetime
@@ -45,6 +46,23 @@ def label_chain(labels: tuple[FavouriteLabel, ...], label_id: int | None) -> tup
         chain.append(current.name)
         current = by_id.get(current.parent_id) if current.parent_id else None
     return tuple(reversed(chain))
+
+
+_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]*>")
+
+
+def html_to_plain(text: str) -> str:
+    """Convert Anki HTML fields to safe plain text (user request 2026-12-28).
+
+    <br> becomes a newline, any other markup is stripped and entities are
+    unescaped LAST so escaped literals like &lt;b&gt; survive as visible text.
+    Stored notes stay plain: the UI never renders them as rich text and export
+    re-escapes on the way out.
+    """
+    spaced = _BR_RE.sub("\n", text)
+    stripped = _TAG_RE.sub("", spaced)
+    return html.unescape(stripped).strip()
 
 
 def _esc(text: str) -> str:
@@ -134,6 +152,13 @@ async def ensure_label_chain(store: AppStateRepository, segments: tuple[str, ...
     return parent
 
 
+def _parse_column_directive(directive: str) -> int | None:
+    try:
+        return int(directive.split(":", 1)[1].strip()) - 1
+    except ValueError:
+        return None
+
+
 class AnkiNotesImportError(ValueError):
     """Honest failure for files that are not the supported notes export."""
 
@@ -149,6 +174,7 @@ def parse_anki_notes(
     lines = text.splitlines()
     separator = "\t"
     deck_column: int | None = None
+    tags_column: int | None = None
     index = 0
     while index < len(lines) and lines[index].startswith("#"):
         directive = lines[index]
@@ -163,6 +189,8 @@ def parse_anki_notes(
                 deck_column = int(directive.split(":", 1)[1].strip()) - 1
             except ValueError as exc:
                 raise AnkiNotesImportError(f"bad #deck directive: {directive}") from exc
+        elif lowered.startswith("#tags column:"):
+            tags_column = _parse_column_directive(directive)
         index += 1
 
     rows: list[tuple[str, str | None, tuple[str, ...]]] = []
@@ -173,12 +201,19 @@ def parse_anki_notes(
         headword = fields[0].strip()
         if not headword:
             continue
-        note = fields[1].strip() if len(fields) > 1 and fields[1].strip() else None
+        raw_note = fields[1].strip() if len(fields) > 1 else ""
+        note = html_to_plain(raw_note) or None
         deck_raw = (
             fields[deck_column].strip()
             if deck_column is not None and len(fields) > deck_column
             else ""
         )
+        if not deck_raw and tags_column is not None and len(fields) > tags_column:
+            # Fallback: Anki plain-text exports carry no deck column by default;
+            # users who tag notes with "::" paths get those mapped instead.
+            candidate = fields[tags_column].strip()
+            if "::" in candidate:
+                deck_raw = candidate
         segments = tuple(seg.strip() for seg in deck_raw.split("::") if seg.strip())
         rows.append((headword, note, segments))
     if not rows:

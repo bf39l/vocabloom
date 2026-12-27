@@ -455,6 +455,11 @@ class LookupWorker(QObject):
         except (OSError, AnkiNotesImportError) as exc:
             self.bookmark_feedback.emit(f"Bookmark import failed: {exc}")
             return
+        if not any(segments for _, _, segments in rows):
+            self.bookmark_feedback.emit(
+                "No deck info in file (Anki plain-text exports omit decks by "
+                "default) — bookmarks added without labels"
+            )
         imported = skipped = 0
         for headword, note, segments in rows:
             try:
