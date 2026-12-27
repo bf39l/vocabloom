@@ -117,10 +117,13 @@ def _flat_stylesheet(dark: bool) -> str:
         button_bg, text_fg = "#4C5052", "#BBBBBB"
         border, hover, press = "#565A5D", "#565A5D", "#404446"
         muted, accent, base_bg = "#8B9196", "#4B6EAF", "#2B2B2B"
+        divider = "#71767A"  # one step brighter than borders: field feedback
+        # asked for an OBVIOUS divide between compose messages.
     else:
         button_bg, text_fg = "#F6F8FA", "#1F2328"
         border, hover, press = "#D0D7DE", "#EBEFF3", "#DDE2E7"
         muted, accent, base_bg = "#656D76", "#0969DA", "#FFFFFF"
+        divider = "#B9C0C8"
     return f"""
 QPushButton {{
     background: {button_bg};
@@ -165,6 +168,11 @@ QTabBar::tab:selected {{
 QGroupBox {{ border: none; margin-top: 10px; }}
 QGroupBox::title {{ subcontrol-position: top left; color: {muted}; padding-left: 0px; }}
 QLabel[timeLabel="true"], QLabel[noteLabel="true"] {{ color: {muted}; }}
+QFrame[objectName="messageDivider"] {{
+    background: {divider};
+    border: none;
+    max-height: 1px;
+}}
 QFrame[objectName="thinkingPanel"] {{
     background: {"#33373A" if dark else "#F0F3F6"};
     border-radius: 6px;
@@ -323,6 +331,7 @@ class MainWindow(QMainWindow):
         # (plan §11 amendment 2026-12-27b). Live keys prevent the seed/live race:
         # a rewrite recorded before the first emission must not be seeded twice.
         self._compose_seeded = False
+        self._compose_message_count = 0
         self._clear_armed = False
         self._clear_timer: QTimer | None = None
         # ADR-0002: suppress macOS native focus rings (blue); keyboard focus is
@@ -974,6 +983,16 @@ class MainWindow(QMainWindow):
             note_label.setProperty("noteLabel", True)
             box.addWidget(note_label)
 
+        if self._compose_message_count and not assistant:
+            # Obvious divider between conversation turns (field feedback
+            # 2026-12-27): whitespace-only separation read as "no structure".
+            # Placed before user rows so a reply stays attached to its
+            # deliberation panel.
+            divider = QFrame(self._compose_host)
+            divider.setObjectName("messageDivider")
+            divider.setFrameShape(QFrame.Shape.HLine)
+            self._compose_column.insertWidget(self._compose_column.count() - 1, divider)
+        self._compose_message_count += 1
         self._compose_column.insertWidget(self._compose_column.count() - 1, row)
         self._compose_hint.setVisible(False)
 
@@ -1092,6 +1111,7 @@ class MainWindow(QMainWindow):
 
     def _clear_compose_conversation(self) -> None:
         self._compose_live_keys.clear()
+        self._compose_message_count = 0
         for index in range(self._compose_column.count() - 1, -1, -1):
             item = self._compose_column.itemAt(index)
             widget = item.widget() if item is not None else None
