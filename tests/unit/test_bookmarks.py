@@ -16,7 +16,6 @@ from vocabloom.application.bookmarks import (
     label_chain,
     parse_anki_notes,
 )
-from vocabloom.domain.enums import Language
 from vocabloom.domain.models import FavouriteItem, FavouriteLabel
 
 LABELS = (
@@ -52,7 +51,7 @@ class TestTextExport:
         assert lines[0] == "#separator:tab"
         assert lines[1] == "#html:true"
         assert lines[2] == "#deck column:3"
-        headword, back, deck = lines[3].split("\t")
+        headword, _back, deck = lines[3].split("\t")
         assert headword == "hello"
         assert deck == "English::Gaming"
 
@@ -88,7 +87,8 @@ class TestImportParse:
         store = AppStateRepository(tmp_path / "app.sqlite")
         first = await ensure_label_chain(store, ("English", "Gaming"))
         second = await ensure_label_chain(store, ("English", "Gaming"))
-        assert first is not None and first == second
+        assert first is not None
+        assert first == second
         labels = await store.list_labels()
         names = {label.name for label in labels}
         assert {"English", "Gaming"} <= names
