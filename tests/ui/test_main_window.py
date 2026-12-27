@@ -908,3 +908,13 @@ def test_audio_feedback_lines_reach_process_log(qtbot: QtBot, tmp_path: Path) ->
     qtbot.waitUntil(lambda: any("fetching" in line.lower() for line in feedback), timeout=5000)
     assert any("No pronunciation recordings found" in line for line in feedback)
     window.close()
+
+
+def test_bookmark_export_import_buttons_present(qtbot: QtBot, tmp_path: Path) -> None:
+    # User request 2026-12-28: interchange controls live on the Bookmark tab.
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+    texts = {b.text() for b in window.findChildren(QPushButton)}
+    assert "Export…" in texts
+    assert "Import Anki notes…" in texts
+    window.close()

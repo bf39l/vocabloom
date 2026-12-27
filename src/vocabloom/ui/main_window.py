@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Literal, cast
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -593,10 +595,16 @@ class MainWindow(QMainWindow):
         self._new_label_button = QPushButton("New label…", self)
         self._rename_label_button = QPushButton("Rename", self)
         self._delete_label_button = QPushButton("Delete", self)
+        # Bookmark interchange (user request 2026-12-28): Anki-compatible text,
+        # JSON and CSV out; Anki notes-in-plain-text back in.
+        self._export_bookmarks_button = QPushButton("Export…", self)
+        self._import_bookmarks_button = QPushButton("Import Anki notes…", self)
         for button in (
             self._new_label_button,
             self._rename_label_button,
             self._delete_label_button,
+            self._export_bookmarks_button,
+            self._import_bookmarks_button,
         ):
             label_buttons_row.addWidget(button)
         label_buttons_row.addStretch(1)
@@ -865,6 +873,9 @@ class MainWindow(QMainWindow):
         self._history_panel.clear_requested.connect(self._on_clear_all_history)
 
         self._new_label_button.clicked.connect(self._on_new_label)
+        self._export_bookmarks_button.clicked.connect(self._on_export_bookmarks)
+        self._import_bookmarks_button.clicked.connect(self._on_import_bookmarks)
+        self._worker.bookmark_feedback.connect(self._fav_log.append)
         self._rename_label_button.clicked.connect(self._on_rename_label)
         self._delete_label_button.clicked.connect(self._on_delete_label)
         self._label_ok_button.clicked.connect(self._on_label_editor_ok)
@@ -1244,6 +1255,30 @@ class MainWindow(QMainWindow):
             self._audio_player.setAudioOutput(self._audio_output)
         self._audio_player.setSource(QUrl.fromLocalFile(local_path))
         self._audio_player.play()
+
+    def _on_export_bookmarks(self) -> None:
+        choice, _filter = QFileDialog.getSaveFileName(
+            self,
+            "Export bookmarks",
+            "vocabloom-bookmarks.txt",
+            "Text (*.txt);;JSON (*.json);;CSV (*.csv)",
+        )
+        if not choice:
+            return
+        suffix = Path(choice).suffix.lower()
+        fmt = {".txt": "txt", ".json": "json", ".csv": "csv"}.get(suffix, "txt")
+        self._worker.export_bookmarks(fmt, choice)
+
+    def _on_import_bookmarks(self) -> None:
+        choice, _filter = QFileDialog.getOpenFileName(
+            self,
+            "Import Anki notes (plain text)",
+            "",
+            "Text (*.txt);;All files (*)",
+        )
+        if not choice:
+            return
+        self._worker.import_anki_notes(choice)
 
     def _open_settings_window(self) -> None:
         self._settings_window.show()

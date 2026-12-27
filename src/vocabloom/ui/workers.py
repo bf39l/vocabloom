@@ -20,10 +20,19 @@ import contextlib
 import threading
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from vocabloom.application.audio import PronunciationCoordinator
+from vocabloom.application.bookmarks import (
+    AnkiNotesImportError,
+    ensure_label_chain,
+    export_csv,
+    export_json,
+    export_text,
+    parse_anki_notes,
+)
 from vocabloom.application.lookup import LookupCoordinator
 from vocabloom.application.retrieval import RetrievalPolicy
 from vocabloom.application.rewrite import RewriteCoordinator
@@ -177,6 +186,8 @@ class LookupWorker(QObject):
     pronunciation_ready = Signal(str, object)
     #: Human-readable progress lines for the Dictionary process log (ADR-0007).
     audio_feedback = Signal(str)
+    #: Bookmark export/import progress + honest failures (user request 2026-12-28).
+    bookmark_feedback = Signal(str)
     #: Background usage examples for a verified dictionary hit (ADR-0005):
     #: (headword, tuple[Example, ...]) — empty tuple means unavailable/failed.
     examples_ready = Signal(str, object)
@@ -402,6 +413,64 @@ class LookupWorker(QObject):
         else:
             self.audio_feedback.emit(f"No pronunciation recordings found for '{headword}'")
         self.pronunciation_ready.emit(headword, clips)
+
+    # -- bookmarks export/import (user request 2026-12-28) -------------------------
+
+    def export_bookmarks(self, fmt: str, path_str: str) -> None:
+        self._schedule_coro(self._run_export_bookmarks(fmt, Path(path_str)))
+
+    async def _run_export_bookmarks(self, fmt: str, path: Path) -> None:
+        if self._app_state is None:
+            self.bookmark_feedback.emit("Export unavailable: no user-state storage")
+            return
+        try:
+            favourites = await self._app_state.list_favourites()
+            labels = await self._app_state.list_labels()
+            if fmt == "txt":
+                payload = export_text(favourites, labels)
+            elif fmt == "json":
+                payload = export_json(favourites, labels)
+            elif fmt == "csv":
+                payload = export_csv(favourites, labels)
+            else:
+                self.bookmark_feedback.emit(f"Unknown export format {fmt!r}")
+                return
+            await asyncio.to_thread(path.write_text, payload, encoding="utf-8")
+            self.bookmark_feedback.emit(
+                f"Exported {len(favourites)} bookmarks to {path.name} ({fmt})"
+            )
+        except Exception as exc:  # honest failure line; never a silent stall
+            self.bookmark_feedback.emit(f"Bookmark export failed: {exc}")
+
+    def import_anki_notes(self, path_str: str) -> None:
+        self._schedule_coro(self._run_import_anki_notes(Path(path_str)))
+
+    async def _run_import_anki_notes(self, path: Path) -> None:
+        if self._app_state is None:
+            self.bookmark_feedback.emit("Import unavailable: no user-state storage")
+            return
+        try:
+            text = await asyncio.to_thread(path.read_text, encoding="utf-8")
+            rows = parse_anki_notes(text)
+        except (OSError, AnkiNotesImportError) as exc:
+            self.bookmark_feedback.emit(f"Bookmark import failed: {exc}")
+            return
+        imported = skipped = 0
+        for headword, note, segments in rows:
+            try:
+                label_id = await ensure_label_chain(self._app_state, segments)
+                await self._app_state.add_favourite(
+                    headword, Language.EN, note=note, label_id=label_id
+                )
+                imported += 1
+            except Exception:  # duplicate headword or invalid label name: skip honestly
+                skipped += 1
+        self.bookmark_feedback.emit(
+            f"Imported {imported} bookmarks from {path.name}"
+            + (f", skipped {skipped} duplicates/invalid" if skipped else "")
+        )
+        # Already on the worker loop: await the refresh coroutine directly.
+        await self._refresh_app_state()
 
     def request_examples(self, headword: str) -> None:
         """Kick off background example generation after a dictionary hit."""
