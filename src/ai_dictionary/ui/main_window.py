@@ -168,7 +168,10 @@ QTabBar::tab:selected {{
     color: {text_fg};
     border-bottom: 2px solid {accent};
 }}
-QGroupBox {{ border: none; margin-top: 10px; }}
+/* Flat group boxes still need a reserved title strip: without the native
+   frame, content slides up under the muted title (field feedback
+   2026-12-27: "AI backend" overlapped its first row). */
+QGroupBox {{ border: none; margin-top: 8px; padding-top: 22px; }}
 QGroupBox::title {{ subcontrol-position: top left; color: {muted}; padding-left: 0px; }}
 QLabel[timeLabel="true"], QLabel[noteLabel="true"] {{ color: {muted}; }}
 QFrame[objectName="messageDivider"] {{
@@ -555,7 +558,7 @@ class MainWindow(QMainWindow):
         )
         retrieval_explanation.setWordWrap(True)
 
-        privacy_group = QGroupBox("Sources & privacy")
+        privacy_group = QGroupBox("Sources && privacy")  # escaped: literal '&'
         pg_layout = QVBoxLayout(privacy_group)
         pg_layout.addWidget(self._retrieval_checkbox)
         pg_layout.addWidget(retrieval_explanation)
