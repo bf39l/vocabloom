@@ -196,7 +196,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("AI Dictionary")
         # Field feedback 2026-12-26: the old 640×520 default hid Settings-tab
         # content; larger default + a real minimum keep everything reachable.
-        self.resize(880, 660)
+        # 720 default: the expandable process log (+~130 px) must not squeeze
+        # the conversation at rest (field feedback, 2026-12-27).
+        self.resize(880, 720)
         self.setMinimumSize(720, 540)
 
         self._services = services
@@ -306,7 +308,7 @@ class MainWindow(QMainWindow):
         # URLs but never carries source styling into prompts or cache keys.
         self._compose_input.setAcceptRichText(False)
         # Bounded composer height: the conversation owns the vertical space.
-        self._compose_input.setMaximumHeight(110)
+        self._compose_input.setMaximumHeight(90)
 
         self._tone_box = QComboBox(self)
         _TONE_LABELS = {
@@ -781,23 +783,25 @@ class MainWindow(QMainWindow):
         title.setFont(title_font)
         head_row.addWidget(title)
         head_row.addStretch(1)
-        if assistant:
-            copy_button = QPushButton("Copy", frame)
-
-            def _copy_bubble(
-                _checked: bool = False, t: str = text, b: QPushButton = copy_button
-            ) -> None:
-                QApplication.clipboard().setText(t)
-                self._flash_copied(b)
-
-            copy_button.clicked.connect(_copy_bubble)
-            head_row.addWidget(copy_button)
-        elif refine_text is not None:
+        if refine_text is not None:
             refine_button = QPushButton("Refine", frame)
             refine_button.clicked.connect(
                 lambda _checked=False, src=refine_text: self._load_into_composer(src)
             )
             head_row.addWidget(refine_button)
+        # Every bubble gets a one-click Copy (field feedback: QLabel bodies are
+        # mouse-selectable but have no context menu — selection alone was not
+        # discoverable enough).
+        copy_button = QPushButton("Copy", frame)
+
+        def _copy_bubble(
+            _checked: bool = False, t: str = text, b: QPushButton = copy_button
+        ) -> None:
+            QApplication.clipboard().setText(t)
+            self._flash_copied(b)
+
+        copy_button.clicked.connect(_copy_bubble)
+        head_row.addWidget(copy_button)
         box.addLayout(head_row)
 
         body = QLabel(text, frame)
@@ -928,6 +932,9 @@ class MainWindow(QMainWindow):
             return
         self._worker.clear_rewrites()
         self._clear_compose_conversation()
+        # Full view reset: the composer and status belong to the cleared output.
+        self._compose_input.clear()
+        self._compose_status.setText("")
 
     def _clear_compose_conversation(self) -> None:
         self._compose_live_keys.clear()
