@@ -13,6 +13,11 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+# pyright: reportPrivateUsage=false
+# The migration test deliberately reaches into settings internals (_migrate_
+# legacy_user_data, _LEGACY_APP_NAME) — that IS the unit under test.
+import pytest
+
 from vocabloom.application.settings import (
     AppPaths,
     resolve_lexicon_path,
