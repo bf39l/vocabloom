@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import cast
+from typing import Literal, cast
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import (
@@ -54,6 +54,7 @@ from ai_dictionary.application.settings import APP_DISPLAY_NAME
 from ai_dictionary.bootstrap import ApplicationServices
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
 from ai_dictionary.domain.models import (
+    Example,
     FavouriteItem,
     FavouriteLabel,
     FavouritesState,
@@ -218,6 +219,30 @@ QFrame[objectName="thinkingPanel"] {{
 """
 
 
+_HAN_RANGES = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF))
+
+
+def route_input(text: str) -> Literal["lookup", "translate"]:
+    """Smart-hybrid routing for the merged Lookup tab (ADR-0005).
+
+    Short non-CJK input is word-shaped → dictionary-first; sentence-like or
+    Han-containing input goes to the translation path. Pure function so the
+    heuristic is testable without Qt.
+    """
+    stripped = text.strip()
+    if not stripped:
+        return "lookup"
+    for start, end in _HAN_RANGES:
+        if any(start <= ord(ch) <= end for ch in stripped):
+            return "translate"
+    # Sentence punctuation, newlines or length all mean "not a headword".
+    if any(ch in stripped for ch in ".,!?;:") or "\n" in stripped:
+        return "translate"
+    if len(stripped.split()) > 3:
+        return "translate"
+    return "lookup"
+
+
 def _fit_combo_to_items(combo: QComboBox) -> None:
     """Size a combo so its dropdown popup renders every item fully.
 
@@ -361,6 +386,8 @@ class MainWindow(QMainWindow):
             keystore=services.keystore,
             on_close=on_close,
         )
+        #: Which path produced the current result (favourites/examples gating).
+        self._last_result_kind: str | None = None
         # One request-ID space shared by lookups and translations (plan §11).
         self._next_request_id = 0
         self._current_request_id = -1
@@ -417,9 +444,11 @@ class MainWindow(QMainWindow):
         self._favourite_menu = QMenu(self)
         self._move_menu = QMenu(self)
         self._favourite_button.setEnabled(False)
+        self._cancel_translate_button = QPushButton("Cancel", self)
         action_row = QHBoxLayout()
         action_row.addWidget(self._copy_button)
         action_row.addWidget(self._favourite_button)
+        action_row.addWidget(self._cancel_translate_button)
         action_row.addStretch(1)
 
         self._status_label = QLabel("", self)
@@ -429,6 +458,11 @@ class MainWindow(QMainWindow):
         self._dict_history_panel = HistoryPanel("Lookup history", self)
         self._dictionary_log = ProcessLogPanel(self)
 
+        # ADR-0005: the merged Lookup tab keeps translation history as its own
+        # collapsible panel; the separate Translate tab's input/output/status/
+        # log widgets are gone — one input, one result area, one status line.
+        self._translate_history_panel = HistoryPanel("Translation history", self)
+
         dictionary_tab = QWidget(self)
         dict_layout = QVBoxLayout(dictionary_tab)
         dict_layout.addLayout(top_row)
@@ -437,45 +471,8 @@ class MainWindow(QMainWindow):
         dict_layout.addWidget(self._status_label)
         dict_layout.addWidget(self._history_checkbox)
         dict_layout.addWidget(self._dict_history_panel)
+        dict_layout.addWidget(self._translate_history_panel)
         dict_layout.addWidget(self._dictionary_log)
-
-        # -- Translate tab -------------------------------------------------------
-        self._translate_input = QTextEdit(self)
-        self._translate_input.setPlaceholderText("Enter text to translate…")
-        self._translate_output = QTextEdit(self)
-        self._translate_output.setReadOnly(True)
-        self._translate_output.setPlaceholderText("Translation appears here…")
-
-        self._translate_direction_box = QComboBox(self)
-        for label, pair in _DIRECTIONS:
-            self._translate_direction_box.addItem(label, pair)
-        _fit_combo_to_items(self._translate_direction_box)
-        self._translate_button = QPushButton("Translate", self)
-        self._cancel_translate_button = QPushButton("Cancel", self)
-        self._copy_translate_button = QPushButton("Copy", self)
-
-        translate_buttons = QHBoxLayout()
-        translate_buttons.addWidget(self._translate_direction_box)
-        translate_buttons.addWidget(self._translate_button)
-        translate_buttons.addWidget(self._cancel_translate_button)
-        translate_buttons.addStretch(1)
-        translate_buttons.addWidget(self._copy_translate_button)
-
-        self._translate_status = QLabel("", self)
-        self._translate_log = ProcessLogPanel(self)
-
-        # ADR-0003: translation history gets its own collapsible, searchable
-        # panel in this tab.
-        self._translate_history_panel = HistoryPanel("Translation history", self)
-
-        translate_tab = QWidget(self)
-        trans_layout = QVBoxLayout(translate_tab)
-        trans_layout.addWidget(self._translate_input)
-        trans_layout.addLayout(translate_buttons)
-        trans_layout.addWidget(self._translate_output)
-        trans_layout.addWidget(self._translate_status)
-        trans_layout.addWidget(self._translate_history_panel)
-        trans_layout.addWidget(self._translate_log)
 
         # -- Compose tab (§11 amendment 2026-12-27b: chat-style rewrite view) -------
         self._compose_input = QTextEdit(self)
@@ -784,8 +781,8 @@ class MainWindow(QMainWindow):
         # ampersand renders literally without a mnemonic underline.
         self._tabs.setElideMode(Qt.TextElideMode.ElideNone)
         self._tabs.setUsesScrollButtons(True)
-        self._tabs.addTab(dictionary_tab, "Dictionary")
-        self._tabs.addTab(translate_tab, "Translate")
+        # ADR-0005: Dictionary and Translate merged into one smart-routed tab.
+        self._tabs.addTab(dictionary_tab, "Lookup")
         self._tabs.addTab(compose_tab, "Compose")
         self._tabs.addTab(favourites_tab, "Favourites")
         # ADR-0006: Settings leaves the tab bar for a dedicated window opened
@@ -820,9 +817,8 @@ class MainWindow(QMainWindow):
         self._copy_button.clicked.connect(self._on_copy_result)
         self._favourite_button.clicked.connect(self._open_favourite_menu)
 
-        self._translate_button.clicked.connect(self._on_translate)
         self._cancel_translate_button.clicked.connect(self._on_cancel_translation)
-        self._copy_translate_button.clicked.connect(self._on_copy_translation)
+        self._worker.examples_ready.connect(self._on_examples)
 
         self._history_checkbox.toggled.connect(self._on_history_toggled)
         self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
@@ -894,6 +890,11 @@ class MainWindow(QMainWindow):
         query = self._search_edit.text().strip()
         if not query:
             return
+        # ADR-0005 smart hybrid: word-shaped input → dictionary-first; anything
+        # sentence-like or Han-containing → the translation path.
+        if route_input(query) == "translate":
+            self._submit_translation(query)
+            return
         self._next_request_id += 1
         self._current_request_id = self._next_request_id
         source_language, target_language = cast(
@@ -915,10 +916,17 @@ class MainWindow(QMainWindow):
             return  # stale result from a superseded request (plan §11)
         result = cast(LookupResult, payload)
         self._last_result = result
+        self._last_result_kind = "lookup"
         self._result_view.setPlainText(format_lookup_result(result))
         self._status_label.setText(provenance_label(result))
         self._dictionary_log.append(f"Result: {provenance_label(result)}")
         self._favourite_button.setEnabled(result.status is not LookupStatus.NOT_FOUND)
+        # Verified dictionary hits may gain background usage examples
+        # (ADR-0005); the coordinator degrades honestly without a backend.
+        if result.status is LookupStatus.FOUND and any(
+            origin.kind == EvidenceKind.LEXICON for origin in result.origins
+        ):
+            self._worker.request_examples(result.headword)
         # History/favourites panels refresh themselves after every completed
         # operation — a startup-only refresh left them stale (user report).
         self._worker.refresh_app_state()
@@ -930,8 +938,8 @@ class MainWindow(QMainWindow):
             self._status_label.setText(f"Lookup failed: {message}")
             self._dictionary_log.append(f"Lookup failed: {message}")
         elif request_id == self._current_translation_request_id:
-            self._translate_status.setText(f"Translation failed: {message}")
-            self._translate_log.append(f"Translation failed: {message}")
+            self._status_label.setText(f"Translation failed: {message}")
+            self._dictionary_log.append(f"Translation failed: {message}")
 
     def _flash_copied(self, button: QPushButton) -> None:
         """Transient on-button confirmation (§11 amendment 2026-12-26).
@@ -1054,16 +1062,24 @@ class MainWindow(QMainWindow):
 
     # -- Translate slots -----------------------------------------------------------------
 
-    def _on_translate(self) -> None:
-        text = self._translate_input.toPlainText().strip()
+    def _submit_translation(self, text: str) -> None:
+        """Translation path of the merged Lookup tab (ADR-0005).
+
+        Script auto-swap: Han-dominant input against an EN-source pair runs
+        ZH→EN instead, so a CJK paste never mistranslates a stale direction.
+        """
         if not text:
             return
         self._next_request_id += 1
         self._current_translation_request_id = self._next_request_id
         source_language, target_language = cast(
-            "tuple[Language, Language]", self._translate_direction_box.currentData()
+            "tuple[Language, Language]", self._direction_box.currentData()
         )
-        self._translate_status.setText("Translating…")
+        han_dominant = any(start <= ord(ch) <= end for ch in text for start, end in _HAN_RANGES)
+        if han_dominant and source_language is not Language.ZH_HANS:
+            source_language, target_language = Language.ZH_HANS, Language.EN
+        self._status_label.setText("Translating…")
+        self._dictionary_log.append(f"Translation requested for {len(text)} chars")
         self._worker.submit_translation(
             TranslateRequest(
                 request_id=self._current_translation_request_id,
@@ -1072,37 +1088,51 @@ class MainWindow(QMainWindow):
                 target_language=target_language,
             )
         )
-        self._translate_log.append("Translation submitted")
 
     def _on_cancel_translation(self) -> None:
         self._worker.cancel_translation()
         self._current_translation_request_id = -1  # discard any late result
-        self._translate_status.setText("Cancelled")
-        self._translate_log.append("Translation cancelled")
+        self._status_label.setText("Cancelled")
+        self._dictionary_log.append("Translation cancelled")
 
     def _on_translation_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_translation_request_id:
             return  # stale (plan §11)
         result = cast(TranslationResult, payload)
-        self._translate_output.setPlainText(format_translation_result(result))
+        self._last_result_kind = "translation"
+        self._result_view.setPlainText(format_translation_result(result))
         label = (
             "AI-generated — unverified" + (" (cached)" if result.cached else "")
             if result.status is LookupStatus.FOUND
             else "No result"
         )
-        self._translate_status.setText(label)
-        self._translate_log.append(f"Translation result: {label}")
-        # Keep the Translate tab's history panel current without manual refresh.
+        self._status_label.setText(label)
+        # Favourites are words: a translated sentence is not one.
+        self._favourite_button.setEnabled(False)
+        # Keep the translation history panel current without manual refresh.
         self._worker.refresh_app_state()
+        self._dictionary_log.append(f"Translation result: {label}")
 
     def _open_settings_window(self) -> None:
         self._settings_window.show()
         self._settings_window.raise_()
         self._settings_window.activateWindow()
 
-    def _on_copy_translation(self) -> None:
-        QApplication.clipboard().setText(self._translate_output.toPlainText())
-        self._flash_copied(self._copy_translate_button)
+    def _on_examples(self, headword: str, payload: object) -> None:
+        """Insert background usage examples under the current dictionary hit."""
+        result = self._last_result
+        if (
+            self._last_result_kind != "lookup"
+            or result is None
+            or result.headword != headword
+            or not payload
+        ):
+            return
+        lines = ["", "AI-generated — unverified"]
+        for example in cast("tuple[Example, ...]", payload):
+            lines.append(f"• {example.english} — {example.chinese}")
+        self._result_view.append("\n".join(lines))
+        self._dictionary_log.append(f"Usage examples ready for {headword!r}")
 
     # -- Compose slots (§11 amendment 2026-12-27b: chat-style rewrite view) ----------
 
@@ -1407,14 +1437,17 @@ class MainWindow(QMainWindow):
     def _on_dict_history_activate(self, item: HistoryItem) -> None:
         result = LookupResult.model_validate_json(item.result_json)
         self._last_result = result
+        self._last_result_kind = "lookup"
         self._result_view.setPlainText(format_lookup_result(result))
         self._status_label.setText(provenance_label(result))
         self._tabs.setCurrentIndex(0)
 
     def _on_translate_history_activate(self, item: HistoryItem) -> None:
         result = TranslationResult.model_validate_json(item.result_json)
-        self._translate_output.setPlainText(format_translation_result(result))
-        self._tabs.setCurrentIndex(1)
+        self._last_result_kind = "translation"
+        self._result_view.setPlainText(format_translation_result(result))
+        self._status_label.setText("AI-generated — unverified")
+        self._tabs.setCurrentIndex(0)
 
     def _apply_history_setting(self, enabled: bool) -> None:
         # Block signals so the programmatic update does not re-trigger the toggle.

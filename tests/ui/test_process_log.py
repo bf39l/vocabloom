@@ -55,7 +55,6 @@ def test_every_tab_has_a_log_and_search_is_logged(qtbot: QtBot, tmp_path: Path) 
     # Amendment 2026-12-27b: each tab carries an expandable process log.
     for panel in (
         window._dictionary_log,
-        window._translate_log,
         window._compose_log,
         window._fav_log,
         window._settings_log,

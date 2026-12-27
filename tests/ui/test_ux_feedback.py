@@ -102,8 +102,7 @@ def test_settings_window_scrollable_and_main_has_minimum(qtbot: QtBot, tmp_path:
     window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
 
-    scrolls = [w for w in window._settings_window.findChildren(QScrollArea)]
-    assert any(s.widgetResizable() for s in scrolls)
+    assert any(s.widgetResizable() for s in window._settings_window.findChildren(QScrollArea))
     minimum = window.minimumSize()
     assert minimum.width() >= 720
     assert minimum.height() >= 540

@@ -668,3 +668,30 @@ moves do NOT change label-tree selection, so tests must select the destination l
 node before asserting on the item list.
 
 Related: [[m3-status]], ADR-0003, "Favourite feedback + auto-refreshing history" entry above
+
+## Merged Lookup tab + background usage examples (ADR-0005, user decisions 2026-12-27)
+
+**Why:** User asked to merge Dictionary+Translate into one "Lookup" tab with
+auto-detection, and to generate AI usage examples after verified dictionary hits.
+Confirmed via structured questions: smart-hybrid routing + background/cached
+examples (not on-demand, not synchronous).
+
+**How to apply:** `route_input(text)` is a PURE module-level predicate in
+ui/main_window.py (unit-tested without Qt): Han chars or sentence punctuation
+(.,!?;:) or newline or >3 words → translate; else dictionary-first. Translation
+path script-auto-swaps Han-dominant input against an EN-source pair to ZH→EN.
+One input (`_search_edit`), one result view, one status label; `_translate_input/
+_output/_status/_log` and the duplicate direction combo are GONE (combo count 6→5).
+Favourites enable only for lookup-path results (`_last_result_kind`). Examples:
+worker.request_examples on verified LEXICON hits → coordinator.generate_examples
+(honest () on no backend/error; cached under CacheKind.EXAMPLES, migration 007
+rebuilds the lookup_cache CHECK) → examples_ready signal inserts bullet lines
+labelled AI-generated—unverified when headword still matches.
+
+**Gotchas:** handler slices that replace a method range can swallow neighbouring
+methods (_on_translation_result and _open_settings_window were both lost once —
+always re-grep for references after slicing); construction order matters when a
+layout consumes a widget created later (HistoryPanel AttributeError crash-looped
+the UI suite until creation moved above dict_layout assembly).
+
+Related: [[m3-status]], ADR-0005, plan §11 amendment 2026-12-27i

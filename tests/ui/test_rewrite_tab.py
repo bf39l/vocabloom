@@ -100,7 +100,9 @@ def test_compose_tab_exists_and_sources_merged(qtbot: QtBot, tmp_path: Path) -> 
     window = _window(qtbot, tmp_path)
     texts = [window._tabs.tabText(i) for i in range(window._tabs.count())]
     assert "Compose" in texts
-    assert texts.index("Compose") == texts.index("Translate") + 1
+    # ADR-0005: Lookup and Translate merged; Compose follows the Lookup tab.
+    assert "Lookup" in texts
+    assert texts.index("Compose") == texts.index("Lookup") + 1
     # Amendment 2026-12-27b: Sources & privacy merged into Settings.
     assert "Sources & privacy" not in texts
     window.close()
@@ -320,7 +322,9 @@ def test_every_dropdown_fits_its_widest_item(qtbot: QtBot, tmp_path: Path) -> No
     qtbot.waitExposed(window)
 
     combos = window.findChildren(QComboBox)
-    assert len(combos) >= 6  # the audit covered six; a drop means wiring broke
+    # Five after ADR-0005/0006 merged tabs and dropped the duplicate direction
+    # combo; a further drop means wiring broke.
+    assert len(combos) >= 5
     for combo in combos:
         metrics = combo.fontMetrics()
         widest = max(

@@ -198,13 +198,14 @@ def test_translate_flow(qtbot: QtBot, tmp_path: Path) -> None:
     window = MainWindow(_services(tmp_path, provider=_DualProvider()))
     qtbot.addWidget(window)
 
-    window._tabs.setCurrentIndex(1)
-    window._translate_input.setPlainText("Hello, world")
+    # ADR-0005: sentence-shaped input routes to the translation path through
+    # the single merged Lookup input.
+    window._search_edit.setText("Hello, world")
     with qtbot.waitSignal(window._worker.translation_ready, timeout=5000):
-        window._on_translate()
+        window._on_search()
 
-    assert "你好，世界" in window._translate_output.toPlainText()
-    assert "AI-generated — unverified" in window._translate_status.text()
+    assert "你好，世界" in window._result_view.toPlainText()
+    assert "AI-generated — unverified" in window._status_label.text()
 
     # The successful translation reached history (§12) and shows in the
     # Translate tab's own panel WITHOUT any manual refresh (user report).
@@ -299,10 +300,10 @@ def test_reopen_history_switches_tab(qtbot: QtBot, tmp_path: Path) -> None:
     window._search_edit.setText("resilient")
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
-    window._tabs.setCurrentIndex(1)
-    window._translate_input.setPlainText("Hello")
+    # Punctuation routes the input to the translation path (ADR-0005).
+    window._search_edit.setText("Hello, world")
     with qtbot.waitSignal(window._worker.translation_ready, timeout=5000):
-        window._on_translate()
+        window._on_search()
 
     window._worker.refresh_app_state()
     qtbot.waitUntil(
@@ -318,8 +319,8 @@ def test_reopen_history_switches_tab(qtbot: QtBot, tmp_path: Path) -> None:
     tpanel = window._translate_history_panel
     tpanel._list.setCurrentRow(0)
     tpanel._emit_current()
-    assert window._tabs.currentIndex() == 1
-    assert "你好，世界" in window._translate_output.toPlainText()
+    assert window._tabs.currentIndex() == 0
+    assert "你好，世界" in window._result_view.toPlainText()
 
     # Reopen the lookup entry → Dictionary tab populated and focused.
     dpanel = window._dict_history_panel
@@ -340,7 +341,7 @@ def test_settings_tab_unavailable_without_management(qtbot: QtBot, tmp_path: Pat
     qtbot.addWidget(window)
 
     # Five tabs: Sources & privacy merged into Settings (amendment 2026-12-27b).
-    assert window._tabs.count() == 4
+    assert window._tabs.count() == 3
     assert window._model_verify_button.isEnabled() is False
     assert window._model_download_button.isEnabled() is False
     assert "unavailable" in window._model_status_label.text().lower()
@@ -390,7 +391,7 @@ def test_sources_tab_retrieval_toggle_persists(qtbot: QtBot, tmp_path: Path) -> 
     qtbot.addWidget(window)
 
     # Sources & privacy lives inside Settings now; checkbox reflects the default.
-    assert window._tabs.count() == 4
+    assert window._tabs.count() == 3
     with qtbot.waitSignal(window._worker.retrieval_updated, timeout=5000):
         window._worker.refresh_app_state()
     assert window._retrieval_checkbox.isChecked() is False
@@ -707,3 +708,15 @@ def test_settings_menu_action_and_shortcut(qtbot: QtBot, tmp_path: Path) -> None
     window._settings_action.trigger()
     qtbot.waitUntil(lambda: window._settings_window.isVisible(), timeout=2000)
     window.close()
+
+
+def test_route_input_smart_hybrid() -> None:
+    # ADR-0005 routing predicate (pure function).
+    from ai_dictionary.ui.main_window import route_input
+
+    assert route_input("resilient") == "lookup"
+    assert route_input("fire emblem") == "lookup"  # short phrase, no punctuation
+    assert route_input("Hello, world") == "translate"  # sentence punctuation
+    assert route_input("how are you today") == "translate"  # >3 words
+    assert route_input("你好") == "translate"  # Han script
+    assert route_input("line one\nline two") == "translate"
