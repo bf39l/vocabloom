@@ -560,7 +560,13 @@ whitespace-only separation read as "no structure". Panel backgrounds are now
 EXPLICIT per theme in the stylesheet (QListWidget / QScrollArea /
 QWidget#composeHost) after the user reported compose card + settings/history
 panels looking wrong on their machine while offscreen sweeps looked consistent:
-never rely on platform-native defaults for panel fills. **Title bar limitation:**
+never rely on platform-native defaults for panel fills. **Composer resize (field feedback 2026-12-27):** the compose input lives in a
+vertical QSplitter pane (`_compose_split`, conversation stretch 3 / composer 1,
+non-collapsible) — drag the handle to give long emails room; the old 90 px cap
+is gone (min 72). Docking regression test now walks the parent chain instead of
+asserting direct-parent equality (the input sits in a splitter pane).
+
+**Title bar limitation:**
 macOS native window chrome follows OS appearance; no pure-Qt override exists —
 documented in ADR-0002, not fixable without pyobjc (rejected).
 

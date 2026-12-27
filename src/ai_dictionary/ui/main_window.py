@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
@@ -443,8 +444,9 @@ class MainWindow(QMainWindow):
         # Plain-text only (amendment 2026-12-27b): pasting keeps characters and
         # URLs but never carries source styling into prompts or cache keys.
         self._compose_input.setAcceptRichText(False)
-        # Bounded composer height: the conversation owns the vertical space.
-        self._compose_input.setMaximumHeight(90)
+        # Height is user-resizable via the vertical splitter (field feedback
+        # 2026-12-27); only a floor keeps it usable when dragged small.
+        self._compose_input.setMinimumHeight(72)
 
         self._tone_box = QComboBox(self)
         _TONE_LABELS = {
@@ -492,11 +494,23 @@ class MainWindow(QMainWindow):
 
         compose_tab = QWidget(self)
         cw_layout = QVBoxLayout(compose_tab)
-        cw_layout.addWidget(self._compose_scroll, stretch=1)
-        # The composer input MUST be in this layout — an orphaned widget floats
-        # over the window instead of docking (caught by screenshot audit).
-        cw_layout.addWidget(self._compose_input)
-        cw_layout.addLayout(composer_row)
+        # Vertical splitter: drag the handle to give long emails room — the
+        # composer input is height-resizable (field feedback 2026-12-27).
+        # The input MUST stay inside this widget tree — an orphaned widget
+        # floats over the window instead of docking (caught by screenshot audit).
+        self._compose_split = QSplitter(Qt.Orientation.Vertical, compose_tab)
+        self._compose_split.addWidget(self._compose_scroll)
+        composer_box = QWidget(compose_tab)
+        cb_layout = QVBoxLayout(composer_box)
+        cb_layout.setContentsMargins(0, 4, 0, 0)
+        cb_layout.addWidget(self._compose_input)
+        cb_layout.addLayout(composer_row)
+        self._compose_split.addWidget(composer_box)
+        self._compose_split.setStretchFactor(0, 3)
+        self._compose_split.setStretchFactor(1, 1)
+        self._compose_split.setChildrenCollapsible(False)
+        self._compose_split.setSizes([420, 150])
+        cw_layout.addWidget(self._compose_split, stretch=1)
         cw_layout.addWidget(self._compose_status)
         cw_layout.addWidget(self._compose_log)
 

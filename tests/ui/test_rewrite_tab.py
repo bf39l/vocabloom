@@ -123,16 +123,20 @@ def test_composer_input_is_docked_in_the_compose_tab(qtbot: QtBot, tmp_path: Pat
             compose_widget = window._tabs.widget(index)
             break
     assert compose_widget is not None
-    assert window._compose_input.parent() is compose_widget
-    # And it sits between the conversation and the button row.
-    layout = compose_widget.layout()
-    assert layout is not None
-    indices: list[int] = []
-    for index in range(layout.count()):
-        item = layout.itemAt(index)
-        if item is not None and item.widget() is window._compose_input:
-            indices.append(index)
-    assert len(indices) == 1
+    # Docked inside the Compose tab: walk the parent chain to prove it (the
+    # composer now lives in a splitter pane, so direct-parent equality no
+    # longer holds — ancestry does).
+    ancestor = window._compose_input.parent()
+    while ancestor is not None and ancestor is not compose_widget:
+        ancestor = ancestor.parent()
+    assert ancestor is compose_widget
+    # Height-resizable via the vertical splitter (field feedback 2026-12-27):
+    # no artificial cap, and dragging the handle changes the input's height.
+    assert window._compose_input.maximumHeight() >= 1000
+    _show_compose(window)
+    before = window._compose_input.height()
+    window._compose_split.setSizes([300, 400])
+    qtbot.waitUntil(lambda: window._compose_input.height() > before + 40, timeout=5000)
     window.close()
 
 
