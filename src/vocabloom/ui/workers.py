@@ -27,12 +27,12 @@ from PySide6.QtCore import QObject, QThread, Signal
 from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.bookmarks import (
     AnkiNotesImportError,
-    resolve_deck_segments,
     ensure_label_chain,
     export_csv,
     export_json,
     export_text,
     parse_anki_notes,
+    resolve_deck_segments,
 )
 from vocabloom.application.lookup import LookupCoordinator
 from vocabloom.application.retrieval import RetrievalPolicy

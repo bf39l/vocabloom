@@ -949,9 +949,12 @@ def test_import_uses_typed_fallback_label(
         timeout=5000,
     )
     items = asyncio.run(app_state.list_favourites())
-    assert len(items) == 1 and items[0].headword == "hello"
+    assert len(items) == 1
+    assert items[0].headword == "hello"
     labels = {label.name: label for label in asyncio.run(app_state.list_labels())}
-    assert labels["Gaming"].parent_id == labels["English"].id
+    gaming = labels["Gaming"]
+    english = labels["English"]
+    assert gaming.parent_id == english.id
     # HTML back-field stored as safe plain text.
     assert "<br>" not in (items[0].note or "") and "back" in (items[0].note or "")
     window.close()
