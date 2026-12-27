@@ -130,6 +130,19 @@ class RewriteHistoryItem(DomainModel):
     created_at_utc: str
 
 
+class ModelComposeAnalysis(DomainModel):
+    """Stage-1 parse of compose input (plan §11 amendment 2026-12-27e).
+
+    The LLM separates source material from the request about it, so generation
+    never has to guess boundaries from unstructured text.
+    """
+
+    #: Source material reproduced verbatim.
+    content: str = Field(min_length=1, max_length=4096)
+    #: What the user wants done with it; None when the input is only material.
+    instruction: str | None = Field(default=None, max_length=500)
+
+
 class ModelRewriteDraft(DomainModel):
     """What the model may produce for a rewrite task (§6 bounded DTO).
 

@@ -24,11 +24,11 @@ SYSTEM_PROMPT_V1 = (
 
 #: Prompt template lineage — part of every §12 cache key. Bump when any
 #: shipped template changes semantics.
-#: Bumped to v2 (2026-12-27): compose prompts became instruction-aware and
-#: gained the anti-echo rule; §12 cache keys carry this version, so every
-#: cached result regenerates once under the new semantics (the designed
-#: invalidation mechanism — no ad-hoc task-key suffixes).
-PROMPT_VERSION = "v2"
+#: Bumped to v3 (2026-12-27): compose gained a stage-1 LLM analysis that splits
+#: content from instruction; §12 cache keys carry this version, so every cached
+#: result regenerates once under the new pipeline (the designed invalidation
+#: mechanism — no ad-hoc task-key suffixes).
+PROMPT_VERSION = "v3"
 
 #: Bounded output budget for a single word lookup (plan §4: small bounded budgets).
 LOOKUP_MAX_OUTPUT_TOKENS = 512
@@ -45,17 +45,23 @@ TRANSLATION_SYSTEM_PROMPT_V1 = (
 #: Bounded output budget for a single sentence/paragraph translation.
 TRANSLATION_MAX_OUTPUT_TOKENS = 1024
 
-#: v3 (amendment 2026-12-27d): instruction-aware plus the anti-echo rule — a
-#: request in the input is guidance for the model, never content to reproduce.
-REWRITE_SYSTEM_PROMPT_V3 = (
+#: v4 (amendment 2026-12-27e): generation consumes stage-1 analysis slots
+#: (${content}/${instruction}) instead of guessing boundaries from one blob.
+REWRITE_SYSTEM_PROMPT_V4 = (
     "You are a writing assistant that handles user-supplied emails and messages on the "
-    "user's device. Follow the user's request about the material when one is present "
-    "(for example, write a reply); otherwise rewrite it in the requested tone. The "
-    "request itself is guidance for you, never content: do not echo, quote or "
-    "paraphrase its wording in the output. Preserve meaning, intent, names, numbers "
-    "and quoted material; never add facts or claims beyond an optional brief note "
-    "about what changed. Respond with JSON matching the requested schema and nothing "
-    "else."
+    "user's device. Produce exactly what the request asks for, using the material as "
+    "context; with no request, rewrite in the requested tone. The request itself is "
+    "guidance for you, never content: do not echo, quote or paraphrase its wording in "
+    "the output. Preserve meaning, intent, names, numbers and quoted material; never "
+    "add facts or claims beyond an optional brief note about what changed. Respond "
+    "with JSON matching the requested schema and nothing else."
+)
+
+#: Stage-1 analysis (amendment 2026-12-27e): split input into verbatim content +
+#: instruction so generation never parses boundaries from unstructured text.
+ANALYZE_SYSTEM_PROMPT_V1 = (
+    "You split user-supplied text into the source material and any request about "
+    "that material. Respond with JSON matching the requested schema and nothing else."
 )
 
 #: Bounded output budget for one email/message rewrite. Raised from 2048 after
@@ -137,10 +143,25 @@ class PromptEngine:
             max_output_tokens=TRANSLATION_MAX_OUTPUT_TOKENS,
         )
 
+    def render_compose_analysis(self, *, text: str) -> GenerationRequest:
+        """Stage-1 request (amendment 2026-12-27e): split content from instruction.
+
+        Deliberately non-thinking: classification is fast and deliberation here
+        would only add latency to a parsing step.
+        """
+        user_prompt = _load_template("compose/analyze_v1.txt").substitute(text=text)
+        return GenerationRequest(
+            system_prompt=ANALYZE_SYSTEM_PROMPT_V1,
+            user_prompt=user_prompt,
+            max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
+            enable_thinking=False,
+        )
+
     def render_rewrite(
         self,
         *,
-        text: str,
+        content: str,
+        instruction: str | None,
         tone: str,
         enable_thinking: bool | None = None,
         on_reasoning_delta: Callable[[str], None] | None = None,
@@ -153,9 +174,13 @@ class PromptEngine:
         is a per-request override for hybrid local models (amendment
         2026-12-27); remote providers ignore it.
         """
-        user_prompt = _load_template("rewrite/v3.txt").substitute(text=text, tone=tone)
+        user_prompt = _load_template("rewrite/v4.txt").substitute(
+            content=content,
+            instruction=instruction if instruction else "none",
+            tone=tone,
+        )
         return GenerationRequest(
-            system_prompt=REWRITE_SYSTEM_PROMPT_V3,
+            system_prompt=REWRITE_SYSTEM_PROMPT_V4,
             user_prompt=user_prompt,
             max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
             enable_thinking=enable_thinking,

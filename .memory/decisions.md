@@ -458,3 +458,36 @@ supersedes via the existing request-ID rule and _start_live_thinking no-ops.
 
 Related: [[m3-status]], plan §11 amendment 2026-12-27d, "Compose instruction
 semantics" + "Compose chat view" entries above
+
+## Two-stage compose + instruction-aware runaway recovery (2026-12-27)
+
+**Why:** User direction: "use llm to figure out the content and instruct instead
+of rely on quotes" — boundary-guessing from one blob was fragile. Stage 1 now
+splits input into verbatim `content` + optional `instruction`
+(`ModelComposeAnalysis`, non-thinking, runs only on cache miss); stage 2 fills
+dedicated `${content}`/`${instruction}` slots (template v4).
+
+**Measured evidence that shaped the recovery policy** (bundle model, Q3_K_XL):
+- Fast mode NEVER fulfils an explicit request — 0/6 across three prompt
+  framings (v4 slots, request-first, TASK-first imperative); it pattern-matches
+  material+rules into a rewrite.
+- Thinking mode fulfils stochastically (replies on some runs; deliberation can
+  also run away and exhaust the token budget).
+→ Policy: WITH instruction, a truncated deliberation retries THINKING once, then
+stays honest ("truncated twice — try again or simplify"); it must NOT fall back
+to fast mode (silent semantic downgrade). WITHOUT instruction, the existing
+fast-mode fallback stands with its note marker.
+
+**How to apply:** Don't "fix" instruction-ignoring by rewording templates alone —
+the model class needs deliberation for request-fulfilment; template roulette was
+measured and lost three times. If a future model handles fast-mode instructions,
+revisit the policy with fresh measurements. PROMPT_VERSION v3 carries the
+pipeline change through §12 cache keys (no ad-hoc task-key suffixes).
+
+UI batch same window: default height 720 (expanded process log must not squeeze
+the conversation); Clear history also resets composer+status; every bubble gets
+a one-click Copy button (QLabel bodies are mouse-selectable but have no context
+menu — selection alone wasn't discoverable enough).
+
+Related: [[m3-status]], plan §11 amendment 2026-12-27e, "Streaming thinking" +
+"Compose instruction semantics" entries above

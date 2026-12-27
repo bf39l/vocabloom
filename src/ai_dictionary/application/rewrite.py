@@ -21,7 +21,11 @@ from ai_dictionary.domain.errors import (
     InvalidQueryError,
     ProviderError,
 )
-from ai_dictionary.domain.models import ModelRewriteDraft, RewriteResult
+from ai_dictionary.domain.models import (
+    ModelComposeAnalysis,
+    ModelRewriteDraft,
+    RewriteResult,
+)
 from ai_dictionary.domain.protocols import (
     LLMProvider,
     RewriteCache,
@@ -90,13 +94,6 @@ class RewriteCoordinator:
         # Thinking is ON for rewrites (plan §11 amendment 2026-12-27, measured:
         # schema compliance holds, ~4–5× latency accepted). The task key carries
         # ":think" so pre-amendment cache entries never replay as thinking results.
-        request = self._prompts.render_rewrite(
-            text=normalized,
-            tone=tone,
-            enable_thinking=True,
-            on_reasoning_delta=on_reasoning_delta,
-        )
-
         cache_key: str | None = None
         if self._cache is not None and self._cache_context is not None:
             # Tone participates in the task key: same text, different tone →
@@ -113,6 +110,32 @@ class RewriteCoordinator:
             if cached_json is not None:
                 result = RewriteResult.model_validate_json(cached_json)
                 return result.model_copy(update={"cached": True})
+
+        # Stage 1 (amendment 2026-12-27e): let the LLM split content from
+        # instruction instead of guessing boundaries from one blob. Runs only on
+        # a cache miss — replays must not pay for analysis. Non-thinking and
+        # cheap; on provider failure we degrade honestly to whole-input-as-
+        # material with a visible note.
+        analysis: ModelComposeAnalysis | None = None
+        parse_failed = False
+        if self._provider is not None:
+            try:
+                analysis = await self._provider.generate(
+                    self._prompts.render_compose_analysis(text=normalized),
+                    ModelComposeAnalysis,
+                )
+            except ProviderError:
+                parse_failed = True
+        content = analysis.content if analysis is not None else normalized
+        instruction = analysis.instruction if analysis is not None else None
+
+        request = self._prompts.render_rewrite(
+            content=content,
+            instruction=instruction,
+            tone=tone,
+            enable_thinking=True,
+            on_reasoning_delta=on_reasoning_delta,
+        )
 
         if self._provider is None:
             # Dictionary-only mode: honest unavailability, never invented text.
@@ -134,9 +157,26 @@ class RewriteCoordinator:
         except InvalidModelOutputError as exc:
             # Measured 2026-12-27 on the real bundle model: a thinking run can
             # spend the whole token budget on deliberation (finish=length with
-            # empty or degenerate content). Retry once in fast mode so a rewrite
-            # still lands; the note says which mode produced it (§ honesty).
-            if request.enable_thinking is True:
+            # empty or degenerate content). Recovery depends on whether an
+            # instruction is present:
+            # - WITH instruction: fast mode never fulfils explicit requests on
+            #   this model class (measured 0/6 across prompt framings), so
+            #   degrading to it would silently change semantics. Retry the
+            #   deliberation once instead; if that also fails, stay honest.
+            # - WITHOUT instruction: fast mode preserves rewrite semantics, so
+            #   fall back to it and say which mode produced the result (§ honesty).
+            if request.enable_thinking is True and instruction is not None:
+                try:
+                    draft, reasoning = await self._provider.generate_with_reasoning(
+                        request, ModelRewriteDraft
+                    )
+                except ProviderError as retry_exc:
+                    failure = (
+                        "Could not produce a reliable result for this request — "
+                        f"deliberation was truncated twice. Try again or simplify the "
+                        f"message. ({retry_exc})"
+                    )
+            elif request.enable_thinking is True:
                 try:
                     draft, reasoning = await self._provider.generate_with_reasoning(
                         request.model_copy(update={"enable_thinking": False}),
@@ -160,8 +200,12 @@ class RewriteCoordinator:
             )
 
         note = draft.note
+        markers: list[str] = []
+        if parse_failed:
+            markers.append("Request parsing unavailable — treated whole input as material.")
         if fallback_used:
-            marker = "Thinking run truncated for this input — rewritten in fast mode."
+            markers.append("Thinking run truncated for this input — rewritten in fast mode.")
+        for marker in markers:
             note = f"{note} · {marker}" if note else marker
 
         result = RewriteResult(

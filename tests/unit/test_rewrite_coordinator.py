@@ -14,7 +14,7 @@ import pytest
 from pydantic import BaseModel
 
 from ai_dictionary.application.cache import CacheContext, compute_cache_key
-from ai_dictionary.application.prompts import PromptEngine
+from ai_dictionary.application.prompts import ANALYZE_SYSTEM_PROMPT_V1, PromptEngine
 from ai_dictionary.application.rewrite import (
     MAX_REWRITE_INPUT_CHARS,
     REWRITE_TONES,
@@ -28,7 +28,11 @@ from ai_dictionary.domain.errors import (
     InvalidQueryError,
     ProviderError,
 )
-from ai_dictionary.domain.models import GenerationRequest, ModelRewriteDraft
+from ai_dictionary.domain.models import (
+    GenerationRequest,
+    ModelComposeAnalysis,
+    ModelRewriteDraft,
+)
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 
 T = TypeVar("T", bound=BaseModel)
@@ -53,6 +57,9 @@ class _FakeRewriteProvider:
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
         self.calls.append(request)
+        if response_model is ModelComposeAnalysis:
+            # Stage-1 parse (amendment 2026-12-27e): canned split.
+            return cast(T, ModelComposeAnalysis(content="canned material", instruction=None))
         assert response_model is ModelRewriteDraft  # the coordinator's contract
         if self._error is not None:
             raise self._error
@@ -96,9 +103,12 @@ async def test_success_returns_ai_generated_result() -> None:
     assert result.note == "Tightened opening."
     assert result.evidence_kind is EvidenceKind.AI_GENERATED
     assert result.cached is False
-    # The rendered request carries the text and tone, bounded.
-    request = provider.calls[0]
-    assert "hey guys need to follow up on stuff" in request.user_prompt
+    # Stage 1 receives the raw input verbatim; stage 2 consumes the parsed
+    # content/instruction slots plus the tone.
+    analysis_call = provider.calls[0]
+    assert "hey guys need to follow up on stuff" in analysis_call.user_prompt
+    request = provider.calls[-1]
+    assert "canned material" in request.user_prompt  # stage-1 content slot
     assert "professional" in request.user_prompt
     assert 0 < request.max_output_tokens <= 4096
     # Thinking is ON for rewrites (plan §11 amendment 2026-12-27).
@@ -108,9 +118,28 @@ async def test_success_returns_ai_generated_result() -> None:
 async def test_render_rewrite_covers_all_tones() -> None:
     engine = PromptEngine()
     for tone in REWRITE_TONES:
-        request = engine.render_rewrite(text="Hello there", tone=tone)
+        request = engine.render_rewrite(content="Hello there", instruction=None, tone=tone)
         assert tone in request.user_prompt
         assert "Hello there" in request.user_prompt
+
+
+def test_render_compose_carries_instruction_slot() -> None:
+    # Amendment 2026-12-27e: stage-1 output fills dedicated slots.
+    engine = PromptEngine()
+    with_request = engine.render_rewrite(
+        content="Hi team", instruction="write a reply", tone="neutral"
+    )
+    assert "write a reply" in with_request.user_prompt
+    assert "Hi team" in with_request.user_prompt
+    without = engine.render_rewrite(content="Hi team", instruction=None, tone="neutral")
+    assert "none" in without.user_prompt  # explicit placeholder when no request
+
+
+def test_render_compose_analysis_is_non_thinking() -> None:
+    engine = PromptEngine()
+    request = engine.render_compose_analysis(text="email text here")
+    assert request.enable_thinking is False  # classification must stay fast
+    assert "email text here" in request.user_prompt
 
 
 # -- §12 caching ---------------------------------------------------------------------------
@@ -127,7 +156,7 @@ async def test_cache_replays_without_second_generation(tmp_path: Path) -> None:
     assert first.cached is False
     assert second.cached is True
     assert second.rewritten == first.rewritten
-    assert len(provider.calls) == 1  # replay never re-generates
+    assert len(provider.calls) == 2  # miss = analysis + generation; replay adds none
 
 
 async def test_cache_keys_separate_tones(tmp_path: Path) -> None:
@@ -140,7 +169,7 @@ async def test_cache_keys_separate_tones(tmp_path: Path) -> None:
 
     # Different tone → different task key → fresh generation, no cross-replay.
     assert result.cached is False
-    assert len(provider.calls) == 2
+    assert len(provider.calls) == 4  # two misses × (analysis + generation)
 
 
 def test_cache_key_omits_direction_for_monolingual_task() -> None:
@@ -162,6 +191,8 @@ class _ReasoningProvider:
     """Backend that exposes a separate deliberation channel."""
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+        if response_model is ModelComposeAnalysis:
+            return cast(T, ModelComposeAnalysis(content="hey team", instruction=None))
         return cast(T, ModelRewriteDraft(rewritten="Polished."))
 
     async def generate_with_reasoning(
@@ -202,6 +233,115 @@ async def test_reasoning_delta_hook_is_forwarded_to_provider() -> None:
     assert result.status is LookupStatus.FOUND
 
 
+# -- two-stage analysis (amendment 2026-12-27e) ---------------------------------------------
+
+
+async def test_stage_one_split_feeds_generation() -> None:
+    class _SplittingProvider:
+        def __init__(self) -> None:
+            self.calls: list[GenerationRequest] = []
+
+        async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+            self.calls.append(request)
+            if response_model is ModelComposeAnalysis:
+                return cast(
+                    T,
+                    ModelComposeAnalysis(
+                        content="Hi,\n\nShipping is $5.23", instruction="write a reply"
+                    ),
+                )
+            return cast(T, ModelRewriteDraft(rewritten="Dear sender,\n\nThank you…"))
+
+        async def generate_with_reasoning(
+            self, request: GenerationRequest, response_model: type[T]
+        ) -> tuple[T, str | None]:
+            draft = await self.generate(request, response_model)
+            return draft, None
+
+        async def close(self) -> None:
+            pass
+
+    provider = _SplittingProvider()
+    result = await RewriteCoordinator(provider=provider).rewrite(
+        "Hi,\n\nShipping is $5.23\nneed create an email reply", tone="neutral"
+    )
+
+    assert result.status is LookupStatus.FOUND
+    assert len(provider.calls) == 2  # analysis + generation
+    gen_prompt = provider.calls[1].user_prompt
+    assert "write a reply" in gen_prompt  # instruction slot from stage 1
+    assert "Shipping is $5.23" in gen_prompt  # content slot verbatim
+
+
+async def test_analysis_failure_degrades_with_note() -> None:
+    class _AnalysisFailingProvider(_FakeRewriteProvider):
+        async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+            self.calls.append(request)
+            if response_model is ModelComposeAnalysis:
+                raise ProviderError("analysis unavailable")
+            return cast(T, self._draft)
+
+    provider = _AnalysisFailingProvider()
+    result = await RewriteCoordinator(provider=provider).rewrite("some email", tone="neutral")
+
+    assert result.status is LookupStatus.FOUND  # still produces output
+    assert "Request parsing unavailable" in (result.note or "")  # honest degradation
+
+
+# -- instruction-aware runaway policy (amendment 2026-12-27e) -------------------------------
+
+
+async def test_instruction_runaway_retries_thinking_not_fast_mode() -> None:
+    # Measured: fast mode never fulfils explicit requests on this model class,
+    # so with an instruction present a truncated deliberation retries thinking.
+    attempts = {"n": 0}
+
+    class _FlakyThinkingWithInstruction(_FakeRewriteProvider):
+        async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+            self.calls.append(request)
+            if response_model is ModelComposeAnalysis:
+                return cast(
+                    T,
+                    ModelComposeAnalysis(content="canned material", instruction="write a reply"),
+                )
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise InvalidModelOutputError("deliberation truncated")
+            return cast(T, ModelRewriteDraft(rewritten="Dear sender,\n\nThank you…"))
+
+    provider = _FlakyThinkingWithInstruction()
+    result = await RewriteCoordinator(provider=provider).rewrite(
+        "Hi, shipping is $5.23\nneed create an email reply", tone="neutral"
+    )
+
+    assert result.status is LookupStatus.FOUND
+    gen_calls = [c for c in provider.calls if c.system_prompt != ANALYZE_SYSTEM_PROMPT_V1]
+    # Both generation attempts kept thinking on — no silent semantic downgrade.
+    assert all(c.enable_thinking is True for c in gen_calls)
+    assert len(gen_calls) == 2
+
+
+async def test_instruction_runaway_twice_stays_honest() -> None:
+    class _AlwaysTruncatedWithInstruction(_FakeRewriteProvider):
+        async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+            self.calls.append(request)
+            if response_model is ModelComposeAnalysis:
+                return cast(
+                    T,
+                    ModelComposeAnalysis(content="canned material", instruction="write a reply"),
+                )
+            raise InvalidModelOutputError("deliberation truncated")
+
+    provider = _AlwaysTruncatedWithInstruction()
+    result = await RewriteCoordinator(provider=provider).rewrite(
+        "Hi, shipping is $5.23\nneed create an email reply", tone="neutral"
+    )
+
+    assert result.status is LookupStatus.NOT_FOUND
+    assert result.rewritten is None  # never invented text
+    assert "truncated twice" in (result.caveat or "")
+
+
 # -- thinking-runaway fallback (measured failure mode, 2026-12-27) -------------------------
 
 
@@ -213,6 +353,8 @@ class _FlakyThinkingProvider:
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
         self.calls.append(request)
+        if response_model is ModelComposeAnalysis:
+            return cast(T, ModelComposeAnalysis(content="canned material", instruction=None))
         if request.enable_thinking is True:
             raise InvalidModelOutputError(
                 "Invalid JSON: EOF while parsing a value at line 1 column 0"
@@ -236,8 +378,8 @@ async def test_thinking_runaway_falls_back_to_fast_mode() -> None:
 
     assert result.status is LookupStatus.FOUND
     assert result.rewritten == "Fast-mode rewrite."
-    # Exactly two attempts: thinking first, fast mode second.
-    assert [call.enable_thinking for call in provider.calls] == [True, False]
+    # Generation attempts after stage-1 analysis: thinking first, fast second.
+    assert [call.enable_thinking for call in provider.calls[1:]] == [True, False]
     assert "fast mode" in (result.note or "")
 
 
@@ -247,6 +389,8 @@ class _AlwaysInvalidProvider:
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
         self.calls.append(request)
+        if response_model is ModelComposeAnalysis:
+            return cast(T, ModelComposeAnalysis(content="canned material", instruction=None))
         raise InvalidModelOutputError("empty content")
 
     async def generate_with_reasoning(
@@ -267,7 +411,7 @@ async def test_fallback_failure_is_honest() -> None:
     assert result.status is LookupStatus.NOT_FOUND
     assert result.rewritten is None  # never invented text
     assert "Rewrite unavailable" in (result.caveat or "")
-    assert len(provider.calls) == 2  # thinking + one fast retry, no more
+    assert len(provider.calls) == 3  # analysis + thinking + one fast retry, no more
 
 
 async def test_non_validation_error_does_not_retry() -> None:
@@ -277,6 +421,8 @@ async def test_non_validation_error_does_not_retry() -> None:
 
         async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
             self.calls.append(request)
+            if response_model is ModelComposeAnalysis:
+                return cast(T, ModelComposeAnalysis(content="canned material", instruction=None))
             raise InferenceUnavailableError("llama-server unreachable")
 
         async def generate_with_reasoning(
@@ -293,8 +439,9 @@ async def test_non_validation_error_does_not_retry() -> None:
     result = await coordinator.rewrite("Some email", tone="neutral")
 
     assert result.status is LookupStatus.NOT_FOUND
-    # Server-state failures don't benefit from a fast-mode retry.
-    assert len(provider.calls) == 1
+    # Server-state failures don't benefit from a fast-mode retry: analysis plus
+    # exactly one generation attempt.
+    assert len(provider.calls) == 2
 
 
 # -- persistent history (§11 amendment 2026-12-27) ------------------------------------------
@@ -387,7 +534,7 @@ async def test_provider_failure_is_honest_and_never_cached(tmp_path: Path) -> No
     for result in (first, second):
         assert result.status is LookupStatus.NOT_FOUND
         assert "Rewrite unavailable" in (result.caveat or "")
-    assert len(provider.calls) == 2  # §12: failures are never cached
+    assert len(provider.calls) == 4  # two misses × (analysis + generation); nothing cached
 
 
 # -- input validation -------------------------------------------------------------------------

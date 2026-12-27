@@ -22,7 +22,11 @@ from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from ai_dictionary.bootstrap import build_services
-from ai_dictionary.domain.models import GenerationRequest, ModelRewriteDraft
+from ai_dictionary.domain.models import (
+    GenerationRequest,
+    ModelComposeAnalysis,
+    ModelRewriteDraft,
+)
 from ai_dictionary.domain.protocols import LLMProvider
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
@@ -39,6 +43,14 @@ class _FakeRewriteProvider:
         self._reasoning = reasoning
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
+        if response_model is ModelComposeAnalysis:
+            # Stage-1 parse (amendment 2026-12-27e): canned split.
+            return cast(
+                T,
+                ModelComposeAnalysis(
+                    content="hey guys need to follow up on stuff asap", instruction=None
+                ),
+            )
         assert response_model is ModelRewriteDraft
         return cast(T, self._draft)
 
