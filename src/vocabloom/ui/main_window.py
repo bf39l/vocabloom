@@ -853,13 +853,7 @@ class MainWindow(QMainWindow):
         self._worker.pronunciation_ready.connect(self._on_pronunciations)
         self._worker.audio_feedback.connect(self._dictionary_log.append)
         self._audio_player.errorOccurred.connect(self._on_audio_error)
-        self._audio_player.playbackStateChanged.connect(
-            lambda state: (
-                self._dictionary_log.append("Audio playback started")
-                if state == QMediaPlayer.PlaybackState.PlayingState
-                else None
-            )
-        )
+        self._audio_player.playbackStateChanged.connect(self._on_audio_state)
 
         self._history_checkbox.toggled.connect(self._on_history_toggled)
         self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
@@ -1219,6 +1213,10 @@ class MainWindow(QMainWindow):
                 continue
             button.clicked.connect(lambda _checked=False, p=path: self._play_audio(p))
             self._audio_row.addWidget(button)
+
+    def _on_audio_state(self, state: QMediaPlayer.PlaybackState) -> None:
+        if state == QMediaPlayer.PlaybackState.PlayingState:
+            self._dictionary_log.append("Audio playback started")
 
     def _on_audio_error(self, err: QMediaPlayer.Error, msg: str) -> None:
         self._dictionary_log.append(f"Audio error ({err}): {msg}")
