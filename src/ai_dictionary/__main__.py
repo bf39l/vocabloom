@@ -244,6 +244,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     app = QApplication(list(sys.argv[:1]))
+    # Force the Fusion style so this app's palette and stylesheet fully control
+    # rendering on every platform (field feedback 2026-12-27): the macOS native
+    # style ignores QPalette for many elements, which made the real app diverge
+    # from verified offscreen renders. Fusion + the ADR-0002 stylesheet is the
+    # modern flat look that gets verified.
+    QApplication.setStyle("Fusion")
 
     async def _shutdown_all() -> None:
         """Graceful exit (plan §10): stop the sidecar, close the retrieval client."""

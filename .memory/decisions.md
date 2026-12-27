@@ -570,5 +570,14 @@ asserting direct-parent equality (the input sits in a splitter pane).
 macOS native window chrome follows OS appearance; no pure-Qt override exists —
 documented in ADR-0002, not fixable without pyobjc (rejected).
 
+**Style-divergence gotcha (field feedback 2026-12-27):** offscreen verification
+runs the Fusion style; a real `uv run python -m ai_dictionary` on macOS ran the
+NATIVE macOS style, which ignores QPalette for many elements — so the user's app
+diverged from every verified screenshot (light-looking panels, native chrome).
+Fix: `QApplication.setStyle("Fusion")` at startup in __main__ so palette +
+ADR-0002 stylesheet fully control rendering everywhere. RULE: any visual claim
+must be checked against the style the user actually runs; when in doubt force a
+cross-platform style rather than trusting platform-native rendering.
+
 Related: [[m3-status]], docs/adr/0002-modern-flat-theme.md, plan §11 amendment
 2026-12-27g
