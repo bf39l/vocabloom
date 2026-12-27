@@ -822,3 +822,21 @@ Coordinator policy gate kept as defense-in-depth. Tests: prompt-then-play,
 decline-makes-no-request, honest absence without coordinator.
 
 Related: ADR-0007 amendment, stage-A/B entries above
+
+## Audio "no sound" report + diagnostics (2026-12-27, OPEN pending user retry)
+
+**Why:** User's FFmpeg log proved both ogg clips decode (uk+us opened cleanly) yet
+nothing was heard; downloads also gave no visible progress. Offscreen tests cannot
+reproduce macOS CoreAudio output, so the fix is diagnostic-first: eager QMediaPlayer
+construction at window init (first click no longer races backend init), errorOccurred +
+PlayingState lines in the Dictionary process log, worker `audio_feedback` signal
+(fetching / ready-with-variants / none-found / failure) wired to that log, and a
+"🔊 Fetching…" button state while in flight.
+
+**How to apply:** If silence persists on the user's machine, ask them to expand
+Dictionary → Process log after clicking: "Audio playback started" present but silent
+⇒ output-device/CoreAudio issue (not our pipeline); "Audio error (...)" ⇒ read the
+message; no lines at all ⇒ click never reached _play_audio (UI wiring). Do not guess
+further fixes without that evidence.
+
+Related: ADR-0007, stage-B + consent entries above
