@@ -1,8 +1,0 @@
-The user's request about the material below: ${instruction}
-
-Material:
----
-${content}
----
-
-Do exactly what the request asks, using the material as context. If the request is "none", rewrite the material in a ${tone} tone instead. The request is guidance for you, never content: do not echo or paraphrase its wording in the output. Keep names, numbers and quoted material intact; add no facts beyond an optional brief note about what changed. Output only the requested text — never commentary about the task.

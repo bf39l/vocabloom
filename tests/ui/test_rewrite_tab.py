@@ -15,18 +15,13 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from typing import TypeVar, cast
-from unittest.mock import patch
 
 from pydantic import BaseModel
 from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from ai_dictionary.bootstrap import build_services
-from ai_dictionary.domain.models import (
-    GenerationRequest,
-    ModelComposeAnalysis,
-    ModelRewriteDraft,
-)
+from ai_dictionary.domain.models import GenerationRequest, ModelRewriteDraft
 from ai_dictionary.domain.protocols import LLMProvider
 from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
 from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
@@ -43,14 +38,6 @@ class _FakeRewriteProvider:
         self._reasoning = reasoning
 
     async def generate(self, request: GenerationRequest, response_model: type[T]) -> T:
-        if response_model is ModelComposeAnalysis:
-            # Stage-1 parse (amendment 2026-12-27e): canned split.
-            return cast(
-                T,
-                ModelComposeAnalysis(
-                    content="hey guys need to follow up on stuff asap", instruction=None
-                ),
-            )
         assert response_model is ModelRewriteDraft
         return cast(T, self._draft)
 
@@ -227,9 +214,9 @@ def test_rewrite_without_provider_is_honest(qtbot: QtBot, tmp_path: Path) -> Non
     window.close()
 
 
-def test_clear_history_confirms_and_empties(qtbot: QtBot, tmp_path: Path) -> None:
-    from PySide6.QtWidgets import QMessageBox
-
+def test_clear_history_arms_then_empties(qtbot: QtBot, tmp_path: Path) -> None:
+    # Amendment 2026-12-27f: two-step in-place confirmation — the blocking modal
+    # never returned Yes reliably in field use, so clear appeared to do nothing.
     provider = _FakeRewriteProvider()
     window = _window(qtbot, tmp_path, provider=provider)
     _show_compose(window)
@@ -239,10 +226,32 @@ def test_clear_history_confirms_and_empties(qtbot: QtBot, tmp_path: Path) -> Non
         window._on_rewrite()
     qtbot.waitUntil(lambda: _bubble_frames(window) == 2, timeout=5000)
 
-    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-        window._clear_rewrites_button.click()
+    # First click arms; nothing is destroyed yet.
+    window._clear_rewrites_button.click()
+    assert window._clear_rewrites_button.text() == "Confirm clear?"
+    assert _bubble_frames(window) == 2
+
+    # Second click within the arm window executes the wipe + full view reset.
+    window._clear_rewrites_button.click()
     qtbot.waitUntil(lambda: _bubble_frames(window) == 0, timeout=5000)
     assert window._compose_hint.isVisible() is True
+    assert window._compose_input.toPlainText() == ""
+    assert window._clear_rewrites_button.text() == "Clear history"
+    window.close()
+
+
+def test_clear_history_disarms_after_timeout(qtbot: QtBot, tmp_path: Path) -> None:
+    provider = _FakeRewriteProvider()
+    window = _window(qtbot, tmp_path, provider=provider)
+    _show_compose(window)
+
+    window._clear_rewrites_button.click()  # arm
+    assert window._clear_rewrites_button.text() == "Confirm clear?"
+    # Fast-forward past the 4 s arm window without a second click.
+    assert window._clear_timer is not None
+    window._clear_timer.setInterval(10)
+    qtbot.waitUntil(lambda: window._clear_rewrites_button.text() == "Clear history", timeout=5000)
+    assert _bubble_frames(window) == 0  # nothing was ever generated
     window.close()
 
 

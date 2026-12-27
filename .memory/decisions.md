@@ -491,3 +491,34 @@ menu — selection alone wasn't discoverable enough).
 
 Related: [[m3-status]], plan §11 amendment 2026-12-27e, "Streaming thinking" +
 "Compose instruction semantics" entries above
+
+## Single context-aware compose call; modal clear withdrawn (2026-12-27, supersedes 27e stage-1)
+
+**Why:** Field report: "Please help me draft an email reply about I have done the
+payment and attached the screenshot" produced a compressed rephrase. Measured root
+cause: stage-1 analysis SUMMARIZED the request into "write a reply, make it
+shorter" — lossy parsing corrupts requests before generation ever sees them. The
+two-stage split (amendment 27e) is withdrawn per user direction ("don't pre-fill
+the request is rewrite or draft/compose; let the model read the content and be
+aware of the context"): ONE call, template v5, whole input delimited, model
+decides fulfil-vs-rewrite from context. PROMPT_VERSION v4 invalidates caches.
+
+**Runaway policy (unchanged evidence):** deliberation stochastic → retry thinking
+once on truncation; only then fast mode, with note "fast mode may not fulfil an
+embedded request" (fast never fulfils requests: measured 0/6).
+
+**Clear-history modal withdrawn:** reproduced offscreen — handler body clears
+correctly when question() returns Yes, but the blocking QMessageBox path never
+returned Yes reliably in field use (user reported twice; my auto-dismiss repro
+showed bubbles surviving). Replaced with two-step in-place confirmation: first
+click arms ("Confirm clear?", 4 s timer), second click executes. No modal window
+in the destructive path anymore.
+
+**How to apply:** Never reintroduce a parse/analysis stage ahead of generation —
+the model reads context better than a small quantized parser does. If compose
+quality regresses, iterate template v5 wording + PROMPT_VERSION bump, not extra
+stages. Destructive actions: prefer in-place two-step confirmation over modal
+dialogs (field-verified failure mode).
+
+Related: [[m3-status]], plan §11 amendment 2026-12-27f, "Two-stage compose" entry
+above (superseded), "Compose instruction semantics" entry above

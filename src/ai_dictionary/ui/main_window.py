@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMainWindow,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -221,6 +220,8 @@ class MainWindow(QMainWindow):
         # (plan §11 amendment 2026-12-27b). Live keys prevent the seed/live race:
         # a rewrite recorded before the first emission must not be seeded twice.
         self._compose_seeded = False
+        self._clear_armed = False
+        self._clear_timer: QTimer | None = None
         self._compose_live_keys: set[tuple[str, str]] = set()
         # Live streaming thinking section (amendment 2026-12-27d): one frame per
         # in-flight generation; removed when the result or cancellation lands.
@@ -319,7 +320,7 @@ class MainWindow(QMainWindow):
         }
         for tone in REWRITE_TONES:
             self._tone_box.addItem(_TONE_LABELS.get(tone, tone.title()), tone)
-        self._rewrite_button = QPushButton("Rewrite", self)
+        self._rewrite_button = QPushButton("Generate", self)
         self._cancel_rewrite_button = QPushButton("Cancel", self)
         self._clear_rewrites_button = QPushButton("Clear history", self)
 
@@ -331,8 +332,9 @@ class MainWindow(QMainWindow):
         self._compose_column = QVBoxLayout(self._compose_host)
         self._compose_column.setContentsMargins(4, 4, 4, 4)
         self._compose_hint = QLabel(
-            'Paste an email or message, add what you need (e.g. "write a reply"),\n'
-            "pick a tone, and Rewrite. Past results load here from history.",
+            'Paste an email or message — with a request if you have one (e.g. "write a\n'
+            'reply about the payment") — pick a tone, and Generate. The model reads the\n'
+            "whole input and responds accordingly. Past results load here from history.",
             self._compose_host,
         )
         self._compose_hint.setWordWrap(True)
@@ -921,16 +923,28 @@ class MainWindow(QMainWindow):
             )
 
     def _on_clear_rewrites(self) -> None:
-        answer = QMessageBox.question(
-            self,
-            "Clear rewrite history",
-            "Delete all saved rewrites and clear the conversation? This cannot be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer is not QMessageBox.StandardButton.Yes:
+        # Two-step in-place confirmation (amendment 2026-12-27f): the blocking
+        # modal never returned Yes reliably in field use, so clear appeared to
+        # do nothing. Arm on first click, execute on second within 4 s.
+        if self._clear_armed:
+            self._disarm_clear()
+            self._worker.clear_rewrites()
+            self._clear_compose_conversation()
+            # Full view reset: the composer and status belong to the cleared output.
+            self._compose_input.clear()
+            self._compose_status.setText("")
             return
-        self._worker.clear_rewrites()
+        self._clear_armed = True
+        self._clear_rewrites_button.setText("Confirm clear?")
+        if self._clear_timer is None:
+            self._clear_timer = QTimer(self)
+            self._clear_timer.setSingleShot(True)
+            self._clear_timer.timeout.connect(self._disarm_clear)
+        self._clear_timer.start(4000)
+
+    def _disarm_clear(self) -> None:
+        self._clear_armed = False
+        self._clear_rewrites_button.setText("Clear history")
         self._clear_compose_conversation()
         # Full view reset: the composer and status belong to the cleared output.
         self._compose_input.clear()

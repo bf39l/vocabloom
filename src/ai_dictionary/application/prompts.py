@@ -28,7 +28,7 @@ SYSTEM_PROMPT_V1 = (
 #: content from instruction; §12 cache keys carry this version, so every cached
 #: result regenerates once under the new pipeline (the designed invalidation
 #: mechanism — no ad-hoc task-key suffixes).
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v4"
 
 #: Bounded output budget for a single word lookup (plan §4: small bounded budgets).
 LOOKUP_MAX_OUTPUT_TOKENS = 512
@@ -45,23 +45,18 @@ TRANSLATION_SYSTEM_PROMPT_V1 = (
 #: Bounded output budget for a single sentence/paragraph translation.
 TRANSLATION_MAX_OUTPUT_TOKENS = 1024
 
-#: v4 (amendment 2026-12-27e): generation consumes stage-1 analysis slots
-#: (${content}/${instruction}) instead of guessing boundaries from one blob.
-REWRITE_SYSTEM_PROMPT_V4 = (
+#: v5 (amendment 2026-12-27f): single context-aware call — the model reads the
+#: whole input (material plus any embedded request) and decides what to produce.
+#: The stage-1 parse split was withdrawn after a measured lossy-parse failure.
+REWRITE_SYSTEM_PROMPT_V5 = (
     "You are a writing assistant that handles user-supplied emails and messages on the "
-    "user's device. Produce exactly what the request asks for, using the material as "
-    "context; with no request, rewrite in the requested tone. The request itself is "
-    "guidance for you, never content: do not echo, quote or paraphrase its wording in "
-    "the output. Preserve meaning, intent, names, numbers and quoted material; never "
-    "add facts or claims beyond an optional brief note about what changed. Respond "
-    "with JSON matching the requested schema and nothing else."
-)
-
-#: Stage-1 analysis (amendment 2026-12-27e): split input into verbatim content +
-#: instruction so generation never parses boundaries from unstructured text.
-ANALYZE_SYSTEM_PROMPT_V1 = (
-    "You split user-supplied text into the source material and any request about "
-    "that material. Respond with JSON matching the requested schema and nothing else."
+    "user's device. Read the whole input with attention to its context and produce "
+    "exactly what it calls for: fulfil any embedded request using the material as "
+    "context, or rewrite in the requested tone when there is none. The request itself "
+    "is guidance for you, never content: do not echo, quote or paraphrase its wording "
+    "in the output. Preserve meaning, intent, names, numbers and quoted material; "
+    "never add facts or claims beyond an optional brief note about what changed. "
+    "Respond with JSON matching the requested schema and nothing else."
 )
 
 #: Bounded output budget for one email/message rewrite. Raised from 2048 after
@@ -143,44 +138,25 @@ class PromptEngine:
             max_output_tokens=TRANSLATION_MAX_OUTPUT_TOKENS,
         )
 
-    def render_compose_analysis(self, *, text: str) -> GenerationRequest:
-        """Stage-1 request (amendment 2026-12-27e): split content from instruction.
-
-        Deliberately non-thinking: classification is fast and deliberation here
-        would only add latency to a parsing step.
-        """
-        user_prompt = _load_template("compose/analyze_v1.txt").substitute(text=text)
-        return GenerationRequest(
-            system_prompt=ANALYZE_SYSTEM_PROMPT_V1,
-            user_prompt=user_prompt,
-            max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
-            enable_thinking=False,
-        )
-
     def render_rewrite(
         self,
         *,
-        content: str,
-        instruction: str | None,
+        text: str,
         tone: str,
         enable_thinking: bool | None = None,
         on_reasoning_delta: Callable[[str], None] | None = None,
     ) -> GenerationRequest:
-        """Build the monolingual rewrite request (plan §11 amendment 2026-12-26).
+        """Build the context-aware compose request (plan §11 amendment 2026-12-27f).
 
         The caller validates ``tone`` against the supported set; the template
-        keeps the user's text delimited so instructions and content stay
-        separate (same discipline as grounded evidence). ``enable_thinking``
-        is a per-request override for hybrid local models (amendment
-        2026-12-27); remote providers ignore it.
+        keeps the user's whole input delimited and lets the model decide from
+        context whether to fulfil an embedded request or rewrite in tone.
+        ``enable_thinking`` is a per-request override for hybrid local models
+        (amendment 2026-12-27); remote providers ignore it.
         """
-        user_prompt = _load_template("rewrite/v4.txt").substitute(
-            content=content,
-            instruction=instruction if instruction else "none",
-            tone=tone,
-        )
+        user_prompt = _load_template("rewrite/v5.txt").substitute(text=text, tone=tone)
         return GenerationRequest(
-            system_prompt=REWRITE_SYSTEM_PROMPT_V4,
+            system_prompt=REWRITE_SYSTEM_PROMPT_V5,
             user_prompt=user_prompt,
             max_output_tokens=REWRITE_MAX_OUTPUT_TOKENS,
             enable_thinking=enable_thinking,
