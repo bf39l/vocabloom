@@ -40,18 +40,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ai_dictionary.application.lookup import LookupCoordinator
-from ai_dictionary.application.retrieval import RetrievalPolicy
-from ai_dictionary.domain.enums import Language, LookupStatus
-from ai_dictionary.domain.models import (
+from vocabloom.application.lookup import LookupCoordinator
+from vocabloom.application.retrieval import RetrievalPolicy
+from vocabloom.domain.enums import Language, LookupStatus
+from vocabloom.domain.models import (
     EvidenceRecord,
     FetchDictionaryEvidenceRequest,
 )
-from ai_dictionary.infrastructure.lexicon.repository import SqliteLexiconRepository
-from ai_dictionary.infrastructure.retrieval.wiktionary import WiktionaryFetcher
-from ai_dictionary.infrastructure.runtime.managed_provider import ManagedProvider
-from ai_dictionary.infrastructure.runtime.manifest import bundle_profile, verify
-from ai_dictionary.infrastructure.runtime.server_manager import (
+from vocabloom.infrastructure.lexicon.repository import SqliteLexiconRepository
+from vocabloom.infrastructure.retrieval.wiktionary import WiktionaryFetcher
+from vocabloom.infrastructure.runtime.managed_provider import ManagedProvider
+from vocabloom.infrastructure.runtime.manifest import bundle_profile, verify
+from vocabloom.infrastructure.runtime.server_manager import (
     ServerManager,
     ServerProfile,
 )

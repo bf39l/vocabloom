@@ -39,14 +39,14 @@ Run the demo UI (in-memory fixtures, no model or real data):
 uv run vocabloom --demo
 ```
 
-(`uv run python -m ai_dictionary` also works — the import package keeps its
+(`uv run python -m vocabloom` also works — the import package keeps its
 historical name per ADR-0004; `vocabloom` is the user-facing entry point.)
 
 ## Project layout
 
 ```text
 plans/PLAN-V1.md          V1 specification (authoritative)
-src/ai_dictionary/
+src/vocabloom/
   domain/                 typed models, enums, errors, protocols, invariants
   application/            lookup coordinator, prompt engine
   infrastructure/         (M1+: inference sidecar, lexicon DB, retrieval)

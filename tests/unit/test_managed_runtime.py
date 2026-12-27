@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
-from ai_dictionary.domain.errors import InferenceUnavailableError
-from ai_dictionary.domain.models import GenerationRequest, ModelLookupDraft
-from ai_dictionary.infrastructure.inference.provider import LlamaServerProvider
-from ai_dictionary.infrastructure.runtime.managed_provider import ManagedProvider
-from ai_dictionary.infrastructure.runtime.server_manager import (
+from vocabloom.domain.errors import InferenceUnavailableError
+from vocabloom.domain.models import GenerationRequest, ModelLookupDraft
+from vocabloom.infrastructure.inference.provider import LlamaServerProvider
+from vocabloom.infrastructure.runtime.managed_provider import ManagedProvider
+from vocabloom.infrastructure.runtime.server_manager import (
     ServerManager,
     ServerProfile,
     ServerState,

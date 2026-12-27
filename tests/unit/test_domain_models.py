@@ -3,10 +3,10 @@
 import pytest
 from pydantic import ValidationError
 
-from ai_dictionary.domain.consistency import check_lookup_result_consistency
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import ResultConsistencyError
-from ai_dictionary.domain.models import (
+from vocabloom.domain.consistency import check_lookup_result_consistency
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.errors import ResultConsistencyError
+from vocabloom.domain.models import (
     Example,
     GenerationRequest,
     LexicalEntry,

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
 
 
 @pytest.fixture

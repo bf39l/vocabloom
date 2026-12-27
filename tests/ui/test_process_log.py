@@ -13,11 +13,11 @@ from pathlib import Path
 
 from pytestqt.qtbot import QtBot
 
-from ai_dictionary.bootstrap import build_services
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
-from ai_dictionary.ui.main_window import MainWindow
-from ai_dictionary.ui.process_log import ProcessLogPanel
+from vocabloom.bootstrap import build_services
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
+from vocabloom.ui.main_window import MainWindow
+from vocabloom.ui.process_log import ProcessLogPanel
 
 
 def test_append_records_timestamped_lines_and_caps() -> None:

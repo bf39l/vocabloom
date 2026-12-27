@@ -20,12 +20,12 @@ from pydantic import BaseModel
 from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
-from ai_dictionary.bootstrap import build_services
-from ai_dictionary.domain.models import GenerationRequest, ModelRewriteDraft
-from ai_dictionary.domain.protocols import LLMProvider
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
-from ai_dictionary.ui.main_window import MainWindow
+from vocabloom.bootstrap import build_services
+from vocabloom.domain.models import GenerationRequest, ModelRewriteDraft
+from vocabloom.domain.protocols import LLMProvider
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
+from vocabloom.ui.main_window import MainWindow
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -339,8 +339,8 @@ def test_compose_turns_separated_by_divider(qtbot: QtBot, tmp_path: Path) -> Non
     # structure" — each conversation turn gets an explicit hairline rule.
     from PySide6.QtWidgets import QFrame
 
-    from ai_dictionary.domain.enums import EvidenceKind, LookupStatus
-    from ai_dictionary.domain.models import RewriteResult
+    from vocabloom.domain.enums import EvidenceKind, LookupStatus
+    from vocabloom.domain.models import RewriteResult
 
     window = _window(qtbot, tmp_path, provider=_FakeRewriteProvider())
     _show_compose(window)

@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from ai_dictionary.domain.errors import CredentialsStoreError
-from ai_dictionary.infrastructure.secrets.keystore import FileKeyStore
+from vocabloom.domain.errors import CredentialsStoreError
+from vocabloom.infrastructure.secrets.keystore import FileKeyStore
 
 
 def test_store_get_delete_roundtrip(tmp_path: Path) -> None:

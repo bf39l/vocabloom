@@ -27,11 +27,6 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ai_dictionary.application.prompts import PromptEngine
-from ai_dictionary.domain.enums import Language
-from ai_dictionary.domain.errors import InvalidModelOutputError, ProviderError
-from ai_dictionary.domain.models import TranslationDraft
-from ai_dictionary.infrastructure.inference.provider import LlamaServerProvider
 from scripts.evaluate_models import (
     PROFILE_CHAT_KWARGS,
     REPO_ROOT,
@@ -42,6 +37,11 @@ from scripts.evaluate_models import (
     start_server,
     wait_healthy,
 )
+from vocabloom.application.prompts import PromptEngine
+from vocabloom.domain.enums import Language
+from vocabloom.domain.errors import InvalidModelOutputError, ProviderError
+from vocabloom.domain.models import TranslationDraft
+from vocabloom.infrastructure.inference.provider import LlamaServerProvider
 
 
 def _percentile(sorted_values: list[float], fraction: float) -> float:

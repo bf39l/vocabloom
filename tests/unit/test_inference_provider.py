@@ -8,14 +8,14 @@ import httpx
 import pytest
 import respx
 
-from ai_dictionary.domain.errors import (
+from vocabloom.domain.errors import (
     InferenceTimeoutError,
     InferenceUnavailableError,
     InvalidModelOutputError,
     ProviderError,
 )
-from ai_dictionary.domain.models import GenerationRequest, ModelLookupDraft
-from ai_dictionary.infrastructure.inference.provider import LlamaServerProvider
+from vocabloom.domain.models import GenerationRequest, ModelLookupDraft
+from vocabloom.infrastructure.inference.provider import LlamaServerProvider
 
 BASE_URL = "http://testserver"
 ENDPOINT = f"{BASE_URL}/v1/chat/completions"

@@ -103,6 +103,6 @@ oxford,tag,bnc,frq,exchange,detail,audio`.
 - If redistribution rights are uncertain, exclude the data from the distributed
   pack pending verification.
 - Never scrape commercial dictionaries or copy bulk definitions from websites.
-- Demo fixtures in `src/ai_dictionary/testing/fakes.py` use
+- Demo fixtures in `src/vocabloom/testing/fakes.py` use
   `source_id="demo-fixture"` and carry no licensing claims; they must never be
   presented as dictionary content.

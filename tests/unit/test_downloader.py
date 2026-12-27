@@ -15,16 +15,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from ai_dictionary.domain.errors import ModelDownloadError, ModelVerificationError
-from ai_dictionary.infrastructure.runtime.downloader import ModelDownloader
-from ai_dictionary.infrastructure.runtime.manifest import (
+from vocabloom.domain.errors import ModelDownloadError, ModelVerificationError
+from vocabloom.infrastructure.runtime.downloader import ModelDownloader
+from vocabloom.infrastructure.runtime.manifest import (
     ArtifactState,
     ModelProfile,
     artifact_status,
     is_verified,
     mark_verified,
 )
-from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
+from vocabloom.infrastructure.runtime.model_management import ModelManagement
 
 
 def _profile(content: bytes) -> ModelProfile:

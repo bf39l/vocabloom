@@ -14,21 +14,21 @@ from pathlib import Path
 import pytest
 from scripts.build_lexicon import build_database
 
-from ai_dictionary.domain.enums import Language
-from ai_dictionary.infrastructure.lexicon.importers import (
+from vocabloom.domain.enums import Language
+from vocabloom.infrastructure.lexicon.importers import (
     extract_lemma,
     import_ecdict,
     parse_cc_cedict,
     parse_exchange,
     split_definitions,
 )
-from ai_dictionary.infrastructure.lexicon.normalization import (
+from vocabloom.infrastructure.lexicon.normalization import (
     contains_cjk,
     fold_key,
     normalize_headword,
 )
-from ai_dictionary.infrastructure.lexicon.repository import SqliteLexiconRepository
-from ai_dictionary.infrastructure.storage.database import apply_migrations, connect, current_version
+from vocabloom.infrastructure.lexicon.repository import SqliteLexiconRepository
+from vocabloom.infrastructure.storage.database import apply_migrations, connect, current_version
 
 # ---------------------------------------------------------------------------
 # normalization

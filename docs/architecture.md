@@ -7,21 +7,21 @@ This document records what is actually implemented and how it maps to the plan.
 
 Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure`).
 
-- `src/ai_dictionary/domain/` — typed models (`models.py`), enums, specific
+- `src/vocabloom/domain/` — typed models (`models.py`), enums, specific
   errors, provider protocols (`protocols.py`) and result invariants
   (`consistency.py`). No Qt, no infrastructure imports.
-- `src/ai_dictionary/application/` — `LookupCoordinator` (deterministic state
+- `src/vocabloom/application/` — `LookupCoordinator` (deterministic state
   machine skeleton, plan §8) and `PromptEngine` (versioned templates under
   `resources/prompts`, plan §9).
-- `src/ai_dictionary/ui/` — PySide6 window plus `LookupWorker`: a dedicated
+- `src/vocabloom/ui/` — PySide6 window plus `LookupWorker`: a dedicated
   QThread owning one asyncio loop; typed requests, cancellation of superseded
   lookups, stale-result discarding by request ID (plan §11).
-- `src/ai_dictionary/bootstrap.py` — composition root; injects adapters.
-- `src/ai_dictionary/testing/` — shipped doubles for tests/demo only.
-- `src/ai_dictionary/infrastructure/storage/` — SQLite connection helpers and
+- `src/vocabloom/bootstrap.py` — composition root; injects adapters.
+- `src/vocabloom/testing/` — shipped doubles for tests/demo only.
+- `src/vocabloom/infrastructure/storage/` — SQLite connection helpers and
   explicit versioned SQL migrations (`migrations/NNN_*.sql`, tracked in
   `schema_version`; plan §12).
-- `src/ai_dictionary/infrastructure/lexicon/` — normalization (NFC + casefold
+- `src/vocabloom/infrastructure/lexicon/` — normalization (NFC + casefold
   fold keys), source parsers (`importers.py`: CC-CEDICT line format, ECDICT CSV
   incl. literal-`\n` sense encoding and `exchange` inflection codes), and
   `SqliteLexiconRepository` (read-only per-query connections via
@@ -29,7 +29,7 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 - `scripts/build_lexicon.py` — pinned-hash verification → migrations → batched
   import with provenance stamps (`source_id`, deterministic entry IDs) → stats.
   Dev build: ~896k entries (125,640 CC-CEDICT + 770,611 ECDICT), 0 rejected.
-- `src/ai_dictionary/infrastructure/storage/app_state.py` +
+- `src/vocabloom/infrastructure/storage/app_state.py` +
   `migrations_app/` — **app.sqlite** (plan §12): settings, history,
   favourites, lookup/translation caches in a SEPARATE database from the
   immutable lexicon pack (own migration package + version lineage). Per-
@@ -38,7 +38,7 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
   honours the user toggle; cache keys = sha256 over query normalization +
   direction + task + model fingerprint + prompt version + schema version +
   dataset version (`application/cache.py`) — any component bump invalidates.
-- `src/ai_dictionary/application/translation.py` — TranslationCoordinator:
+- `src/vocabloom/application/translation.py` — TranslationCoordinator:
   structured-output sentence translation with offline caching, honest
   never-cached failures, AI_GENERATED provenance labelling (§12), and history
   recording on validated success only. Versioned prompt templates under
@@ -46,7 +46,7 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 - Coordinator wiring: lookups record history (FOUND/PARTIAL, never replays);
   model-generated results are cached under the full §12 key and replayed with
   `cached=True`. Bootstrap composes both coordinators + app-state adapters.
-- `src/ai_dictionary/infrastructure/runtime/` — managed llama-server lifecycle
+- `src/vocabloom/infrastructure/runtime/` — managed llama-server lifecycle
   (plan §10): `ServerManager` state machine (UNINSTALLED/READY/STARTING/
   RUNNING/STOPPING/ERROR; DOWNLOADING reserved for M3) serving on a **UNIX
   domain socket** — no TCP port bound anywhere (user decision 2026-12-25;
@@ -72,7 +72,7 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
 
 ## Not yet implemented (by milestone)
 
-- `src/ai_dictionary/ui/main_window.py` — **M1 views complete**: tabbed
+- `src/vocabloom/ui/main_window.py` — **M1 views complete**: tabbed
   Dictionary | Translate | History & favourites window. Provenance is always
   displayed (§11): verified local lexical data / AI-generated—unverified /
   web-sourced (M2) / no result, with cached-replay markers; copy buttons;
@@ -80,13 +80,13 @@ Dependencies point inward: `domain` ← `application` ← (`ui`, `infrastructure
   All SQLite I/O and coordination run on the worker loop; app-state ops are
   serialised under one lock so a slow earlier read can never emit stale state
   over newer results (race caught by flaky UI tests, fixed 2026-12-25).
-- `src/ai_dictionary/infrastructure/retrieval/` — **M2 bounded retrieval**
+- `src/vocabloom/infrastructure/retrieval/` — **M2 bounded retrieval**
   (plan §8): fixed source registry + WiktionaryFetcher on the MediaWiki action
   API (`prop=extracts&explaintext` — plain text, no HTML parsing). Stable UA
   enforced per request; redirects rejected; response size capped; bounded
   retries with backoff; throttling; non-English terms skipped. Live-validated
   against production 2026-12-25; obligations in docs/retrieval-sources.md.
-- `src/ai_dictionary/application/retrieval.py` — RetrievalPolicy (default OFF,
+- `src/vocabloom/application/retrieval.py` — RetrievalPolicy (default OFF,
   explicit opt-in persisted as consent) + evidence-cache keys. Web cache lives
   in app.sqlite (`migrations_app/002`) with TTLs: positive 7 d, negative 24 h
   (§12 — negatives never permanently suppress new words).

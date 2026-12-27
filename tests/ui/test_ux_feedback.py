@@ -17,17 +17,17 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication, QScrollArea
 from pytestqt.qtbot import QtBot
 
-from ai_dictionary.bootstrap import build_services
-from ai_dictionary.infrastructure.runtime.downloader import ModelDownloader
-from ai_dictionary.infrastructure.runtime.manifest import bundle_profile
-from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import (
+from vocabloom.bootstrap import build_services
+from vocabloom.infrastructure.runtime.downloader import ModelDownloader
+from vocabloom.infrastructure.runtime.manifest import bundle_profile
+from vocabloom.infrastructure.runtime.model_management import ModelManagement
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import (
     DEMO_ENTRIES,
     FakeLLMProvider,
     InMemoryLexiconRepository,
 )
-from ai_dictionary.ui.main_window import MainWindow
+from vocabloom.ui.main_window import MainWindow
 
 
 def _services(tmp_path: Path):  # type: ignore[no-untyped-def]

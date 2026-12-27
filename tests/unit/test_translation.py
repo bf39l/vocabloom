@@ -11,16 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from ai_dictionary.application.cache import CacheContext, compute_cache_key
-from ai_dictionary.application.translation import (
+from vocabloom.application.cache import CacheContext, compute_cache_key
+from vocabloom.application.translation import (
     TranslationCoordinator,
     normalize_sentence,
 )
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
-from ai_dictionary.domain.models import ModelLookupDraft, TranslationDraft
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import FakeTranslationProvider
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.errors import InvalidQueryError, ProviderError
+from vocabloom.domain.models import ModelLookupDraft, TranslationDraft
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import FakeTranslationProvider
 
 
 def _context() -> CacheContext:

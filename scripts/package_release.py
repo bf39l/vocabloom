@@ -46,15 +46,15 @@ import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ai_dictionary.infrastructure.lexicon.repository import read_pack_metadata
-from ai_dictionary.infrastructure.runtime.manifest import (
+from vocabloom.infrastructure.lexicon.repository import read_pack_metadata
+from vocabloom.infrastructure.runtime.manifest import (
     ModelProfile,
     bundle_profile,
     sha256_of,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-LICENSES_DIR = REPO_ROOT / "src" / "ai_dictionary" / "resources" / "licenses"
+LICENSES_DIR = REPO_ROOT / "src" / "vocabloom" / "resources" / "licenses"
 
 #: Pinned llama.cpp runtime (docs/model-evaluation.md → Runtime pinning status).
 RUNTIME_TARBALL_NAME = "llama-b13698-bin-macos-arm64.tar.gz"
@@ -247,7 +247,7 @@ Requirements
 Install & run
   1. Unpack this archive anywhere and cd into it.
   2. uv sync
-  3. uv run vocabloom   (or: uv run python -m ai_dictionary)
+  3. uv run vocabloom   (or: uv run python -m vocabloom)
 
 Notes
   - The dictionary works fully offline out of the box (~896k entries); no AI

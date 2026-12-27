@@ -13,11 +13,11 @@ from typing import Any
 
 import pytest
 
-from ai_dictionary.application.cache import CacheContext, compute_cache_key
-from ai_dictionary.domain.enums import CacheKind, Language, LookupStatus
-from ai_dictionary.domain.models import HistoryRecord
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.infrastructure.storage.database import (
+from vocabloom.application.cache import CacheContext, compute_cache_key
+from vocabloom.domain.enums import CacheKind, Language, LookupStatus
+from vocabloom.domain.models import HistoryRecord
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.infrastructure.storage.database import (
     MIGRATIONS_APP_PACKAGE,
     load_migrations,
 )
@@ -239,8 +239,8 @@ class CountingProvider:
 
 
 async def test_found_lookup_recorded_not_found_never(tmp_path: Path) -> None:
-    from ai_dictionary.application.lookup import LookupCoordinator
-    from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
+    from vocabloom.application.lookup import LookupCoordinator
+    from vocabloom.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
 
     repo = AppStateRepository(tmp_path / "app.sqlite")
     coordinator = LookupCoordinator(
@@ -264,9 +264,9 @@ async def test_found_lookup_recorded_not_found_never(tmp_path: Path) -> None:
 
 
 async def test_ai_lookup_cached_and_recorded_once(tmp_path: Path) -> None:
-    from ai_dictionary.application.lookup import LookupCoordinator
-    from ai_dictionary.domain.models import ModelLookupDraft, ModelSenseDraft
-    from ai_dictionary.testing.fakes import FakeLLMProvider, InMemoryLexiconRepository
+    from vocabloom.application.lookup import LookupCoordinator
+    from vocabloom.domain.models import ModelLookupDraft, ModelSenseDraft
+    from vocabloom.testing.fakes import FakeLLMProvider, InMemoryLexiconRepository
 
     repo = AppStateRepository(tmp_path / "app.sqlite")
     draft = ModelLookupDraft(headword="flurb", senses=(ModelSenseDraft(meaning_zh=("测试",)),))
@@ -309,7 +309,7 @@ async def test_label_tree_nesting(repo: AppStateRepository) -> None:
 
 
 async def test_duplicate_label_per_parent_rejected(repo: AppStateRepository) -> None:
-    from ai_dictionary.domain.errors import InvalidQueryError
+    from vocabloom.domain.errors import InvalidQueryError
 
     await repo.create_label("Games")
     with pytest.raises(InvalidQueryError):
@@ -319,7 +319,7 @@ async def test_duplicate_label_per_parent_rejected(repo: AppStateRepository) -> 
 
 
 async def test_invalid_label_names_rejected(repo: AppStateRepository) -> None:
-    from ai_dictionary.domain.errors import InvalidQueryError
+    from vocabloom.domain.errors import InvalidQueryError
 
     with pytest.raises(InvalidQueryError):
         await repo.create_label("   ")
@@ -370,7 +370,7 @@ async def test_history_kind_filter_and_literal_search(repo: AppStateRepository) 
 async def test_history_cap_prunes_per_kind(
     repo: AppStateRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ai_dictionary.infrastructure.storage import app_state as module
+    from vocabloom.infrastructure.storage import app_state as module
 
     monkeypatch.setattr(module, "HISTORY_CAP_PER_KIND", 3)
     for i in range(5):

@@ -37,15 +37,15 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict
 
-from ai_dictionary.application.prompts import PromptEngine
-from ai_dictionary.domain.enums import Language
-from ai_dictionary.domain.errors import InvalidModelOutputError, ProviderError
-from ai_dictionary.domain.models import GenerationRequest, ModelLookupDraft
-from ai_dictionary.infrastructure.inference.provider import (
+from scripts.download_models import PROFILES, ModelProfile, verify
+from vocabloom.application.prompts import PromptEngine
+from vocabloom.domain.enums import Language
+from vocabloom.domain.errors import InvalidModelOutputError, ProviderError
+from vocabloom.domain.models import GenerationRequest, ModelLookupDraft
+from vocabloom.infrastructure.inference.provider import (
     LlamaServerProvider,
     StructuredMode,
 )
-from scripts.download_models import PROFILES, ModelProfile, verify
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LLAMA_SERVER = REPO_ROOT / "tools" / "llama-b13698" / "llama-server"

@@ -17,25 +17,25 @@ from typing import TypeVar, cast
 from pydantic import BaseModel
 from pytestqt.qtbot import QtBot
 
-from ai_dictionary.application.retrieval import RetrievalPolicy
-from ai_dictionary.bootstrap import ApplicationServices, build_services
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.models import (
+from vocabloom.application.retrieval import RetrievalPolicy
+from vocabloom.bootstrap import ApplicationServices, build_services
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.models import (
     GenerationRequest,
     LookupResult,
     Origin,
     TranslationDraft,
     TranslationResult,
 )
-from ai_dictionary.domain.protocols import LLMProvider
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import (
+from vocabloom.domain.protocols import LLMProvider
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import (
     DEMO_ENTRIES,
     FakeLLMProvider,
     FakeTranslationProvider,
     InMemoryLexiconRepository,
 )
-from ai_dictionary.ui.main_window import (
+from vocabloom.ui.main_window import (
     MainWindow,
     format_lookup_result,
     format_translation_result,
@@ -350,9 +350,9 @@ def test_settings_tab_unavailable_without_management(qtbot: QtBot, tmp_path: Pat
 
 def test_settings_tab_reflects_missing_bundle_model(qtbot: QtBot, tmp_path: Path) -> None:
     """Startup status emission drives the Settings view (stat-only, no network)."""
-    from ai_dictionary.infrastructure.runtime.downloader import ModelDownloader
-    from ai_dictionary.infrastructure.runtime.manifest import bundle_profile
-    from ai_dictionary.infrastructure.runtime.model_management import ModelManagement
+    from vocabloom.infrastructure.runtime.downloader import ModelDownloader
+    from vocabloom.infrastructure.runtime.manifest import bundle_profile
+    from vocabloom.infrastructure.runtime.model_management import ModelManagement
 
     management = ModelManagement(
         profile=bundle_profile(),
@@ -408,7 +408,7 @@ def test_format_timestamp_human_readable() -> None:
     # ADR-0002 meta line: clock time today, month-day otherwise.
     from datetime import datetime
 
-    from ai_dictionary.ui.main_window import _format_timestamp
+    from vocabloom.ui.main_window import _format_timestamp
 
     now = datetime(2026, 12, 27, 14, 32)
     assert _format_timestamp(datetime(2026, 12, 27, 9, 5), now=now) == "09:05"
@@ -556,7 +556,7 @@ def test_favourite_row_expands_to_lexical_detail(qtbot: QtBot, tmp_path: Path) -
     window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
 
-    from ai_dictionary.domain.enums import Language as _Lang
+    from vocabloom.domain.enums import Language as _Lang
 
     repo = AppStateRepository(tmp_path / "app.sqlite")
     asyncio.run(repo.add_favourite("resilient", _Lang.EN))
@@ -590,7 +590,7 @@ def test_favourite_multi_select_move_and_remove(qtbot: QtBot, tmp_path: Path) ->
     window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
 
-    from ai_dictionary.domain.enums import Language as _Lang
+    from vocabloom.domain.enums import Language as _Lang
 
     repo = AppStateRepository(tmp_path / "app.sqlite")
 
@@ -712,7 +712,7 @@ def test_settings_menu_action_and_shortcut(qtbot: QtBot, tmp_path: Path) -> None
 
 def test_route_input_smart_hybrid() -> None:
     # ADR-0005 routing predicate (pure function).
-    from ai_dictionary.ui.main_window import route_input
+    from vocabloom.ui.main_window import route_input
 
     assert route_input("resilient") == "lookup"
     assert route_input("fire emblem") == "lookup"  # short phrase, no punctuation

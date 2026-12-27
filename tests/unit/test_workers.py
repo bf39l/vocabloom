@@ -9,15 +9,15 @@ from collections.abc import Callable
 
 from pytestqt.qtbot import QtBot
 
-from ai_dictionary.application.lookup import LookupCoordinator
-from ai_dictionary.domain.enums import Language, LookupStatus
-from ai_dictionary.domain.models import LookupResult, ModelLookupDraft, ModelSenseDraft
-from ai_dictionary.testing.fakes import (
+from vocabloom.application.lookup import LookupCoordinator
+from vocabloom.domain.enums import Language, LookupStatus
+from vocabloom.domain.models import LookupResult, ModelLookupDraft, ModelSenseDraft
+from vocabloom.testing.fakes import (
     FakeLLMProvider,
     InMemoryLexiconRepository,
     UnavailableProvider,
 )
-from ai_dictionary.ui.workers import LookupRequest, LookupWorker
+from vocabloom.ui.workers import LookupRequest, LookupWorker
 
 EN = Language.EN
 ZH = Language.ZH_HANS

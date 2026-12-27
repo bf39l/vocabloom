@@ -24,7 +24,7 @@ from scripts.package_release import (
     write_install_txt,
 )
 
-from ai_dictionary.infrastructure.runtime.manifest import ModelProfile
+from vocabloom.infrastructure.runtime.manifest import ModelProfile
 
 _METADATA = {
     "dataset_version": "20261225-cc73abb1a8-ecd1ecbdf9",
@@ -126,7 +126,7 @@ def test_third_party_notices_cover_all_components() -> None:
 def test_install_txt_is_honest_about_current_state() -> None:
     text = write_install_txt("20261225T000000Z")
     assert "uv sync" in text
-    assert "ai_dictionary" in text
+    assert "vocabloom" in text
     assert "offline" in text.lower()
     # ADR-0001: no bundled model, opt-in AI paths documented, unsigned install
     # is the honest supported path (no Mac App Store distribution).

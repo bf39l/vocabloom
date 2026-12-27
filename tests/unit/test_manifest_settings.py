@@ -13,13 +13,13 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
-from ai_dictionary.application.settings import (
+from vocabloom.application.settings import (
     AppPaths,
     resolve_lexicon_path,
     resolve_model_file,
 )
-from ai_dictionary.infrastructure.lexicon.repository import read_dataset_version
-from ai_dictionary.infrastructure.runtime.manifest import (
+from vocabloom.infrastructure.lexicon.repository import read_dataset_version
+from vocabloom.infrastructure.runtime.manifest import (
     BUNDLE_PROFILE_ID,
     PROFILES,
     ModelProfile,
@@ -29,7 +29,7 @@ from ai_dictionary.infrastructure.runtime.manifest import (
     mark_verified,
     verify,
 )
-from ai_dictionary.infrastructure.runtime.server_manager import default_profile
+from vocabloom.infrastructure.runtime.server_manager import default_profile
 
 
 def _profile_for(content: bytes) -> ModelProfile:
@@ -196,3 +196,26 @@ def test_default_profile_points_at_bundle_manifest() -> None:
     assert profile.chat_template_kwargs == {"enable_thinking": False}
     assert profile.model_path.name == "Qwen3-4B-UD-Q3_K_XL.gguf"
     assert profile.binary_path.name == "llama-server"
+
+
+def test_legacy_user_data_migrates_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # ADR-0004 amendment 2: storage keys renamed with the product; pre-rename
+    # data moves once and is never written again.
+    from vocabloom.application import settings as s
+
+    legacy = tmp_path / "legacy"
+    new_root = tmp_path / "new"
+    (legacy / "models").mkdir(parents=True)
+    calls = {"n": 0}
+
+    def fake_user_data_dir(name: str, author: str) -> str:
+        calls["n"] += 1
+        return str(legacy if name == s._LEGACY_APP_NAME else new_root)
+
+    monkeypatch.setattr(s, "user_data_dir", fake_user_data_dir)
+    s._migrate_legacy_user_data()
+    assert (new_root / "models").is_dir()
+    assert not legacy.exists()
+    # Second call is a no-op: the new root now exists.
+    s._migrate_legacy_user_data()
+    assert (new_root / "models").is_dir()

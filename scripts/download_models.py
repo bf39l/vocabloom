@@ -3,7 +3,7 @@
 Provenance rules (plan §4/§14/§16): the official-only policy was withdrawn by
 user decision 2026-12-25; community conversions are eligible after per-candidate
 license verification. The pinned registry itself lives in application code —
-``ai_dictionary.infrastructure.runtime.manifest`` — so the app, this CLI and
+``vocabloom.infrastructure.runtime.manifest`` — so the app, this CLI and
 release packaging share ONE source of truth (revision + size + SHA-256).
 
 - Every artifact is pinned to an immutable HuggingFace revision (full commit SHA)
@@ -25,12 +25,12 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from ai_dictionary.infrastructure.runtime.manifest import (
+from vocabloom.infrastructure.runtime.manifest import (
     PROFILES,
     ModelProfile,
     verify,
 )
-from ai_dictionary.infrastructure.runtime.manifest import sha256_of as _sha256_of
+from vocabloom.infrastructure.runtime.manifest import sha256_of as _sha256_of
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 

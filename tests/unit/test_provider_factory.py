@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import pytest
 
-from ai_dictionary.infrastructure.providers.anthropic import AnthropicProvider
-from ai_dictionary.infrastructure.providers.factory import (
+from vocabloom.infrastructure.providers.anthropic import AnthropicProvider
+from vocabloom.infrastructure.providers.factory import (
     ANTHROPIC,
     OPENAI_COMPAT,
     RemoteProviderConfig,
     build_remote_provider,
 )
-from ai_dictionary.infrastructure.providers.openai_compat import OpenAICompatibleProvider
+from vocabloom.infrastructure.providers.openai_compat import OpenAICompatibleProvider
 
 
 def test_openai_compat_builds_with_default_base_url() -> None:

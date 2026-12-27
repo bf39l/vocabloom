@@ -16,15 +16,15 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from ai_dictionary.domain.errors import (
+from vocabloom.domain.errors import (
     InferenceTimeoutError,
     InferenceUnavailableError,
     InvalidModelOutputError,
     ProviderError,
 )
-from ai_dictionary.domain.models import GenerationRequest
-from ai_dictionary.infrastructure.providers.anthropic import AnthropicProvider
-from ai_dictionary.infrastructure.providers.openai_compat import OpenAICompatibleProvider
+from vocabloom.domain.models import GenerationRequest
+from vocabloom.infrastructure.providers.anthropic import AnthropicProvider
+from vocabloom.infrastructure.providers.openai_compat import OpenAICompatibleProvider
 
 
 class _Draft(BaseModel):

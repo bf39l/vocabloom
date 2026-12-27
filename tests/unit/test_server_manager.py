@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from ai_dictionary.domain.errors import InferenceUnavailableError
-from ai_dictionary.infrastructure.runtime.server_manager import (
+from vocabloom.domain.errors import InferenceUnavailableError
+from vocabloom.infrastructure.runtime.server_manager import (
     ProbeFn,
     ServerManager,
     ServerProfile,

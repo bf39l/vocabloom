@@ -13,23 +13,23 @@ from typing import TypeVar, cast
 import pytest
 from pydantic import BaseModel
 
-from ai_dictionary.application.cache import CacheContext, compute_cache_key
-from ai_dictionary.application.prompts import PromptEngine
-from ai_dictionary.application.rewrite import (
+from vocabloom.application.cache import CacheContext, compute_cache_key
+from vocabloom.application.prompts import PromptEngine
+from vocabloom.application.rewrite import (
     MAX_REWRITE_INPUT_CHARS,
     REWRITE_TONES,
     RewriteCoordinator,
     normalize_rewrite_text,
 )
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import (
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.errors import (
     InferenceUnavailableError,
     InvalidModelOutputError,
     InvalidQueryError,
     ProviderError,
 )
-from ai_dictionary.domain.models import GenerationRequest, ModelRewriteDraft
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.domain.models import GenerationRequest, ModelRewriteDraft
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
 
 T = TypeVar("T", bound=BaseModel)
 

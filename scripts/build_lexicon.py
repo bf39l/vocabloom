@@ -24,16 +24,16 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from ai_dictionary.domain.enums import Language
-from ai_dictionary.infrastructure.lexicon.importers import (
+from vocabloom.domain.enums import Language
+from vocabloom.infrastructure.lexicon.importers import (
     EXCHANGE_INFLECTION_CODES,
     extract_lemma,
     import_ecdict,
     parse_cc_cedict,
     parse_exchange,
 )
-from ai_dictionary.infrastructure.lexicon.normalization import fold_key, normalize_headword
-from ai_dictionary.infrastructure.storage.database import apply_migrations, connect
+from vocabloom.infrastructure.lexicon.normalization import fold_key, normalize_headword
+from vocabloom.infrastructure.storage.database import apply_migrations, connect
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

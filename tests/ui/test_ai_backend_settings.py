@@ -17,15 +17,15 @@ from pathlib import Path
 
 from pytestqt.qtbot import QtBot
 
-from ai_dictionary.bootstrap import ApplicationServices, build_services
-from ai_dictionary.infrastructure.secrets import FileKeyStore
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import (
+from vocabloom.bootstrap import ApplicationServices, build_services
+from vocabloom.infrastructure.secrets import FileKeyStore
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import (
     DEMO_ENTRIES,
     FakeLLMProvider,
     InMemoryLexiconRepository,
 )
-from ai_dictionary.ui.main_window import MainWindow
+from vocabloom.ui.main_window import MainWindow
 
 
 def _services(

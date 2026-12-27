@@ -20,26 +20,26 @@ from typing import Any
 import httpx
 import pytest
 
-from ai_dictionary.application.lookup import LookupCoordinator
-from ai_dictionary.application.retrieval import (
+from vocabloom.application.lookup import LookupCoordinator
+from vocabloom.application.retrieval import (
     RetrievalPolicy,
     compute_evidence_cache_key,
 )
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import RetrievalUnavailableError
-from ai_dictionary.domain.models import (
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.errors import RetrievalUnavailableError
+from vocabloom.domain.models import (
     EvidenceRecord,
     FetchDictionaryEvidenceRequest,
     ModelLookupDraft,
     ModelSenseDraft,
 )
-from ai_dictionary.infrastructure.retrieval.registry import WIKTIONARY_EN
-from ai_dictionary.infrastructure.retrieval.wiktionary import (
+from vocabloom.infrastructure.retrieval.registry import WIKTIONARY_EN
+from vocabloom.infrastructure.retrieval.wiktionary import (
     WiktionaryFetcher,
     normalize_excerpt,
 )
-from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
-from ai_dictionary.testing.fakes import (
+from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.testing.fakes import (
     DEMO_ENTRIES,
     FakeLLMProvider,
     InMemoryLexiconRepository,

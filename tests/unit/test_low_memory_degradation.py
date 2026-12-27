@@ -19,18 +19,18 @@ from typing import Any
 
 import pytest
 
-from ai_dictionary.application.lookup import LookupCoordinator
-from ai_dictionary.application.retrieval import RetrievalPolicy
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import InferenceUnavailableError
-from ai_dictionary.domain.models import FetchDictionaryEvidenceRequest
-from ai_dictionary.infrastructure.runtime.managed_provider import ManagedProvider
-from ai_dictionary.infrastructure.runtime.server_manager import (
+from vocabloom.application.lookup import LookupCoordinator
+from vocabloom.application.retrieval import RetrievalPolicy
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.errors import InferenceUnavailableError
+from vocabloom.domain.models import FetchDictionaryEvidenceRequest
+from vocabloom.infrastructure.runtime.managed_provider import ManagedProvider
+from vocabloom.infrastructure.runtime.server_manager import (
     ServerManager,
     ServerProfile,
     ServerState,
 )
-from ai_dictionary.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
+from vocabloom.testing.fakes import DEMO_ENTRIES, InMemoryLexiconRepository
 
 
 class _FakeProc:

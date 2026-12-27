@@ -5,16 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from ai_dictionary.application.lookup import LookupCoordinator, normalize_query
-from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
-from ai_dictionary.domain.errors import InvalidQueryError, ProviderError
-from ai_dictionary.domain.models import (
+from vocabloom.application.lookup import LookupCoordinator, normalize_query
+from vocabloom.domain.enums import EvidenceKind, Language, LookupStatus
+from vocabloom.domain.errors import InvalidQueryError, ProviderError
+from vocabloom.domain.models import (
     ModelExampleDraft,
     ModelExamplesDraft,
     ModelLookupDraft,
     ModelSenseDraft,
 )
-from ai_dictionary.testing.fakes import (
+from vocabloom.testing.fakes import (
     DEMO_ENTRIES,
     FakeLLMProvider,
     InMemoryLexiconRepository,
@@ -184,8 +184,8 @@ class TestUsageExamples:
     def _cached_coordinator(
         self, tmp_path: Path, provider: FakeLLMProvider | None
     ) -> LookupCoordinator:
-        from ai_dictionary.application.cache import CacheContext
-        from ai_dictionary.infrastructure.storage.app_state import AppStateRepository
+        from vocabloom.application.cache import CacheContext
+        from vocabloom.infrastructure.storage.app_state import AppStateRepository
 
         repo = AppStateRepository(tmp_path / "app.sqlite")
         return LookupCoordinator(
