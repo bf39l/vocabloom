@@ -956,5 +956,7 @@ def test_import_uses_typed_fallback_label(
     english = labels["English"]
     assert gaming.parent_id == english.id
     # HTML back-field stored as safe plain text.
-    assert "<br>" not in (items[0].note or "") and "back" in (items[0].note or "")
+    note = items[0].note or ""
+    assert "<br>" not in note
+    assert "back" in note
     window.close()
