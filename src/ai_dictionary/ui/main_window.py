@@ -1765,28 +1765,46 @@ class MainWindow(QMainWindow):
             return
         self._worker.load_favourite_detail(item.headword, item.language)
 
+    def _attach_detail_text_area(self, node: QTreeWidgetItem, text: str) -> None:
+        """Expanded detail is ONE read-only text area, not per-line items.
+
+        Field feedback 2026-12-27: line-per-item rows fragmented the entry; a
+        single wrapped text block reads like the dictionary result view.
+        """
+        child = QTreeWidgetItem(node, [""])
+        editor = QTextEdit(child.treeWidget() or node)
+        editor.setReadOnly(True)
+        editor.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        editor.setText(text)
+        # Size to content (wrapped), bounded so long entries stay scrollable.
+        editor.document().setTextWidth(max(200, self._fav_item_tree.viewport().width()))
+        height = int(editor.document().documentLayout().documentSize().height()) + 16
+        editor.setFixedHeight(min(320, max(72, height)))
+        self._fav_item_tree.setItemWidget(child, 0, editor)
+
     def _render_snapshot(self, node: QTreeWidgetItem, result_json: str) -> None:
         """Render the cloned lookup result stored on the favourite row."""
         try:
             result = LookupResult.model_validate_json(result_json)
         except ValueError:
             # Corrupt snapshot: fall through to an honest empty state.
-            QTreeWidgetItem(node, ["Stored detail could not be read."])
+            self._attach_detail_text_area(node, "Stored detail could not be read.")
             return
         while node.childCount():
             child = node.child(0)
             if child is not None:
                 node.removeChild(child)
-        QTreeWidgetItem(node, [provenance_label(result)])
+        lines = [provenance_label(result)]
         for index, sense in enumerate(result.senses, start=1):
             parts = [p for p in (sense.part_of_speech, sense.definition_en) if p]
             text = " — ".join(parts) if parts else "(no definition recorded)"
-            QTreeWidgetItem(node, [f"{index}. {text}"])
+            lines.append(f"{index}. {text}")
             if sense.meaning_zh:
-                QTreeWidgetItem(node, ["中文：" + " / ".join(sense.meaning_zh)])
+                lines.append("中文：" + " / ".join(sense.meaning_zh))
         if result.ipa or result.pinyin:
             phonetic = result.ipa or result.pinyin
-            QTreeWidgetItem(node, [f"Pronunciation: {phonetic}"])
+            lines.append(f"Pronunciation: {phonetic}")
+        self._attach_detail_text_area(node, "\n".join(lines))
 
     def _on_fav_details(self, headword: str, language_value: str, entries: object) -> None:
         rows = cast("tuple[LexicalEntry, ...]", entries)
@@ -1811,18 +1829,20 @@ class MainWindow(QMainWindow):
                 if child is not None:
                     node.removeChild(child)
             if not rows:
-                QTreeWidgetItem(node, ["No lexical entry in the bundled pack."])
+                self._attach_detail_text_area(node, "No lexical entry in the bundled pack.")
                 continue
+            lines: list[str] = []
             for entry in rows:
                 if entry.ipa or entry.pinyin:
                     phonetic = entry.ipa or entry.pinyin
-                    QTreeWidgetItem(node, [f"Pronunciation: {phonetic}"])
+                    lines.append(f"Pronunciation: {phonetic}")
                 parts = [p for p in (entry.part_of_speech, entry.definition_en) if p]
                 text = " — ".join(parts) if parts else "(no definition recorded)"
-                QTreeWidgetItem(node, [f"{text}  [{entry.source_id}]"])
+                lines.append(f"{text}  [{entry.source_id}]")
                 if entry.meaning_zh:
                     # The verified en→zh translation carried by the lexical pack.
-                    QTreeWidgetItem(node, ["中文：" + " / ".join(entry.meaning_zh)])
+                    lines.append("中文：" + " / ".join(entry.meaning_zh))
+            self._attach_detail_text_area(node, "\n".join(lines))
 
     def _on_fav_node_selected(self) -> None:
         self._refresh_fav_list()

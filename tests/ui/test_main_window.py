@@ -417,6 +417,7 @@ def test_format_timestamp_human_readable() -> None:
 
 
 from PySide6.QtWidgets import QMenu as _QMenu  # noqa: E402
+from PySide6.QtWidgets import QTextEdit  # noqa: E402
 
 
 def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
@@ -574,12 +575,11 @@ def test_favourite_row_expands_to_lexical_detail(qtbot: QtBot, tmp_path: Path) -
         ),
         timeout=5000,
     )
-    child_texts: list[str] = []
-    for index in range(node.childCount()):
-        child = node.child(index)
-        if child is not None:
-            child_texts.append(child.text(0))
-    joined = " ".join(child_texts)
+    child = node.child(0)
+    assert child is not None
+    widget = window._fav_item_tree.itemWidget(child, 0)
+    assert isinstance(widget, QTextEdit)
+    joined = widget.toPlainText()
     assert "able to recover quickly" in joined
     assert "demo-fixture" in joined
     window.close()
@@ -678,12 +678,12 @@ def test_favourite_expands_stored_snapshot(qtbot: QtBot, tmp_path: Path) -> None
         ),
         timeout=5000,
     )
-    texts: list[str] = []
-    for index in range(node.childCount()):
-        child = node.child(index)
-        if child is not None:
-            texts.append(child.text(0))
-    joined = " ".join(texts)
+    # Expanded detail is ONE read-only text area, not per-line items.
+    child = node.child(0)
+    assert child is not None
+    widget = window._fav_item_tree.itemWidget(child, 0)
+    assert isinstance(widget, QTextEdit)
+    joined = widget.toPlainText()
     assert "Verified local dictionary data" in joined
     assert "able to recover quickly" in joined
     window.close()
