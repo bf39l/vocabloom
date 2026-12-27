@@ -206,10 +206,10 @@ def test_translate_flow(qtbot: QtBot, tmp_path: Path) -> None:
     assert "你好，世界" in window._translate_output.toPlainText()
     assert "AI-generated — unverified" in window._translate_status.text()
 
-    # The successful translation reached history (§12).
+    # The successful translation reached history (§12) and shows in the
+    # Translate tab's own panel (ADR-0003).
     window._worker.refresh_app_state()
-    qtbot.waitUntil(lambda: len(window._history_items) == 1, timeout=5000)
-    assert window._history_items[0].kind == "translation"
+    qtbot.waitUntil(lambda: len(window._translate_history_panel.shown_items()) == 1, timeout=5000)
     window.close()
 
 
@@ -217,6 +217,8 @@ def test_translate_flow(qtbot: QtBot, tmp_path: Path) -> None:
 
 
 def test_history_delete_and_clear(qtbot: QtBot, tmp_path: Path) -> None:
+    # ADR-0003: lookup history lives in the Dictionary tab's panel with
+    # per-row delete and one-kind clear.
     window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
 
@@ -225,15 +227,16 @@ def test_history_delete_and_clear(qtbot: QtBot, tmp_path: Path) -> None:
         with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
             window._on_search()
 
+    panel = window._dict_history_panel
     window._worker.refresh_app_state()
-    qtbot.waitUntil(lambda: len(window._history_items) == 2, timeout=5000)
+    qtbot.waitUntil(lambda: len(panel.shown_items()) == 2, timeout=5000)
 
-    window._history_list.setCurrentRow(0)
-    window._on_delete_history()
-    qtbot.waitUntil(lambda: len(window._history_items) == 1, timeout=5000)
+    panel._list.setCurrentRow(0)
+    panel._on_delete_clicked()
+    qtbot.waitUntil(lambda: len(panel.shown_items()) == 1, timeout=5000)
 
-    window._on_clear_history()
-    qtbot.waitUntil(lambda: len(window._history_items) == 0, timeout=5000)
+    panel.clear_requested.emit()
+    qtbot.waitUntil(lambda: len(panel.shown_items()) == 0, timeout=5000)
     window.close()
 
 
@@ -246,7 +249,8 @@ def test_history_toggle_disables_recording(qtbot: QtBot, tmp_path: Path) -> None
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
     window._worker.refresh_app_state()
-    qtbot.waitUntil(lambda: len(window._history_items) == 1, timeout=5000)
+    panel = window._dict_history_panel
+    qtbot.waitUntil(lambda: len(panel.shown_items()) == 1, timeout=5000)
 
     # Disable storage (§12 user control); the setting write lands on the loop.
     window._history_checkbox.setChecked(False)  # fires toggled → set_history_enabled
@@ -258,7 +262,7 @@ def test_history_toggle_disables_recording(qtbot: QtBot, tmp_path: Path) -> None
         window._on_search()
     window._worker.refresh_app_state()
     qtbot.wait(200)  # give a wrongful record time to land if the toggle failed
-    assert len(window._history_items) == 1
+    assert len(panel.shown_items()) == 1
     window.close()
 
 
@@ -273,12 +277,14 @@ def test_favourite_add_and_remove(qtbot: QtBot, tmp_path: Path) -> None:
     # waitUntil (not waitSignal): the initial refresh_app_state emission can
     # race the click; polling the populated state is deterministic.
     window._favourite_button.click()
-    qtbot.waitUntil(lambda: len(window._favourite_items) == 1, timeout=5000)
-    assert window._favourite_items[0].headword == "resilient"
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
+    assert window._favourite_state.items[0].headword == "resilient"
 
-    window._favourites_list.setCurrentRow(0)
+    # The item shows under the unlabelled root bucket of the Favourites tab.
+    qtbot.waitUntil(lambda: window._fav_list.count() == 1, timeout=5000)
+    window._fav_list.setCurrentRow(0)
     window._on_remove_favourite()
-    qtbot.waitUntil(lambda: len(window._favourite_items) == 0, timeout=5000)
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 0, timeout=5000)
     window.close()
 
 
@@ -296,18 +302,26 @@ def test_reopen_history_switches_tab(qtbot: QtBot, tmp_path: Path) -> None:
         window._on_translate()
 
     window._worker.refresh_app_state()
-    qtbot.waitUntil(lambda: len(window._history_items) == 2, timeout=5000)
+    qtbot.waitUntil(
+        lambda: (
+            len(window._translate_history_panel.shown_items()) == 1
+            and len(window._dict_history_panel.shown_items()) == 1
+        ),
+        timeout=5000,
+    )
 
     # Reopen the translation entry → Translate tab populated and focused.
     window._tabs.setCurrentIndex(0)
-    window._history_list.setCurrentRow(0)  # newest first = the translation
-    window._on_reopen_history()
+    tpanel = window._translate_history_panel
+    tpanel._list.setCurrentRow(0)
+    tpanel._emit_current()
     assert window._tabs.currentIndex() == 1
     assert "你好，世界" in window._translate_output.toPlainText()
 
     # Reopen the lookup entry → Dictionary tab populated and focused.
-    window._history_list.setCurrentRow(1)
-    window._on_reopen_history()
+    dpanel = window._dict_history_panel
+    dpanel._list.setCurrentRow(0)
+    dpanel._emit_current()
     assert window._tabs.currentIndex() == 0
     assert "resilient" in window._result_view.toPlainText()
     window.close()
@@ -396,3 +410,64 @@ def test_format_timestamp_human_readable() -> None:
     assert _format_timestamp(datetime(2026, 12, 27, 9, 5), now=now) == "09:05"
     assert _format_timestamp(datetime(2026, 12, 1, 8, 0), now=now) == "Dec 1, 08:00"
     assert _format_timestamp(datetime(2025, 3, 4, 7, 30), now=now) == "Mar 4, 2025 07:30"
+
+
+def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
+    # ADR-0003: nested user labels render as a tree; moving is an armed
+    # two-pane gesture (select item → "Move to…" → click target node).
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+
+    window._worker.create_label("Games")
+    qtbot.waitUntil(lambda: len(window._favourite_state.labels) == 1, timeout=5000)
+    games_id = window._favourite_state.labels[0].id
+    window._worker.create_label("Fire Emblem", parent_id=games_id)
+    qtbot.waitUntil(lambda: len(window._favourite_state.labels) == 2, timeout=5000)
+
+    # Favourite a word through the real UI path (root bucket by default).
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+    window._favourite_button.click()
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
+
+    # Tree shows the nesting under the root bucket.
+    from PySide6.QtCore import Qt
+
+    assert window._fav_tree.topLevelItemCount() == 1
+    root_node = window._fav_tree.topLevelItem(0)
+    games_node = root_node.child(0) if root_node is not None else None
+    assert games_node is not None
+    assert games_node.text(0) == "Games"
+    assert games_node.childCount() == 1
+
+    # Armed move: select the item, arm, click the nested node. Node objects are
+    # rebuilt on every emission, so ids are captured up front and nodes
+    # re-fetched by path afterwards.
+    fe_child = games_node.child(0)
+    assert fe_child is not None
+    fe_id = fe_child.data(0, Qt.ItemDataRole.UserRole)
+    window._tabs.setCurrentIndex(3)
+    qtbot.waitUntil(lambda: window._fav_list.count() == 1, timeout=5000)
+    window._fav_list.setCurrentRow(0)
+    window._on_arm_favourite_move()
+    assert "Move" in window._fav_status.text()
+    window._fav_tree.setCurrentItem(fe_child)
+    qtbot.waitUntil(lambda: window._favourite_state.items[0].label_id is not None, timeout=5000)
+    assert window._favourite_state.items[0].label_id == fe_id
+
+    # The move landed; the tree keeps the selection on the destination node.
+    qtbot.waitUntil(lambda: window._favourite_state.items[0].label_id == fe_id, timeout=5000)
+    assert window._fav_list.count() == 1
+
+    # Root bucket no longer holds it; re-selecting root shows an empty list.
+    r2 = window._fav_tree.topLevelItem(0)
+    assert r2 is not None
+    g2 = r2.child(0)
+    f2 = g2.child(0) if g2 is not None else None
+    assert f2 is not None
+    window._fav_tree.setCurrentItem(r2)
+    qtbot.waitUntil(lambda: window._fav_list.count() == 0, timeout=5000)
+    window._fav_tree.setCurrentItem(f2)
+    qtbot.waitUntil(lambda: window._fav_list.count() == 1, timeout=5000)
+    window.close()

@@ -581,3 +581,31 @@ cross-platform style rather than trusting platform-native rendering.
 
 Related: [[m3-status]], docs/adr/0002-modern-flat-theme.md, plan §11 amendment
 2026-12-27g
+
+## ADR-0003: favourite label trees + per-tab searchable history (2026-12-27)
+
+**Why:** User feature direction: split history from favourites; dictionary and
+translation history become expandable+searchable panels in their own tabs;
+favourites gain user-created NESTED labels (Games/Fire Emblem/xxx) with items
+placeable at any node including the unlabelled root.
+
+**How to apply:** Migration 005 adds favourite_labels (name unique per parent via
+expression index over COALESCE(parent_id,-1); paths computed from the chain, never
+stored) + nullable favourites.label_id. Repository: create/rename/delete label
+(delete re-parents children AND moves items up — nothing destroyed), set_favourite_
+label, history search with escaped LIKE wildcards + kind filter; HISTORY_CAP_PER_KIND=200
+pruned on insert (history is expendable). UI: HistoryPanel widget (ui/history_panel.py)
+embedded per tab (collapsed by default, search + Delete + Clear); Favourites tab =
+QTreeWidget labels + item list + inline label editor box (toggles as ONE container —
+an always-visible OK/Cancel pair read as dead controls in screenshot audit) + armed
+move gesture ("Move to…" then click target node; tree rebuilds on every emission so
+tests must capture ids up front and re-fetch nodes by path). Worker emits atomic
+FavouritesState(labels, items); validation errors surface via favourites_error signal.
+
+**Gotchas hit:** isVisible() is False for everything unless window.show() was called
+(hit me twice this session — always show before visibility assertions in scripts);
+QLayout double-parent warning when a layout is both setLayout on a box and addLayout
+into another container; tree node C++ objects are deleted by rebuilds (capture ids).
+
+Related: [[m3-status]], docs/adr/0003-favourite-labels-and-per-tab-history.md,
+plan §11 amendment 2026-12-27h

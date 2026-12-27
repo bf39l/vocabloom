@@ -28,8 +28,12 @@ from ai_dictionary.application.retrieval import RetrievalPolicy
 from ai_dictionary.application.rewrite import RewriteCoordinator
 from ai_dictionary.application.translation import TranslationCoordinator
 from ai_dictionary.domain.enums import Language
-from ai_dictionary.domain.errors import ModelDownloadError, ModelVerificationError
-from ai_dictionary.domain.models import FavouriteItem, HistoryItem
+from ai_dictionary.domain.errors import (
+    InvalidQueryError,
+    ModelDownloadError,
+    ModelVerificationError,
+)
+from ai_dictionary.domain.models import FavouritesState, HistoryItem
 from ai_dictionary.infrastructure.providers.factory import (
     ANTHROPIC,
     OPENAI_COMPAT,
@@ -162,8 +166,10 @@ class LookupWorker(QObject):
     failed = Signal(int, str)
     #: Fresh history list after any load/mutation (plan §12 storage rules).
     history_updated = Signal(object)
-    #: Fresh favourites list after any mutation/load.
+    #: Atomic favourites snapshot (labels + items) after any mutation/load.
     favourites_updated = Signal(object)
+    #: Validation feedback for label/favourite mutations (ADR-0003).
+    favourites_error = Signal(str)
     #: Current history-storage toggle state (§12 user control).
     settings_updated = Signal(bool)
     #: Current online-retrieval opt-in state (§8 default OFF; explicit consent).
@@ -560,14 +566,15 @@ class LookupWorker(QObject):
             self.settings_updated.emit(True)
             self.history_updated.emit(())
             self.rewrite_history_updated.emit(())
-            self.favourites_updated.emit(())
+            self.favourites_updated.emit(FavouritesState())
             self.remote_settings_updated.emit(RemoteBackendState(available=False))
             self.theme_updated.emit("system")
             return
         enabled = await self._app_state.history_enabled()
-        items = await self._app_state.list_history()
+        # Per-tab panels filter client-side over the whole capped log (ADR-0003).
+        items = await self._app_state.list_history(limit=400)
         rewrites = await self._app_state.list_rewrites()
-        favourites = await self._app_state.list_favourites()
+        favourites = await self._favourites_state_locked()
         self.settings_updated.emit(enabled)
         self.retrieval_updated.emit(
             self._retrieval_policy.enabled if self._retrieval_policy is not None else False
@@ -699,7 +706,46 @@ class LookupWorker(QObject):
     async def _add_favourite_locked(self, headword: str, language: Language) -> None:
         if self._app_state is not None:
             await self._app_state.add_favourite(headword, language)
-        self.favourites_updated.emit(await self._list_or_empty_favourites())
+        self.favourites_updated.emit(await self._favourites_state_locked())
+
+    # -- favourite labels (ADR-0003) -------------------------------------------------
+
+    async def _favourites_state_locked(self) -> FavouritesState:
+        if self._app_state is None:
+            return FavouritesState()
+        labels = await self._app_state.list_labels()
+        items = await self._app_state.list_favourites()
+        return FavouritesState(labels=labels, items=items)
+
+    def create_label(self, name: str, parent_id: int | None = None) -> None:
+        self._schedule_coro(self._label_mutation(lambda state: state.create_label(name, parent_id)))
+
+    def rename_label(self, label_id: int, name: str) -> None:
+        self._schedule_coro(self._label_mutation(lambda state: state.rename_label(label_id, name)))
+
+    def delete_label(self, label_id: int) -> None:
+        self._schedule_coro(self._label_mutation(lambda state: state.delete_label(label_id)))
+
+    def set_favourite_label(self, favourite_id: int, label_id: int | None) -> None:
+        self._schedule_coro(
+            self._label_mutation(lambda state: state.set_favourite_label(favourite_id, label_id))
+        )
+
+    async def _label_mutation(
+        self, mutate: Callable[[AppStateRepository], Awaitable[object]]
+    ) -> None:
+        """Run one label/favourite mutation under the app-state lock and re-emit
+        the atomic snapshot; validation errors surface as a signal, never a crash.
+        The repository is passed in so the lambda never closes over a nullable."""
+        async with self._app_state_lock:
+            if self._app_state is None:
+                return
+            try:
+                await mutate(self._app_state)
+            except InvalidQueryError as exc:
+                self.favourites_error.emit(str(exc))
+                return
+            self.favourites_updated.emit(await self._favourites_state_locked())
 
     async def _remove_favourite(self, headword: str, language: Language) -> None:
         async with self._app_state_lock:
@@ -708,14 +754,9 @@ class LookupWorker(QObject):
     async def _remove_favourite_locked(self, headword: str, language: Language) -> None:
         if self._app_state is not None:
             await self._app_state.remove_favourite(headword, language)
-        self.favourites_updated.emit(await self._list_or_empty_favourites())
+        self.favourites_updated.emit(await self._favourites_state_locked())
 
     async def _list_or_empty(self) -> tuple[HistoryItem, ...]:
         if self._app_state is None:
             return ()
-        return await self._app_state.list_history()
-
-    async def _list_or_empty_favourites(self) -> tuple[FavouriteItem, ...]:
-        if self._app_state is None:
-            return ()
-        return await self._app_state.list_favourites()
+        return await self._app_state.list_history(limit=400)

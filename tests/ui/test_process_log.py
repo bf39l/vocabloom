@@ -57,7 +57,7 @@ def test_every_tab_has_a_log_and_search_is_logged(qtbot: QtBot, tmp_path: Path) 
         window._dictionary_log,
         window._translate_log,
         window._compose_log,
-        window._history_log,
+        window._fav_log,
         window._settings_log,
     ):
         assert isinstance(panel, ProcessLogPanel)

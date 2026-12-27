@@ -33,6 +33,8 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTabWidget,
     QTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +44,8 @@ from ai_dictionary.bootstrap import ApplicationServices
 from ai_dictionary.domain.enums import EvidenceKind, Language, LookupStatus
 from ai_dictionary.domain.models import (
     FavouriteItem,
+    FavouriteLabel,
+    FavouritesState,
     HistoryItem,
     LookupResult,
     RewriteHistoryItem,
@@ -50,6 +54,7 @@ from ai_dictionary.domain.models import (
 )
 from ai_dictionary.infrastructure.providers.factory import OPENAI_COMPAT
 from ai_dictionary.infrastructure.runtime.manifest import ArtifactState, ArtifactStatus
+from ai_dictionary.ui.history_panel import HistoryPanel
 from ai_dictionary.ui.process_log import ProcessLogPanel
 from ai_dictionary.ui.workers import (
     LookupRequest,
@@ -367,8 +372,13 @@ class MainWindow(QMainWindow):
         self._last_result: LookupResult | None = None
         #: Cached original labels for transient copy confirmations.
         self._copy_button_originals: dict[QPushButton, str] = {}
-        self._history_items: tuple[HistoryItem, ...] = ()
-        self._favourite_items: tuple[FavouriteItem, ...] = ()
+        # ADR-0003 favourites state (atomic snapshot from the worker).
+        self._favourite_state = FavouritesState()
+        self._fav_items_shown: list[FavouriteItem] = []
+        self._move_armed_item: FavouriteItem | None = None
+        self._label_edit_mode = "create"
+        self._label_edit_parent: int | None = None
+        self._label_edit_target: int | None = None
 
         # -- Dictionary tab ----------------------------------------------------
         self._search_edit = QLineEdit(self)
@@ -396,6 +406,10 @@ class MainWindow(QMainWindow):
         action_row.addStretch(1)
 
         self._status_label = QLabel("", self)
+        # ADR-0003: lookup history lives in its own tab now — collapsible,
+        # searchable panel here; the storage toggle travels with it.
+        self._history_checkbox = QCheckBox("Save lookup history", self)
+        self._dict_history_panel = HistoryPanel("Lookup history", self)
         self._dictionary_log = ProcessLogPanel(self)
 
         dictionary_tab = QWidget(self)
@@ -404,6 +418,8 @@ class MainWindow(QMainWindow):
         dict_layout.addWidget(self._result_view)
         dict_layout.addLayout(action_row)
         dict_layout.addWidget(self._status_label)
+        dict_layout.addWidget(self._history_checkbox)
+        dict_layout.addWidget(self._dict_history_panel)
         dict_layout.addWidget(self._dictionary_log)
 
         # -- Translate tab -------------------------------------------------------
@@ -431,12 +447,17 @@ class MainWindow(QMainWindow):
         self._translate_status = QLabel("", self)
         self._translate_log = ProcessLogPanel(self)
 
+        # ADR-0003: translation history gets its own collapsible, searchable
+        # panel in this tab.
+        self._translate_history_panel = HistoryPanel("Translation history", self)
+
         translate_tab = QWidget(self)
         trans_layout = QVBoxLayout(translate_tab)
         trans_layout.addWidget(self._translate_input)
         trans_layout.addLayout(translate_buttons)
         trans_layout.addWidget(self._translate_output)
         trans_layout.addWidget(self._translate_status)
+        trans_layout.addWidget(self._translate_history_panel)
         trans_layout.addWidget(self._translate_log)
 
         # -- Compose tab (§11 amendment 2026-12-27b: chat-style rewrite view) -------
@@ -517,34 +538,69 @@ class MainWindow(QMainWindow):
         cw_layout.addWidget(self._compose_status)
         cw_layout.addWidget(self._compose_log)
 
-        # -- History & favourites tab ----------------------------------------------
-        self._history_checkbox = QCheckBox("Save lookup history", self)
-        self._history_list = QListWidget(self)
-        self._reopen_button = QPushButton("Reopen", self)
-        self._delete_history_button = QPushButton("Delete", self)
-        self._clear_history_button = QPushButton("Clear all", self)
+        # -- Favourites tab (ADR-0003): nested user labels + items ------------------
+        self._fav_tree = QTreeWidget(self)
+        self._fav_tree.setHeaderHidden(True)
+        self._fav_tree.itemSelectionChanged.connect(self._on_fav_node_selected)
 
-        history_buttons = QHBoxLayout()
-        history_buttons.addWidget(self._reopen_button)
-        history_buttons.addWidget(self._delete_history_button)
-        history_buttons.addWidget(self._clear_history_button)
-        history_buttons.addStretch(1)
+        label_buttons_row = QHBoxLayout()
+        self._new_label_button = QPushButton("New label…", self)
+        self._rename_label_button = QPushButton("Rename", self)
+        self._delete_label_button = QPushButton("Delete", self)
+        for button in (
+            self._new_label_button,
+            self._rename_label_button,
+            self._delete_label_button,
+        ):
+            label_buttons_row.addWidget(button)
+        label_buttons_row.addStretch(1)
 
-        favourites_label = QLabel("Favourites", self)
-        self._favourites_list = QListWidget(self)
+        # Inline label editor — no modal dialogs anywhere (field-verified failure
+        # mode of blocking confirmations).
+        # The whole editor row (field + buttons) toggles together — an always-
+        # visible OK/Cancel pair read as dead controls in the screenshot audit.
+        self._label_editor_box = QWidget(self)
+        self._label_editor_box.setVisible(False)
+        self._label_editor = QLineEdit(self._label_editor_box)
+        self._label_ok_button = QPushButton("OK", self._label_editor_box)
+        self._label_cancel_button = QPushButton("Cancel", self._label_editor_box)
+        editor_row = QHBoxLayout()
+        editor_row.setContentsMargins(0, 0, 0, 0)
+        editor_row.addWidget(self._label_editor, stretch=1)
+        editor_row.addWidget(self._label_ok_button)
+        editor_row.addWidget(self._label_cancel_button)
+        self._label_editor_box.setLayout(editor_row)
+
+        self._fav_list = QListWidget(self)
+        move_remove_row = QHBoxLayout()
+        self._fav_move_button = QPushButton("Move to…", self)
         self._remove_favourite_button = QPushButton("Remove", self)
-        self._history_log = ProcessLogPanel(self)
+        move_remove_row.addWidget(self._fav_move_button)
+        move_remove_row.addWidget(self._remove_favourite_button)
+        move_remove_row.addStretch(1)
 
-        history_tab = QWidget(self)
-        hist_layout = QVBoxLayout(history_tab)
-        hist_layout.addWidget(self._history_checkbox)
-        hist_layout.addWidget(QLabel("History", self))
-        hist_layout.addWidget(self._history_list, stretch=1)
-        hist_layout.addLayout(history_buttons)
-        hist_layout.addWidget(favourites_label)
-        hist_layout.addWidget(self._favourites_list, stretch=1)
-        hist_layout.addWidget(self._remove_favourite_button)
-        hist_layout.addWidget(self._history_log)
+        self._fav_status = QLabel("", self)
+        self._fav_log = ProcessLogPanel(self)
+
+        favourites_tab = QWidget(self)
+        fav_layout = QVBoxLayout(favourites_tab)
+        fav_split = QSplitter(Qt.Orientation.Horizontal, favourites_tab)
+        left_pane = QWidget(fav_split)
+        left_box = QVBoxLayout(left_pane)
+        left_box.setContentsMargins(0, 0, 4, 0)
+        left_box.addWidget(self._fav_tree, stretch=1)
+        left_box.addLayout(label_buttons_row)
+        left_box.addWidget(self._label_editor_box)
+        right_pane = QWidget(fav_split)
+        right_box = QVBoxLayout(right_pane)
+        right_box.setContentsMargins(4, 0, 0, 0)
+        right_box.addWidget(self._fav_list, stretch=1)
+        right_box.addLayout(move_remove_row)
+        fav_split.addWidget(left_pane)
+        fav_split.addWidget(right_pane)
+        fav_layout.addWidget(fav_split, stretch=1)
+        fav_layout.addWidget(self._fav_status)
+        fav_layout.addWidget(self._fav_log)
 
         # -- Sources & privacy section (§8/§11; merged into Settings per
         # amendment 2026-12-27b — retrieval stays opt-in) --------------------------
@@ -698,7 +754,7 @@ class MainWindow(QMainWindow):
         self._tabs.addTab(dictionary_tab, "Dictionary")
         self._tabs.addTab(translate_tab, "Translate")
         self._tabs.addTab(compose_tab, "Compose")
-        self._tabs.addTab(history_tab, "History && favourites")
+        self._tabs.addTab(favourites_tab, "Favourites")
         settings_scroll = QScrollArea(self)
         settings_scroll.setWidgetResizable(True)
         settings_scroll.setWidget(settings_inner)
@@ -714,12 +770,26 @@ class MainWindow(QMainWindow):
         self._cancel_translate_button.clicked.connect(self._on_cancel_translation)
         self._copy_translate_button.clicked.connect(self._on_copy_translation)
 
-        self._history_list.itemDoubleClicked.connect(self._on_history_double_clicked)
-        self._reopen_button.clicked.connect(self._on_reopen_history)
-        self._delete_history_button.clicked.connect(self._on_delete_history)
-        self._clear_history_button.clicked.connect(self._on_clear_history)
         self._history_checkbox.toggled.connect(self._on_history_toggled)
         self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
+        self._dict_history_panel.item_activated.connect(self._on_dict_history_activate)
+        self._dict_history_panel.item_delete_requested.connect(self._on_delete_dict_history)
+        self._dict_history_panel.clear_requested.connect(
+            lambda: self._worker.clear_history("lookup")
+        )
+        self._translate_history_panel.item_activated.connect(self._on_translate_history_activate)
+        self._translate_history_panel.item_delete_requested.connect(
+            self._on_delete_translate_history
+        )
+        self._translate_history_panel.clear_requested.connect(
+            lambda: self._worker.clear_history("translation")
+        )
+        self._new_label_button.clicked.connect(self._on_new_label)
+        self._rename_label_button.clicked.connect(self._on_rename_label)
+        self._delete_label_button.clicked.connect(self._on_delete_label)
+        self._label_ok_button.clicked.connect(self._on_label_editor_ok)
+        self._label_cancel_button.clicked.connect(self._hide_label_editor)
+        self._fav_move_button.clicked.connect(self._on_arm_favourite_move)
         self._remove_favourite_button.clicked.connect(self._on_remove_favourite)
 
         self._worker.result_ready.connect(self._on_result)
@@ -733,8 +803,9 @@ class MainWindow(QMainWindow):
         self._worker.rewrite_history_updated.connect(self._on_rewrite_history)
         self._worker.reasoning_delta.connect(self._on_reasoning_delta)
         self._clear_rewrites_button.clicked.connect(self._on_clear_rewrites)
-        self._worker.history_updated.connect(self._populate_history)
-        self._worker.favourites_updated.connect(self._populate_favourites)
+        self._worker.history_updated.connect(self._on_histories_updated)
+        self._worker.favourites_updated.connect(self._on_favourites_updated)
+        self._worker.favourites_error.connect(self._on_favourites_error)
         self._worker.settings_updated.connect(self._apply_history_setting)
         self._worker.retrieval_updated.connect(self._apply_retrieval_setting)
         self._worker.model_status_updated.connect(self._apply_model_status)
@@ -1161,21 +1232,30 @@ class MainWindow(QMainWindow):
                 widget.deleteLater()
         self._compose_hint.setVisible(True)
 
-    # -- History & favourites slots ----------------------------------------------------------
+    # -- History panels (ADR-0003) ---------------------------------------------------------
 
-    def _populate_history(self, payload: object) -> None:
+    def _on_histories_updated(self, payload: object) -> None:
         items = cast("tuple[HistoryItem, ...]", payload)
-        self._history_items = items
-        self._history_list.clear()
-        for item in items:
-            self._history_list.addItem(f"[{item.kind}] {item.title}")
+        self._dict_history_panel.set_items(items, "lookup")
+        self._translate_history_panel.set_items(items, "translation")
 
-    def _populate_favourites(self, payload: object) -> None:
-        items = cast("tuple[FavouriteItem, ...]", payload)
-        self._favourite_items = items
-        self._favourites_list.clear()
-        for item in items:
-            self._favourites_list.addItem(f"{item.headword} ({item.language})")
+    def _on_delete_dict_history(self, item: HistoryItem) -> None:
+        self._worker.delete_history_item(item.id)
+
+    def _on_delete_translate_history(self, item: HistoryItem) -> None:
+        self._worker.delete_history_item(item.id)
+
+    def _on_dict_history_activate(self, item: HistoryItem) -> None:
+        result = LookupResult.model_validate_json(item.result_json)
+        self._last_result = result
+        self._result_view.setPlainText(format_lookup_result(result))
+        self._status_label.setText(provenance_label(result))
+        self._tabs.setCurrentIndex(0)
+
+    def _on_translate_history_activate(self, item: HistoryItem) -> None:
+        result = TranslationResult.model_validate_json(item.result_json)
+        self._translate_output.setPlainText(format_translation_result(result))
+        self._tabs.setCurrentIndex(1)
 
     def _apply_history_setting(self, enabled: bool) -> None:
         # Block signals so the programmatic update does not re-trigger the toggle.
@@ -1391,42 +1471,148 @@ class MainWindow(QMainWindow):
         # re-enabled by the status emission that precedes every terminal message).
         self._model_download_button.setEnabled(True)
 
-    def _on_history_double_clicked(self, _item: object) -> None:
-        self._on_reopen_history()
+    # -- Favourites: label tree + items (ADR-0003) ---------------------------------------
 
-    def _on_reopen_history(self) -> None:
-        row = self._history_list.currentRow()
-        if row < 0 or row >= len(self._history_items):
+    def _on_favourites_updated(self, payload: object) -> None:
+        state = cast(FavouritesState, payload)
+        self._favourite_state = state
+        selected_id = self._selected_label_id()
+        self._rebuild_fav_tree(selected_id)
+        self._refresh_fav_list()
+
+    def _on_favourites_error(self, message: str) -> None:
+        self._fav_status.setText(message)
+
+    def _selected_label_id(self) -> int | None:
+        node = self._fav_tree.currentItem()
+        if node is None:
+            return None
+        value = node.data(0, Qt.ItemDataRole.UserRole)
+        return None if value in (None, -1) else int(value)
+
+    def _rebuild_fav_tree(self, selected_id: int | None) -> None:
+        self._fav_tree.blockSignals(True)
+        self._fav_tree.clear()
+        root = QTreeWidgetItem(self._fav_tree, ["Favourites"])
+        root.setData(0, Qt.ItemDataRole.UserRole, -1)  # unlabelled bucket
+        by_parent: dict[int | None, list[FavouriteLabel]] = {}
+        for label in self._favourite_state.labels:
+            by_parent.setdefault(label.parent_id, []).append(label)
+
+        def add_children(parent_node: QTreeWidgetItem, parent_id: int | None) -> None:
+            children = sorted(by_parent.get(parent_id, ()), key=lambda lbl: lbl.name.casefold())
+            for label in children:
+                node = QTreeWidgetItem(parent_node, [label.name])
+                node.setData(0, Qt.ItemDataRole.UserRole, label.id)
+                add_children(node, label.id)
+
+        add_children(root, None)
+        self._fav_tree.expandAll()
+        target = root if selected_id is None else self._find_node(selected_id)
+        if target is not None:
+            self._fav_tree.setCurrentItem(target)
+        self._fav_tree.blockSignals(False)
+
+    def _find_node(self, label_id: int) -> QTreeWidgetItem | None:
+        stack: list[QTreeWidgetItem] = [
+            node
+            for i in range(self._fav_tree.topLevelItemCount())
+            if (node := self._fav_tree.topLevelItem(i)) is not None
+        ]
+        while stack:
+            node = stack.pop()
+            if node.data(0, Qt.ItemDataRole.UserRole) == label_id:
+                return node
+            for index in range(node.childCount()):
+                child = node.child(index)
+                if child is not None:
+                    stack.append(child)
+        return None
+
+    def _refresh_fav_list(self) -> None:
+        selected = self._selected_label_id()
+        self._fav_items_shown = [
+            item for item in self._favourite_state.items if item.label_id == selected
+        ]
+        self._fav_list.clear()
+        for item in self._fav_items_shown:
+            self._fav_list.addItem(f"{item.headword} ({item.language})")
+
+    def _on_fav_node_selected(self) -> None:
+        if self._move_armed_item is not None:
+            # Armed move: the clicked node is the destination (ADR-0003).
+            item = self._move_armed_item
+            label_id = self._selected_label_id()
+            self._disarm_move()
+            self._worker.set_favourite_label(item.id, label_id)
+            self._fav_log.append(f"Favourite {item.headword!r} moved")
             return
-        item = self._history_items[row]
-        if item.kind == "lookup":
-            result = LookupResult.model_validate_json(item.result_json)
-            self._last_result = result
-            self._result_view.setPlainText(format_lookup_result(result))
-            self._status_label.setText(provenance_label(result))
-            self._tabs.setCurrentIndex(0)
+        self._refresh_fav_list()
+
+    def _on_arm_favourite_move(self) -> None:
+        row = self._fav_list.currentRow()
+        if not 0 <= row < len(self._fav_items_shown):
+            self._fav_status.setText("Select a favourite first.")
+            return
+        self._move_armed_item = self._fav_items_shown[row]
+        self._fav_status.setText(
+            f"Move {self._move_armed_item.headword!r}: click a label in the tree."
+        )
+
+    def _disarm_move(self) -> None:
+        self._move_armed_item = None
+        if not self._label_editor_box.isVisible():
+            self._fav_status.setText("")
+
+    # -- inline label editor (no modal dialogs, ADR-0003) -------------------------------
+
+    def _on_new_label(self) -> None:
+        self._label_edit_mode = "create"
+        self._label_edit_parent = self._selected_label_id()
+        self._label_editor_box.setVisible(True)
+        self._label_editor.clear()
+        where = "Favourites (root)" if self._label_edit_parent is None else "the selected label"
+        self._fav_status.setText(f"New label under {where}:")
+
+    def _on_rename_label(self) -> None:
+        label_id = self._selected_label_id()
+        if label_id is None:
+            self._fav_status.setText("Select a label to rename (root bucket cannot).")
+            return
+        node = self._find_node(label_id)
+        self._label_edit_mode = "rename"
+        self._label_edit_target = label_id
+        self._label_editor_box.setVisible(True)
+        self._label_editor.setText(node.text(0) if node else "")
+
+    def _on_delete_label(self) -> None:
+        label_id = self._selected_label_id()
+        if label_id is None:
+            self._fav_status.setText("Select a label to delete (root bucket cannot).")
+            return
+        # Non-destructive by design (ADR-0003): children and items re-parent.
+        self._worker.delete_label(label_id)
+        self._fav_log.append("Favourite label deleted (items re-parented)")
+        self._fav_status.setText("Label deleted — its items moved up one level.")
+
+    def _on_label_editor_ok(self) -> None:
+        name = self._label_editor.text().strip()
+        if not name:
+            return
+        if self._label_edit_mode == "rename" and self._label_edit_target is not None:
+            self._worker.rename_label(self._label_edit_target, name)
         else:
-            result = TranslationResult.model_validate_json(item.result_json)
-            self._translate_output.setPlainText(format_translation_result(result))
-            self._tabs.setCurrentIndex(1)
+            self._worker.create_label(name, self._label_edit_parent)
+        self._hide_label_editor()
 
-    def _on_delete_history(self) -> None:
-        row = self._history_list.currentRow()
-        if row < 0 or row >= len(self._history_items):
-            return
-        self._worker.delete_history_item(self._history_items[row].id)
-        self._history_log.append("History item deleted")
-
-    def _on_clear_history(self) -> None:
-        self._worker.clear_history()
-        self._history_log.append("History cleared")
+    def _hide_label_editor(self) -> None:
+        self._label_editor_box.setVisible(False)
 
     def _on_remove_favourite(self) -> None:
-        row = self._favourites_list.currentRow()
-        if row < 0 or row >= len(self._favourite_items):
-            return
-        item = self._favourite_items[row]
-        self._worker.remove_favourite(item.headword, Language(item.language))
+        row = self._fav_list.currentRow()
+        if 0 <= row < len(self._fav_items_shown):
+            item = self._fav_items_shown[row]
+            self._worker.remove_favourite(item.headword, Language(item.language))
 
     # -- lifecycle ------------------------------------------------------------------------
 

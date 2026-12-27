@@ -376,6 +376,7 @@ async def test_history_cap_prunes_per_kind(
 
     lookups = await repo.list_history(kind="lookup")
     translations = await repo.list_history(kind="translation")
-    assert len(lookups) == 3 and len(translations) == 3
+    assert len(lookups) == 3
+    assert len(translations) == 3
     # Newest survive per kind independently.
     assert {item.query for item in lookups} == {"lookup-2", "lookup-3", "lookup-4"}

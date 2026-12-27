@@ -243,6 +243,17 @@ class FavouriteLabel(DomainModel):
     parent_id: int | None = None
 
 
+class FavouritesState(DomainModel):
+    """Atomic snapshot of the favourites tree + items (ADR-0003).
+
+    Emitted as one payload so the UI can never render labels and items from
+    different moments.
+    """
+
+    labels: tuple[FavouriteLabel, ...] = ()
+    items: tuple[FavouriteItem, ...] = ()
+
+
 class CachedEvidence(DomainModel):
     """One web-evidence cache row read model (plan §8/§12 TTL + provenance).
 
