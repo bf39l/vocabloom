@@ -9,6 +9,12 @@ export→import round trip preserves both favourites and label trees.
 Cards-in-plain-text exports are deliberately NOT supported in V1: their rows
 carry no note identity, so mapping them back to favourites would guess. The
 notes format is the canonical round-trip shape our exporter emits.
+
+.apkg export DEFERRED (user decision 2026-12-28): the modern collection.anki21b
+packs note-type templates as binary protobuf-style blobs that cannot be generated
+blind, and Anki's AGPL schema text is not copied into this MIT codebase; the native
+.txt round trip covers the user's stated need (import back into Anki). Revisit only
+with a concrete need and a verifier who can import-test against real Anki.
 """
 
 from __future__ import annotations

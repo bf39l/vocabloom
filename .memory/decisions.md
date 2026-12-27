@@ -851,3 +851,20 @@ it distinguishes pipeline failure (errors/stalled position) from routing (playin
 into an unexpected default device) in one shot. Do not guess fixes without it.
 
 Related: ADR-0007, stage-B + consent entries above
+
+
+## Bookmark interchange: txt/json/csv now, apkg deferred (user decision 2026-12-28)
+
+**Why:** User asked for export to text/json/apkg/csv + Anki-notes import with deck→label
+mapping (`English::Gaming::xxx` → `Bookmark (root)/English/Gaming/xxx`). Stage A shipped
+txt (Anki Notes-in-Plain-Text shape with `#deck column:3`), JSON, CSV and notes-format
+import creating idempotent label chains. apkg deferred after sample archaeology showed
+collection.anki21b packs note-type templates as binary protobuf-style blobs (unverifiable
+without importing into real Anki — forbidden by repo rules) and Anki is AGPL (no schema
+blob copying into this MIT repo). User chose "ship txt now, defer apkg".
+
+**How to apply:** Round trip = Export… (.txt) → Anki File→Import; Import Anki notes… maps
+deck columns back to label chains. Cards-in-plain-text unsupported in V1 (no note identity).
+If apkg is ever revisited: legacy collection.anki2-only attempt first, user as verifier.
+
+Related: stage-A commit 6c3895b, application/bookmarks.py docstring
