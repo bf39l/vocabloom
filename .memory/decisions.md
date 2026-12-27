@@ -609,3 +609,32 @@ into another container; tree node C++ objects are deleted by rebuilds (capture i
 
 Related: [[m3-status]], docs/adr/0003-favourite-labels-and-per-tab-history.md,
 plan §11 amendment 2026-12-27h
+
+## Favourite feedback + auto-refreshing history panels (user field report 2026-12-27)
+
+**Why:** Three field findings after ADR-0003 shipped: (1) lookup/translation
+history panels stayed empty until restart — refresh_app_state() was called ONLY
+at startup; old tests masked it by calling refresh manually. (2) The favourite
+button silently added to root with zero feedback. (3) Favourite rows showed a
+bare word, not the word's detail.
+
+**How to apply:** Every completed operation (_on_result / _on_translation_result /
+_on_rewrite_result) now schedules refresh_app_state() so panels self-update —
+regression tests wait on panel counts WITHOUT manual refresh. The favourite button
+opens a QMenu label picker mirroring the tree (root action + nested submenus);
+picking a label MOVES the single row when already favourited (one row per word,
+no duplicates). Feedback: lit gold "★ Favourited" button + status line suffix
+"· ★ <label path>" recomputed on every favourites emission (_refresh_favourite_
+feedback called from _on_result AND _on_favourites_updated — the latter matters
+because the add/move emission lands after the result). Favourite rows are a
+QTreeWidget: expanding a row lazily fetches lexical detail via worker
+load_favourite_detail (lookup_exact + EN lemma fallback, emitted as
+favourite_details_ready; empty tuple = honest "No lexical entry in the bundled
+pack"); once-per-row markers live in item data roles UserRole+1/+2.
+
+**Gotchas:** offscreen grab() never includes QMenu popups (separate top-level) —
+verify menu structure via actions()/isinstance(QMenu), not screenshots; a test
+that waits on an already-true condition (len==1 before the move lands) races the
+mutation emission — wait for the POST-mutation field instead.
+
+Related: [[m3-status]], ADR-0003, plan §11 amendment 2026-12-27h

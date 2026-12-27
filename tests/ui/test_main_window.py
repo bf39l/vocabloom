@@ -207,8 +207,7 @@ def test_translate_flow(qtbot: QtBot, tmp_path: Path) -> None:
     assert "AI-generated — unverified" in window._translate_status.text()
 
     # The successful translation reached history (§12) and shows in the
-    # Translate tab's own panel (ADR-0003).
-    window._worker.refresh_app_state()
+    # Translate tab's own panel WITHOUT any manual refresh (user report).
     qtbot.waitUntil(lambda: len(window._translate_history_panel.shown_items()) == 1, timeout=5000)
     window.close()
 
@@ -276,13 +275,17 @@ def test_favourite_add_and_remove(qtbot: QtBot, tmp_path: Path) -> None:
 
     # waitUntil (not waitSignal): the initial refresh_app_state emission can
     # race the click; polling the populated state is deterministic.
-    window._favourite_button.click()
+    # Clicking the button opens the label picker; picking root adds unlabelled.
+    window._open_favourite_menu()
+    window._on_pick_favourite_label(None)
     qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
     assert window._favourite_state.items[0].headword == "resilient"
 
     # The item shows under the unlabelled root bucket of the Favourites tab.
-    qtbot.waitUntil(lambda: window._fav_list.count() == 1, timeout=5000)
-    window._fav_list.setCurrentRow(0)
+    qtbot.waitUntil(lambda: window._fav_item_tree.topLevelItemCount() == 1, timeout=5000)
+    first_row = window._fav_item_tree.topLevelItem(0)
+    assert first_row is not None
+    window._fav_item_tree.setCurrentItem(first_row)
     window._on_remove_favourite()
     qtbot.waitUntil(lambda: len(window._favourite_state.items) == 0, timeout=5000)
     window.close()
@@ -428,7 +431,9 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
     window._search_edit.setText("resilient")
     with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
         window._on_search()
-    window._favourite_button.click()
+    # Clicking the button opens the label picker; picking root adds unlabelled.
+    window._open_favourite_menu()
+    window._on_pick_favourite_label(None)
     qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
 
     # Tree shows the nesting under the root bucket.
@@ -448,8 +453,10 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
     assert fe_child is not None
     fe_id = fe_child.data(0, Qt.ItemDataRole.UserRole)
     window._tabs.setCurrentIndex(3)
-    qtbot.waitUntil(lambda: window._fav_list.count() == 1, timeout=5000)
-    window._fav_list.setCurrentRow(0)
+    qtbot.waitUntil(lambda: window._fav_item_tree.topLevelItemCount() == 1, timeout=5000)
+    first_row = window._fav_item_tree.topLevelItem(0)
+    assert first_row is not None
+    window._fav_item_tree.setCurrentItem(first_row)
     window._on_arm_favourite_move()
     assert "Move" in window._fav_status.text()
     window._fav_tree.setCurrentItem(fe_child)
@@ -458,7 +465,7 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
 
     # The move landed; the tree keeps the selection on the destination node.
     qtbot.waitUntil(lambda: window._favourite_state.items[0].label_id == fe_id, timeout=5000)
-    assert window._fav_list.count() == 1
+    assert window._fav_item_tree.topLevelItemCount() == 1
 
     # Root bucket no longer holds it; re-selecting root shows an empty list.
     r2 = window._fav_tree.topLevelItem(0)
@@ -467,7 +474,99 @@ def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) ->
     f2 = g2.child(0) if g2 is not None else None
     assert f2 is not None
     window._fav_tree.setCurrentItem(r2)
-    qtbot.waitUntil(lambda: window._fav_list.count() == 0, timeout=5000)
+    qtbot.waitUntil(lambda: window._fav_item_tree.topLevelItemCount() == 0, timeout=5000)
     window._fav_tree.setCurrentItem(f2)
-    qtbot.waitUntil(lambda: window._fav_list.count() == 1, timeout=5000)
+    qtbot.waitUntil(lambda: window._fav_item_tree.topLevelItemCount() == 1, timeout=5000)
+    window.close()
+
+
+def test_lookup_history_updates_without_manual_refresh(qtbot: QtBot, tmp_path: Path) -> None:
+    # User report: the Dictionary history panel stayed empty after lookups —
+    # refresh used to happen only at startup. Regression guard for both panels.
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+
+    panel = window._dict_history_panel
+    qtbot.waitUntil(lambda: len(panel.shown_items()) == 1, timeout=5000)
+    assert "resilient" in panel.shown_items()[0].title
+    window.close()
+
+
+def test_favourite_menu_picks_label_and_lights_star(qtbot: QtBot, tmp_path: Path) -> None:
+    # Field feedback 2026-12-27: the favourite button opens a label picker and
+    # shows lit-star + label path once the word is favourited.
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+
+    window._worker.create_label("Games")
+    qtbot.waitUntil(lambda: len(window._favourite_state.labels) == 1, timeout=5000)
+    games_id = window._favourite_state.labels[0].id
+
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+
+    # The picker menu mirrors the label tree (root + nested submenus).
+    window._open_favourite_menu()
+    texts = [a.text() for a in window._favourite_menu.actions()]
+    assert "Favourites (no label)" in texts
+    from PySide6.QtWidgets import QMenu as _QMenu
+
+    titles = [
+        m.title() if isinstance(m, _QMenu) else ""
+        for m in (a.menu() for a in window._favourite_menu.actions())
+    ]
+    assert "Games" in titles
+
+    # Pick the nested label through the real handler path.
+    window._on_pick_favourite_label(games_id)
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
+    assert window._favourite_state.items[0].label_id == games_id
+
+    # Feedback: lit star on the button + label path in the status line.
+    qtbot.waitUntil(lambda: "Favourited" in window._favourite_button.text(), timeout=5000)
+    assert "Games" in window._status_label.text()
+
+    # Picking another label MOVES the single row (no duplicate).
+    window._on_pick_favourite_label(None)
+    qtbot.waitUntil(
+        lambda: (
+            len(window._favourite_state.items) == 1
+            and window._favourite_state.items[0].label_id is None
+        ),
+        timeout=5000,
+    )
+    window.close()
+
+
+def test_favourite_row_expands_to_lexical_detail(qtbot: QtBot, tmp_path: Path) -> None:
+    # Field feedback 2026-12-27: favourites rows expand to show the word's
+    # detail (definition + source tag), not just the headword.
+    window = MainWindow(_services(tmp_path))
+    qtbot.addWidget(window)
+
+    from ai_dictionary.domain.enums import Language as _Lang
+
+    repo = AppStateRepository(tmp_path / "app.sqlite")
+    asyncio.run(repo.add_favourite("resilient", _Lang.EN))
+    window._worker.refresh_app_state()
+    qtbot.waitUntil(lambda: len(window._favourite_state.items) == 1, timeout=5000)
+    qtbot.wait(300)  # let any duplicate startup emission rebuild before fetching
+
+    node = window._fav_item_tree.topLevelItem(0)
+    assert node is not None
+    node.setExpanded(True)
+    qtbot.waitUntil(lambda: node.childCount() >= 1, timeout=5000)
+    child_texts: list[str] = []
+    for index in range(node.childCount()):
+        child = node.child(index)
+        if child is not None:
+            child_texts.append(child.text(0))
+    joined = " ".join(child_texts)
+    assert "able to recover quickly" in joined
+    assert "demo-fixture" in joined
     window.close()

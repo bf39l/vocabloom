@@ -34,6 +34,7 @@ from ai_dictionary.domain.errors import (
     ModelVerificationError,
 )
 from ai_dictionary.domain.models import FavouritesState, HistoryItem
+from ai_dictionary.domain.protocols import LexiconRepository
 from ai_dictionary.infrastructure.providers.factory import (
     ANTHROPIC,
     OPENAI_COMPAT,
@@ -170,6 +171,10 @@ class LookupWorker(QObject):
     favourites_updated = Signal(object)
     #: Validation feedback for label/favourite mutations (ADR-0003).
     favourites_error = Signal(str)
+    #: Lazy lexical detail for an expanded favourites row:
+    #: (headword, language value, tuple[LexicalEntry, ...]) — empty tuple means
+    #: the bundled pack has no entry (honest "no result", never fabricated).
+    favourite_details_ready = Signal(str, str, object)
     #: Current history-storage toggle state (§12 user control).
     settings_updated = Signal(bool)
     #: Current online-retrieval opt-in state (§8 default OFF; explicit consent).
@@ -200,6 +205,7 @@ class LookupWorker(QObject):
         translation: TranslationCoordinator | None = None,
         rewrite: RewriteCoordinator | None = None,
         app_state: AppStateRepository | None = None,
+        lexicon: LexiconRepository | None = None,
         retrieval_policy: RetrievalPolicy | None = None,
         model_management: ModelManagement | None = None,
         keystore: KeyStore | None = None,
@@ -211,6 +217,8 @@ class LookupWorker(QObject):
         self._translation = translation
         self._rewrite = rewrite
         self._app_state = app_state
+        #: Lexical pack for favourites detail rows (ADR-0003 follow-up).
+        self._lexicon = lexicon
         #: §8 retrieval policy; mutated on the worker loop only (bridge rule).
         self._retrieval_policy = retrieval_policy
         #: §13 bundle-model management; None in demo/dictionary-only mode.
@@ -334,8 +342,14 @@ class LookupWorker(QObject):
         """Request cancellation of an in-flight model download (thread-safe)."""
         self._schedule(self._cancel_download)
 
-    def add_favourite(self, headword: str, language: Language) -> None:
-        self._schedule_coro(self._add_favourite(headword, language))
+    def add_favourite(
+        self, headword: str, language: Language, *, label_id: int | None = None
+    ) -> None:
+        self._schedule_coro(self._add_favourite(headword, language, label_id))
+
+    def load_favourite_detail(self, headword: str, language_value: str) -> None:
+        """Fetch lexical detail for an expanded favourites row (lazy, cached UI-side)."""
+        self._schedule_coro(self._load_favourite_detail(headword, language_value))
 
     def remove_favourite(self, headword: str, language: Language) -> None:
         self._schedule_coro(self._remove_favourite(headword, language))
@@ -699,14 +713,33 @@ class LookupWorker(QObject):
             has_anthropic_key=has_anthropic,
         )
 
-    async def _add_favourite(self, headword: str, language: Language) -> None:
+    async def _add_favourite(self, headword: str, language: Language, label_id: int | None) -> None:
         async with self._app_state_lock:
-            await self._add_favourite_locked(headword, language)
+            await self._add_favourite_locked(headword, language, label_id)
 
-    async def _add_favourite_locked(self, headword: str, language: Language) -> None:
+    async def _add_favourite_locked(
+        self, headword: str, language: Language, label_id: int | None
+    ) -> None:
         if self._app_state is not None:
-            await self._app_state.add_favourite(headword, language)
+            await self._app_state.add_favourite(headword, language, label_id=label_id)
         self.favourites_updated.emit(await self._favourites_state_locked())
+
+    async def _load_favourite_detail(self, headword: str, language_value: str) -> None:
+        if self._lexicon is None:
+            self.favourite_details_ready.emit(headword, language_value, ())
+            return
+        try:
+            language = Language(language_value)
+        except ValueError:
+            self.favourite_details_ready.emit(headword, language_value, ())
+            return
+        entries = await self._lexicon.lookup_exact(headword, language)
+        if not entries and language is Language.EN:
+            # Same lemma fallback chain as lookups (plan §7): inflected forms.
+            lemma = await self._lexicon.lookup_lemma_for(headword, language)
+            if lemma is not None:
+                entries = await self._lexicon.lookup_exact(lemma, language)
+        self.favourite_details_ready.emit(headword, language_value, tuple(entries))
 
     # -- favourite labels (ADR-0003) -------------------------------------------------
 
