@@ -547,5 +547,12 @@ timing shifted). Now persists first, then mutates: failed writes leave memory
 and storage consistent. Rule for future bridge setters: persist before flipping
 shared in-memory state that signals/tests observe.
 
+**Follow-up (user decision 2026-12-27):** dark palette stays authentic Darcula
+slate — the perceived "blueish" came from macOS-native focus rings. Rings are
+suppressed app-wide (`WA_MacShowFocusRect` off on all window children); keyboard
+focus is signalled by `:focus` accent borders in the stylesheet instead. Also
+fixed same day: tone combo sized from fontMetrics so the dropdown popup (which
+inherits combo width) renders "Professional" fully.
+
 Related: [[m3-status]], docs/adr/0002-modern-flat-theme.md, plan §11 amendment
 2026-12-27g

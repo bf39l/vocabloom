@@ -131,6 +131,12 @@ QPushButton {{
 }}
 QPushButton:hover {{ background: {hover}; }}
 QPushButton:pressed {{ background: {press}; }}
+/* Keyboard focus is signalled by an accent border, not the macOS native
+   blue focus ring (suppressed app-wide; user decision 2026-12-27). */
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{
+    border-color: {accent};
+}}
+QPushButton:focus {{ border-color: {accent}; }}
 QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
     background: {base_bg};
     color: {text_fg};
@@ -304,6 +310,10 @@ class MainWindow(QMainWindow):
         self._compose_seeded = False
         self._clear_armed = False
         self._clear_timer: QTimer | None = None
+        # ADR-0002: suppress macOS native focus rings (blue); keyboard focus is
+        # signalled by the stylesheet's :focus accent borders instead.
+        for widget in self.findChildren(QWidget):
+            widget.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         self._compose_live_keys: set[tuple[str, str]] = set()
         # Live streaming thinking section (amendment 2026-12-27d): one frame per
         # in-flight generation; removed when the result or cancellation lands.

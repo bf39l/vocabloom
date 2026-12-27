@@ -68,6 +68,10 @@ messages with human-readable timestamps**.
 - The stylesheet uses dynamic properties (`timeLabel`, `noteLabel`) and one
   objectName selector; new muted/meta labels must set those properties to pick
   up the theme colour.
+- **Focus rings (user decision 2026-12-27):** the dark palette stays authentic
+  Darcula slate — the perceived blue came from macOS-native focus rings, which
+  are suppressed app-wide (`WA_MacShowFocusRect` off); keyboard focus is
+  signalled by `:focus` accent borders in the stylesheet instead.
 - Verified by offscreen screenshots of both themes (2026-12-27) per the
   project's post-layout-change visual-check lesson.
 
