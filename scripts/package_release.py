@@ -247,7 +247,7 @@ Requirements
 Install & run
   1. Unpack this archive anywhere and cd into it.
   2. uv sync
-  3. uv run python -m ai_dictionary
+  3. uv run vocabloom   (or: uv run python -m ai_dictionary)
 
 Notes
   - The dictionary works fully offline out of the box (~896k entries); no AI

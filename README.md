@@ -36,8 +36,11 @@ uv run pytest                 # tests (Qt runs offscreen)
 Run the demo UI (in-memory fixtures, no model or real data):
 
 ```bash
-uv run python -m ai_dictionary --demo
+uv run vocabloom --demo
 ```
+
+(`uv run python -m ai_dictionary` also works — the import package keeps its
+historical name per ADR-0004; `vocabloom` is the user-facing entry point.)
 
 ## Project layout
 

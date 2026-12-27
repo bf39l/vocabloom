@@ -21,6 +21,13 @@ package metadata description-facing strings, and the plan documents.
 | Python import package `ai_dictionary`, module paths, CI job names | **unchanged** | mechanical rename of every import/test path is high-churn, zero user value; can be revisited as a separate chore if ever wanted |
 | `APP_NAME` / `APP_AUTHOR` in `application/settings.py` | **frozen at old values** | they key the platformdirs user-data location (`user_data_dir(APP_NAME, APP_AUTHOR)`); renaming them would silently orphan existing installs' settings, history and favourites. A display constant `APP_DISPLAY_NAME = "Vocabloom"` carries the product name instead. |
 
+## Amendment (2026-12-27): user-facing launch entry point
+
+A console script `vocabloom = ai_dictionary.__main__:main` was added to
+pyproject so the documented launch command matches the product name
+(`uv run vocabloom`). The import package and `-m ai_dictionary` remain valid as
+a fallback; the full package rename stays deferred as recorded above.
+
 ## Consequences
 
 - Existing user data keeps working untouched; no migration needed.
