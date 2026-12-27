@@ -469,7 +469,10 @@ class MainWindow(QMainWindow):
         # ADR-0007: pronunciation playback buttons (UK/US) live here; hidden
         # until clips arrive for the current headword.
         self._audio_row = QHBoxLayout()
-        self._audio_player: QMediaPlayer | None = None
+        # Eager construction: the FFmpeg backend initialises at startup, so the
+        # first click is not racing player creation (user report: silent first
+        # play). Errors/state land in the Dictionary process log for diagnosis.
+        self._audio_player = QMediaPlayer(self)
         action_row = QHBoxLayout()
         action_row.addWidget(self._copy_button)
         action_row.addWidget(self._favourite_button)
@@ -848,6 +851,15 @@ class MainWindow(QMainWindow):
         self._cancel_translate_button.clicked.connect(self._on_cancel_translation)
         self._worker.examples_ready.connect(self._on_examples)
         self._worker.pronunciation_ready.connect(self._on_pronunciations)
+        self._worker.audio_feedback.connect(self._dictionary_log.append)
+        self._audio_player.errorOccurred.connect(self._on_audio_error)
+        self._audio_player.playbackStateChanged.connect(
+            lambda state: (
+                self._dictionary_log.append("Audio playback started")
+                if state == QMediaPlayer.PlaybackState.PlayingState
+                else None
+            )
+        )
 
         self._history_checkbox.toggled.connect(self._on_history_toggled)
         self._retrieval_checkbox.toggled.connect(self._on_retrieval_toggled)
@@ -1174,6 +1186,10 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
             self._worker.set_audio_enabled(True)  # persists; one-time consent
+        sender = self.sender()
+        if isinstance(sender, QPushButton):
+            sender.setEnabled(False)
+            sender.setText("🔊 Fetching…")
         self._worker.request_pronunciations(headword, language_value)
 
     def _on_pronunciations(self, headword: str, payload: object) -> None:
@@ -1204,9 +1220,10 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda _checked=False, p=path: self._play_audio(p))
             self._audio_row.addWidget(button)
 
+    def _on_audio_error(self, err: QMediaPlayer.Error, msg: str) -> None:
+        self._dictionary_log.append(f"Audio error ({err}): {msg}")
+
     def _play_audio(self, local_path: str) -> None:
-        if self._audio_player is None:
-            self._audio_player = QMediaPlayer(self)
         self._audio_player.setSource(QUrl.fromLocalFile(local_path))
         self._audio_player.play()
 

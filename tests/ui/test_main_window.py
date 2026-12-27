@@ -877,3 +877,34 @@ def test_no_audio_buttons_without_coordinator(qtbot: QtBot, tmp_path: Path) -> N
     qtbot.wait(200)
     assert _pronounce_button(window) is None
     window.close()
+
+
+def test_audio_feedback_lines_reach_process_log(qtbot: QtBot, tmp_path: Path) -> None:
+    # ADR-0007 follow-up (user report): downloads must be visible — the worker
+    # emits human-readable progress lines that land in the Dictionary log.
+    from vocabloom.bootstrap import build_services
+
+    stub = _StubAudioCoordinator((), enabled=True)  # consent already given
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES),
+        provider=None,
+        app_state=app_state,
+        audio=stub,  # type: ignore[arg-type]
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    feedback: list[str] = []
+    window._worker.audio_feedback.connect(feedback.append)
+
+    window._search_edit.setText("resilient")
+    with qtbot.waitSignal(window._worker.result_ready, timeout=5000):
+        window._on_search()
+    button = _pronounce_button(window)
+    assert button is not None
+    button.click()
+    qtbot.waitUntil(lambda: len(stub.calls) == 1, timeout=5000)
+    qtbot.waitUntil(lambda: any("fetching" in line.lower() for line in feedback), timeout=5000)
+    assert any("No pronunciation recordings found" in line for line in feedback)
+    window.close()

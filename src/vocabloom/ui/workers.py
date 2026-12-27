@@ -175,6 +175,8 @@ class LookupWorker(QObject):
     #: Pronunciation clips for the current headword (ADR-0007):
     #: (headword, tuple[AudioClip, ...]) — empty when unavailable/off-consent.
     pronunciation_ready = Signal(str, object)
+    #: Human-readable progress lines for the Dictionary process log (ADR-0007).
+    audio_feedback = Signal(str)
     #: Background usage examples for a verified dictionary hit (ADR-0005):
     #: (headword, tuple[Example, ...]) — empty tuple means unavailable/failed.
     examples_ready = Signal(str, object)
@@ -387,7 +389,18 @@ class LookupWorker(QObject):
         except ValueError:
             self.pronunciation_ready.emit(headword, ())
             return
-        clips = await self._audio.pronunciations(headword, language)
+        self.audio_feedback.emit(f"Pronunciation: fetching recordings for '{headword}'…")
+        try:
+            clips = await self._audio.pronunciations(headword, language)
+        except Exception as exc:  # honest failure line; never a silent stall
+            self.audio_feedback.emit(f"Pronunciation failed for '{headword}': {exc}")
+            self.pronunciation_ready.emit(headword, ())
+            return
+        if clips:
+            variants = ", ".join(c.variant.upper() for c in clips)
+            self.audio_feedback.emit(f"Pronunciation ready ({variants}) — cached on this device")
+        else:
+            self.audio_feedback.emit(f"No pronunciation recordings found for '{headword}'")
         self.pronunciation_ready.emit(headword, clips)
 
     def request_examples(self, headword: str) -> None:
