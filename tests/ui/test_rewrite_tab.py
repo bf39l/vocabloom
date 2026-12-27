@@ -288,6 +288,10 @@ def test_seeds_from_persistent_history(qtbot: QtBot, tmp_path: Path) -> None:
     qtbot.waitUntil(lambda: _bubble_frames(window) == 2, timeout=5000)
     conversation = _conversation_text(window)
     assert "deadline moved" in conversation
+    # Slack-style meta line (ADR-0002): seeded rows show the recorded time.
+    import re
+
+    assert re.search(r"\d{2}:\d{2}", conversation), conversation
     assert "Hello team" in conversation
 
     # Refine loads the stored original back into the composer.

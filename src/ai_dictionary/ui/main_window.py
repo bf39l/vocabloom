@@ -11,6 +11,7 @@ fetched/AI result is never presented as verified dictionary data.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import cast
 
 from PySide6.QtCore import Qt, QTimer
@@ -69,39 +70,120 @@ def _build_palette(dark: bool) -> QPalette:
     silently keep the system palette.
     """
     if dark:
+        # Darcula-derived (ADR-0002): IntelliJ's dark scheme as reference —
+        # slate panels, editor-black inputs, muted blue selection.
         colors = {
-            QPalette.ColorRole.Window: QColor(32, 33, 36),
-            QPalette.ColorRole.WindowText: QColor(232, 233, 235),
-            QPalette.ColorRole.Base: QColor(43, 45, 48),
-            QPalette.ColorRole.AlternateBase: QColor(37, 38, 41),
-            QPalette.ColorRole.Text: QColor(232, 233, 235),
-            QPalette.ColorRole.Button: QColor(60, 63, 65),
-            QPalette.ColorRole.ButtonText: QColor(232, 233, 235),
-            QPalette.ColorRole.Highlight: QColor(42, 108, 205),
+            QPalette.ColorRole.Window: QColor(60, 63, 65),  # #3C3F41
+            QPalette.ColorRole.WindowText: QColor(187, 187, 187),
+            QPalette.ColorRole.Base: QColor(43, 43, 43),  # #2B2B2B inputs
+            QPalette.ColorRole.AlternateBase: QColor(50, 53, 55),
+            QPalette.ColorRole.Text: QColor(187, 187, 187),
+            QPalette.ColorRole.Button: QColor(76, 80, 82),  # #4C5052
+            QPalette.ColorRole.ButtonText: QColor(187, 187, 187),
+            QPalette.ColorRole.Highlight: QColor(75, 110, 175),  # #4B6EAF
             QPalette.ColorRole.HighlightedText: QColor(255, 255, 255),
-            QPalette.ColorRole.PlaceholderText: QColor(160, 163, 168),
-            QPalette.ColorRole.ToolTipBase: QColor(43, 45, 48),
-            QPalette.ColorRole.ToolTipText: QColor(232, 233, 235),
+            QPalette.ColorRole.PlaceholderText: QColor(125, 130, 135),
+            QPalette.ColorRole.ToolTipBase: QColor(43, 43, 43),
+            QPalette.ColorRole.ToolTipText: QColor(187, 187, 187),
         }
     else:
+        # Flat neutral light (ADR-0002): GitHub-style paper white, cool greys,
+        # single blue accent.
         colors = {
-            QPalette.ColorRole.Window: QColor(240, 240, 240),
-            QPalette.ColorRole.WindowText: QColor(20, 20, 20),
+            QPalette.ColorRole.Window: QColor(246, 248, 250),  # #F6F8FA
+            QPalette.ColorRole.WindowText: QColor(31, 35, 40),  # #1F2328
             QPalette.ColorRole.Base: QColor(255, 255, 255),
-            QPalette.ColorRole.AlternateBase: QColor(245, 245, 245),
-            QPalette.ColorRole.Text: QColor(20, 20, 20),
-            QPalette.ColorRole.Button: QColor(225, 225, 225),
-            QPalette.ColorRole.ButtonText: QColor(20, 20, 20),
-            QPalette.ColorRole.Highlight: QColor(49, 106, 172),
+            QPalette.ColorRole.AlternateBase: QColor(246, 248, 250),
+            QPalette.ColorRole.Text: QColor(31, 35, 40),
+            QPalette.ColorRole.Button: QColor(241, 244, 247),
+            QPalette.ColorRole.ButtonText: QColor(31, 35, 40),
+            QPalette.ColorRole.Highlight: QColor(9, 105, 218),  # #0969DA
             QPalette.ColorRole.HighlightedText: QColor(255, 255, 255),
-            QPalette.ColorRole.PlaceholderText: QColor(140, 140, 140),
-            QPalette.ColorRole.ToolTipBase: QColor(255, 255, 225),
-            QPalette.ColorRole.ToolTipText: QColor(20, 20, 20),
+            QPalette.ColorRole.PlaceholderText: QColor(101, 109, 118),  # #656D76
+            QPalette.ColorRole.ToolTipBase: QColor(255, 255, 255),
+            QPalette.ColorRole.ToolTipText: QColor(31, 35, 40),
         }
     palette = QPalette()
     for role, color in colors.items():
         palette.setColor(role, color)
     return palette
+
+
+def _flat_stylesheet(dark: bool) -> str:
+    """Modern flat chrome (ADR-0002): no 3D borders or native gradients —
+    hairline borders, soft radii, one accent. Applied app-wide alongside the
+    palette so dialogs and popups follow."""
+    if dark:
+        button_bg, text_fg = "#4C5052", "#BBBBBB"
+        border, hover, press = "#565A5D", "#565A5D", "#404446"
+        muted, accent, base_bg = "#8B9196", "#4B6EAF", "#2B2B2B"
+    else:
+        button_bg, text_fg = "#F6F8FA", "#1F2328"
+        border, hover, press = "#D0D7DE", "#EBEFF3", "#DDE2E7"
+        muted, accent, base_bg = "#656D76", "#0969DA", "#FFFFFF"
+    return f"""
+QPushButton {{
+    background: {button_bg};
+    color: {text_fg};
+    border: 1px solid {border};
+    border-radius: 6px;
+    padding: 4px 10px;
+}}
+QPushButton:hover {{ background: {hover}; }}
+QPushButton:pressed {{ background: {press}; }}
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox {{
+    background: {base_bg};
+    color: {text_fg};
+    border: 1px solid {border};
+    border-radius: 6px;
+    selection-background-color: {accent};
+    selection-color: #FFFFFF;
+}}
+QComboBox QAbstractItemView {{
+    background: {base_bg};
+    color: {text_fg};
+    border: 1px solid {border};
+    selection-background-color: {accent};
+    selection-color: #FFFFFF;
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {muted};
+    padding: 6px 12px;
+    border: none;
+}}
+QTabBar::tab:selected {{
+    color: {text_fg};
+    border-bottom: 2px solid {accent};
+}}
+QGroupBox {{ border: none; margin-top: 10px; }}
+QGroupBox::title {{ subcontrol-position: top left; color: {muted}; padding-left: 0px; }}
+QLabel[timeLabel="true"], QLabel[noteLabel="true"] {{ color: {muted}; }}
+QFrame[objectName="thinkingPanel"] {{
+    background: {"#33373A" if dark else "#F0F3F6"};
+    border-radius: 6px;
+}}
+"""
+
+
+def _format_timestamp(moment: datetime, *, now: datetime | None = None) -> str:
+    """Human-readable message time (ADR-0002): clock time for today, month-day
+    plus clock time otherwise — the Slack-style meta line."""
+    reference = now if now is not None else datetime.now()
+    if moment.date() == reference.date():
+        return moment.strftime("%H:%M")
+    if moment.year == reference.year:
+        return f"{moment.strftime('%b')} {moment.day}, {moment.strftime('%H:%M')}"
+    return f"{moment.strftime('%b')} {moment.day}, {moment.year} {moment.strftime('%H:%M')}"
+
+
+def _humanize_utc(iso: str) -> str | None:
+    """Local-time meta line for a stored UTC timestamp; None when unparseable."""
+    try:
+        moment = datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return None
+    return _format_timestamp(moment)
 
 
 _DIRECTIONS: tuple[tuple[str, tuple[Language, Language]], ...] = (
@@ -747,7 +829,10 @@ class MainWindow(QMainWindow):
             self._compose_status.setText(result.caveat or "No result")
             self._compose_log.append(f"Rewrite unavailable: {result.caveat or 'no result'}")
             return
-        self._add_compose_bubble(text=result.original_text, header=f"You · {result.tone}")
+        now_label = _format_timestamp(datetime.now())
+        self._add_compose_bubble(
+            text=result.original_text, header=f"You · {result.tone}", timestamp=now_label
+        )
         if result.reasoning:
             # Deliberation sits BETWEEN the two bubbles (field feedback
             # 2026-12-27): bottom-of-assistant placement read as an afterthought.
@@ -757,6 +842,7 @@ class MainWindow(QMainWindow):
             header="AI-generated — unverified" + (" (cached)" if result.cached else ""),
             footer=result.note,
             assistant=True,
+            timestamp=now_label,
         )
         self._compose_live_keys.add((result.original_text, result.rewritten))
         self._compose_status.setText("")
@@ -772,7 +858,8 @@ class MainWindow(QMainWindow):
         Display-only — never part of the rewritten output (§ provenance).
         """
         frame = QFrame(self._compose_host)
-        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        frame.setObjectName("thinkingPanel")
+        frame.setFrameShape(QFrame.Shape.NoFrame)  # flat tint via ADR-0002 stylesheet
         box = QVBoxLayout(frame)
         box.setContentsMargins(8, 6, 8, 6)
 
@@ -803,30 +890,37 @@ class MainWindow(QMainWindow):
         footer: str | None = None,
         assistant: bool = False,
         refine_text: str | None = None,
+        timestamp: str | None = None,
     ) -> None:
-        """One conversation bubble, inserted above the trailing stretch."""
-        frame = QFrame(self._compose_host)
-        frame.setFrameShape(QFrame.Shape.StyledPanel)
-        box = QVBoxLayout(frame)
-        box.setContentsMargins(8, 6, 8, 6)
+        """One Slack-style message row (ADR-0002): bold sender and a muted
+        human-readable time on the meta line, body below; no box chrome — rows
+        are separated by whitespace only."""
+        row = QWidget(self._compose_host)
+        box = QVBoxLayout(row)
+        box.setContentsMargins(4, 2, 4, 10)
+        box.setSpacing(2)
 
-        head_row = QHBoxLayout()
-        title = QLabel(header, frame)
+        meta_row = QHBoxLayout()
+        title = QLabel(header, row)
         title_font = title.font()
         title_font.setBold(True)
         title.setFont(title_font)
-        head_row.addWidget(title)
-        head_row.addStretch(1)
+        meta_row.addWidget(title)
+        if timestamp:
+            time_label = QLabel(timestamp, row)
+            time_label.setProperty("timeLabel", True)
+            meta_row.addWidget(time_label)
+        meta_row.addStretch(1)
         if refine_text is not None:
-            refine_button = QPushButton("Refine", frame)
+            refine_button = QPushButton("Refine", row)
             refine_button.clicked.connect(
                 lambda _checked=False, src=refine_text: self._load_into_composer(src)
             )
-            head_row.addWidget(refine_button)
-        # Every bubble gets a one-click Copy (field feedback: QLabel bodies are
+            meta_row.addWidget(refine_button)
+        # Every message gets a one-click Copy (field feedback: QLabel bodies are
         # mouse-selectable but have no context menu — selection alone was not
         # discoverable enough).
-        copy_button = QPushButton("Copy", frame)
+        copy_button = QPushButton("Copy", row)
 
         def _copy_bubble(
             _checked: bool = False, t: str = text, b: QPushButton = copy_button
@@ -835,20 +929,21 @@ class MainWindow(QMainWindow):
             self._flash_copied(b)
 
         copy_button.clicked.connect(_copy_bubble)
-        head_row.addWidget(copy_button)
-        box.addLayout(head_row)
+        meta_row.addWidget(copy_button)
+        box.addLayout(meta_row)
 
-        body = QLabel(text, frame)
+        body = QLabel(text, row)
         body.setWordWrap(True)
         body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         box.addWidget(body)
 
         if footer:
-            note_label = QLabel(footer, frame)
+            note_label = QLabel(footer, row)
             note_label.setWordWrap(True)
+            note_label.setProperty("noteLabel", True)
             box.addWidget(note_label)
 
-        self._compose_column.insertWidget(self._compose_column.count() - 1, frame)
+        self._compose_column.insertWidget(self._compose_column.count() - 1, row)
         self._compose_hint.setVisible(False)
 
     # -- Live streaming thinking section (amendment 2026-12-27d) -------------------
@@ -921,16 +1016,19 @@ class MainWindow(QMainWindow):
         for item in reversed(items):  # oldest first — chat order
             if (item.original_text, item.rewritten) in self._compose_live_keys:
                 continue  # already displayed live; seeding must not duplicate it
+            stamp = _humanize_utc(item.created_at_utc)
             self._add_compose_bubble(
                 text=item.original_text,
                 header=f"You · {item.tone}",
                 refine_text=item.original_text,
+                timestamp=stamp,
             )
             self._add_compose_bubble(
                 text=item.rewritten,
                 header="AI-generated — unverified",
                 footer=item.note,
                 assistant=True,
+                timestamp=stamp,
             )
 
     def _on_clear_rewrites(self) -> None:
@@ -1044,6 +1142,7 @@ class MainWindow(QMainWindow):
             # App-level so dialogs/menus/popups follow too. (isinstance narrows
             # the QCoreApplication|None stub to the widget-application API.)
             app.setPalette(_build_palette(dark))
+            app.setStyleSheet(_flat_stylesheet(dark))
 
     # -- AI backend slots (ADR-0001) -----------------------------------------------
 

@@ -613,12 +613,16 @@ class LookupWorker(QObject):
             await self._set_retrieval_enabled_locked(enabled)
 
     async def _set_retrieval_enabled_locked(self, enabled: bool) -> None:
+        # Persist BEFORE flipping the in-memory flag: observers of the policy
+        # (tests, coordinator reads on this loop) must never see consent as
+        # active while the write is still uncommitted — and a failed write
+        # leaves memory and storage consistent.
+        if self._app_state is not None:
+            await self._app_state.set_setting("retrieval_enabled", "1" if enabled else "0")
         if self._retrieval_policy is not None:
             # Worker-loop mutation only — the coordinator reads this flag on
             # the same loop (bridge rule; no cross-thread mutable state).
             self._retrieval_policy.enabled = enabled
-        if self._app_state is not None:
-            await self._app_state.set_setting("retrieval_enabled", "1" if enabled else "0")
         self.retrieval_updated.emit(enabled)
 
     # -- AI backend coroutines (ADR-0001) ----------------------------------------

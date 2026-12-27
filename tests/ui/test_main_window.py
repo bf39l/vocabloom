@@ -384,3 +384,15 @@ def test_sources_tab_retrieval_toggle_persists(qtbot: QtBot, tmp_path: Path) -> 
     stored = asyncio.run(app_state.get_setting("retrieval_enabled", "0"))
     assert stored == "1"
     window.close()
+
+
+def test_format_timestamp_human_readable() -> None:
+    # ADR-0002 meta line: clock time today, month-day otherwise.
+    from datetime import datetime
+
+    from ai_dictionary.ui.main_window import _format_timestamp
+
+    now = datetime(2026, 12, 27, 14, 32)
+    assert _format_timestamp(datetime(2026, 12, 27, 9, 5), now=now) == "09:05"
+    assert _format_timestamp(datetime(2026, 12, 1, 8, 0), now=now) == "Dec 1, 08:00"
+    assert _format_timestamp(datetime(2025, 3, 4, 7, 30), now=now) == "Mar 4, 2025 07:30"

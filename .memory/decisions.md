@@ -522,3 +522,30 @@ dialogs (field-verified failure mode).
 
 Related: [[m3-status]], plan §11 amendment 2026-12-27f, "Two-stage compose" entry
 above (superseded), "Compose instruction semantics" entry above
+
+## ADR-0002: modern flat GUI — Darcula dark, flat light, Slack-style rows (2026-12-27)
+
+**Why:** User decision after field feedback on the Compose view: framed bubbles
+read as dated chrome; deliberation expander at bubble bottom "read as an
+afterthought"; no time context. Direction: modern + flat; dark = Darcula; light =
+"anything suitable"; Slack-style messages with human-readable timestamps.
+
+**How to apply:** `_flat_stylesheet(dark)` in ui/main_window.py applied app-wide
+in `_apply_palette` (covers System/Light/Dark + live OS scheme changes). Dark:
+#3C3F41 panels / #2B2B2B inputs / #4B6EAF selection. Light: #F6F8FA window /
+#0969DA accent / #D0D7DE borders. Muted meta labels MUST set dynamic properties
+`timeLabel`/`noteLabel` (QSS selectors) or they render unthemed. Message rows are
+chrome-less QWidget rows (bold sender + muted time meta line); thinking panel is
+a standalone NoFrame QFrame objectName="thinkingPanel" BETWEEN the two rows.
+Timestamps via `_format_timestamp(moment, now=...)` (injectable for tests) and
+`_humanize_utc(iso)` for seeded history.
+
+**Latent race fixed alongside:** `_set_retrieval_enabled_locked` flipped the
+in-memory policy BEFORE committing consent to SQLite — observers of
+policy.enabled raced the uncommitted write (surfaced consistently once startup
+timing shifted). Now persists first, then mutates: failed writes leave memory
+and storage consistent. Rule for future bridge setters: persist before flipping
+shared in-memory state that signals/tests observe.
+
+Related: [[m3-status]], docs/adr/0002-modern-flat-theme.md, plan §11 amendment
+2026-12-27g
