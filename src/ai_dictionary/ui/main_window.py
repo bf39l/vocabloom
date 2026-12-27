@@ -686,10 +686,16 @@ class MainWindow(QMainWindow):
 
         # -- Tabs + wiring -----------------------------------------------------------
         self._tabs = QTabWidget(self)
+        # Tab labels must never elide (field feedback 2026-12-27: the history
+        # tab's full text was unreadable at startup width). At cramped widths
+        # the bar scrolls with arrows instead of truncating; the escaped
+        # ampersand renders literally without a mnemonic underline.
+        self._tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        self._tabs.setUsesScrollButtons(True)
         self._tabs.addTab(dictionary_tab, "Dictionary")
         self._tabs.addTab(translate_tab, "Translate")
         self._tabs.addTab(compose_tab, "Compose")
-        self._tabs.addTab(history_tab, "History & favourites")
+        self._tabs.addTab(history_tab, "History && favourites")
         settings_scroll = QScrollArea(self)
         settings_scroll.setWidgetResizable(True)
         settings_scroll.setWidget(settings_inner)

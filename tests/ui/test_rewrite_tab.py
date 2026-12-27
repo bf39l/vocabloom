@@ -360,3 +360,17 @@ def test_compose_turns_separated_by_divider(qtbot: QtBot, tmp_path: Path) -> Non
     dividers = [w for w in window.findChildren(QFrame) if w.objectName() == "messageDivider"]
     assert len(dividers) == 1  # one rule between the two turns, none before turn 1
     window.close()
+
+
+def test_tab_bar_never_elides_labels(qtbot: QtBot, tmp_path: Path) -> None:
+    # Field feedback 2026-12-27: the history tab's full label was unreadable at
+    # startup width. ElideNone means labels are never truncated; cramped bars
+    # scroll with arrows instead. The escaped ampersand renders literally.
+    from PySide6.QtCore import Qt
+
+    window = _window(qtbot, tmp_path)
+    assert window._tabs.elideMode() == Qt.TextElideMode.ElideNone
+    assert window._tabs.usesScrollButtons() is True
+    texts = [window._tabs.tabText(i) for i in range(window._tabs.count())]
+    assert any("favourites" in t for t in texts)
+    window.close()
