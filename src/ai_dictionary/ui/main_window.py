@@ -748,10 +748,13 @@ class MainWindow(QMainWindow):
             self._compose_log.append(f"Rewrite unavailable: {result.caveat or 'no result'}")
             return
         self._add_compose_bubble(text=result.original_text, header=f"You · {result.tone}")
+        if result.reasoning:
+            # Deliberation sits BETWEEN the two bubbles (field feedback
+            # 2026-12-27): bottom-of-assistant placement read as an afterthought.
+            self._add_thinking_frame(result.reasoning)
         self._add_compose_bubble(
             text=result.rewritten,
             header="AI-generated — unverified" + (" (cached)" if result.cached else ""),
-            reasoning=result.reasoning,
             footer=result.note,
             assistant=True,
         )
@@ -762,12 +765,41 @@ class MainWindow(QMainWindow):
         if result.note:
             self._compose_log.append(f"Note: {result.note}")
 
+    def _add_thinking_frame(self, reasoning: str) -> None:
+        """Standalone deliberation panel (amendment 2026-12-27g placement).
+
+        Inserted between the user and assistant bubbles; collapsed by default.
+        Display-only — never part of the rewritten output (§ provenance).
+        """
+        frame = QFrame(self._compose_host)
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        box = QVBoxLayout(frame)
+        box.setContentsMargins(8, 6, 8, 6)
+
+        toggle = QPushButton("Thinking process ▸", frame)
+        toggle.setCheckable(True)
+        view = QTextEdit(frame)
+        view.setReadOnly(True)
+        view.setText(reasoning)
+        view.setMaximumHeight(160)
+        view.setVisible(False)
+
+        def _toggle_thinking(checked: bool, btn: QPushButton = toggle, v: QTextEdit = view) -> None:
+            btn.setText("Thinking process ▾" if checked else "Thinking process ▸")
+            v.setVisible(checked)
+
+        toggle.toggled.connect(_toggle_thinking)
+        box.addWidget(toggle)
+        box.addWidget(view)
+
+        self._compose_column.insertWidget(self._compose_column.count() - 1, frame)
+        self._compose_hint.setVisible(False)
+
     def _add_compose_bubble(
         self,
         *,
         text: str,
         header: str,
-        reasoning: str | None = None,
         footer: str | None = None,
         assistant: bool = False,
         refine_text: str | None = None,
@@ -810,27 +842,6 @@ class MainWindow(QMainWindow):
         body.setWordWrap(True)
         body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         box.addWidget(body)
-
-        if reasoning:
-            # Expandable thinking process (amendment 2026-12-27b): deliberation
-            # text is display-only and never part of the rewritten output.
-            toggle = QPushButton("Thinking process ▸", frame)
-            toggle.setCheckable(True)
-            view = QTextEdit(frame)
-            view.setReadOnly(True)
-            view.setText(reasoning)
-            view.setMaximumHeight(160)
-            view.setVisible(False)
-
-            def _toggle_thinking(
-                checked: bool, btn: QPushButton = toggle, v: QTextEdit = view
-            ) -> None:
-                btn.setText("Thinking process ▾" if checked else "Thinking process ▸")
-                v.setVisible(checked)
-
-            toggle.toggled.connect(_toggle_thinking)
-            box.addWidget(toggle)
-            box.addWidget(view)
 
         if footer:
             note_label = QLabel(footer, frame)

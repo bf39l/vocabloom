@@ -146,8 +146,9 @@ def test_rewrite_flow_appends_bubbles_with_thinking_expander(qtbot: QtBot, tmp_p
     window._compose_input.setPlainText("hey guys need to follow up on stuff asap")
     with qtbot.waitSignal(window._worker.rewrite_ready, timeout=5000):
         window._on_rewrite()
-    # Live appends: one user bubble + one assistant bubble.
-    qtbot.waitUntil(lambda: _bubble_frames(window) == 2, timeout=5000)
+    # Live appends: user bubble + thinking panel (between the bubbles,
+    # amendment 2026-12-27g) + assistant bubble.
+    qtbot.waitUntil(lambda: _bubble_frames(window) == 3, timeout=5000)
 
     conversation = _conversation_text(window)
     assert "Following up" in conversation
@@ -161,6 +162,12 @@ def test_rewrite_flow_appends_bubbles_with_thinking_expander(qtbot: QtBot, tmp_p
         b for b in window._compose_host.findChildren(QPushButton) if "Thinking process" in b.text()
     ]
     assert len(toggles) == 1
+    # Placement (amendment 2026-12-27g): the deliberation panel sits BETWEEN the
+    # user bubble and the assistant bubble — column order is hint, you, thinking,
+    # assistant, stretch.
+    thinking_frame = toggles[0].parentWidget()
+    assert thinking_frame is not None
+    assert window._compose_column.indexOf(thinking_frame) == 2
     thinking_view = next(
         v for v in window._compose_host.findChildren(QTextEdit) if "Deliberating" in v.toPlainText()
     )
@@ -224,12 +231,12 @@ def test_clear_history_arms_then_empties(qtbot: QtBot, tmp_path: Path) -> None:
     window._compose_input.setPlainText("hey team, deadline moved to march 14")
     with qtbot.waitSignal(window._worker.rewrite_ready, timeout=5000):
         window._on_rewrite()
-    qtbot.waitUntil(lambda: _bubble_frames(window) == 2, timeout=5000)
+    qtbot.waitUntil(lambda: _bubble_frames(window) == 3, timeout=5000)
 
     # First click arms; nothing is destroyed yet.
     window._clear_rewrites_button.click()
     assert window._clear_rewrites_button.text() == "Confirm clear?"
-    assert _bubble_frames(window) == 2
+    assert _bubble_frames(window) == 3
 
     # Second click within the arm window executes the wipe + full view reset.
     window._clear_rewrites_button.click()
