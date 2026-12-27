@@ -222,6 +222,21 @@ QFrame[objectName="thinkingPanel"] {{
 _HAN_RANGES = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF))
 
 
+def resolve_direction(text: str, pair: tuple[Language, Language]) -> tuple[Language, Language]:
+    """Script-aware direction guard (user report 2026-12-27).
+
+    A Han-dominant input against an EN-source pair runs ZH→EN and vice versa,
+    so a stale combo selection can never make the model echo its input back.
+    Pure function; unit-tested without Qt.
+    """
+    source, target = pair
+    han_dominant = any(start <= ord(ch) <= end for ch in text for start, end in _HAN_RANGES)
+    detected = Language.ZH_HANS if han_dominant else Language.EN
+    if detected != source and detected == target:
+        return (target, source)
+    return pair
+
+
 def route_input(text: str) -> Literal["lookup", "translate"]:
     """Smart-hybrid routing for the merged Lookup tab (ADR-0005).
 
@@ -1066,12 +1081,14 @@ class MainWindow(QMainWindow):
             return
         self._next_request_id += 1
         self._current_translation_request_id = self._next_request_id
-        source_language, target_language = cast(
-            "tuple[Language, Language]", self._direction_box.currentData()
-        )
-        han_dominant = any(start <= ord(ch) <= end for ch in text for start, end in _HAN_RANGES)
-        if han_dominant and source_language is not Language.ZH_HANS:
-            source_language, target_language = Language.ZH_HANS, Language.EN
+        pair = cast("tuple[Language, Language]", self._direction_box.currentData())
+        resolved = resolve_direction(text, pair)
+        if resolved != pair:
+            self._dictionary_log.append(
+                f"Direction auto-adjusted from input script ({pair[0]}→{pair[1]} "
+                f"becomes {resolved[0]}→{resolved[1]})"
+            )
+        source_language, target_language = resolved
         self._status_label.setText("Translating…")
         self._dictionary_log.append(f"Translation requested for {len(text)} chars")
         self._worker.submit_translation(

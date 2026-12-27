@@ -98,6 +98,17 @@ class TranslationCoordinator:
                 caveat=f"Translation unavailable: {exc}",
             )
 
+        if (draft.translation or "").strip().casefold() == normalized.casefold():
+            # §12 honesty: a model that echoes its input has NOT translated it.
+            # Never cache, never present as FOUND (user report 2026-12-27).
+            return TranslationResult(
+                source_text=normalized,
+                source_language=source_language,
+                target_language=target_language,
+                status=LookupStatus.NOT_FOUND,
+                caveat="The model returned the input unchanged — no translation available.",
+            )
+
         result = TranslationResult(
             source_text=normalized,
             source_language=source_language,

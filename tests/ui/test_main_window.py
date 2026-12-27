@@ -718,3 +718,17 @@ def test_route_input_smart_hybrid() -> None:
     assert route_input("how are you today") == "translate"  # >3 words
     assert route_input("你好") == "translate"  # Han script
     assert route_input("line one\nline two") == "translate"
+
+
+def test_resolve_direction_script_guard() -> None:
+    # User report 2026-12-27: a stale combo direction made the model echo its
+    # input; the script-aware guard swaps mismatched pairs.
+    from vocabloom.ui.main_window import resolve_direction
+
+    en_zh = (Language.EN, Language.ZH_HANS)
+    zh_en = (Language.ZH_HANS, Language.EN)
+
+    assert resolve_direction("hello, world", en_zh) == en_zh  # already correct
+    assert resolve_direction("hello, world", zh_en) == en_zh  # Latin input swaps
+    assert resolve_direction("你好，世界", en_zh) == zh_en  # Han input swaps
+    assert resolve_direction("你好，世界", zh_en) == zh_en  # already correct

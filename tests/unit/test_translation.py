@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from vocabloom.application.cache import CacheContext, compute_cache_key
+from vocabloom.application.prompts import PromptEngine
 from vocabloom.application.translation import (
     TranslationCoordinator,
     normalize_sentence,
@@ -21,6 +22,9 @@ from vocabloom.domain.errors import InvalidQueryError, ProviderError
 from vocabloom.domain.models import ModelLookupDraft, TranslationDraft
 from vocabloom.infrastructure.storage.app_state import AppStateRepository
 from vocabloom.testing.fakes import FakeTranslationProvider
+
+EN = Language.EN
+ZH = Language.ZH_HANS
 
 
 def _context() -> CacheContext:
@@ -190,3 +194,22 @@ async def test_unsupported_direction_fails_fast() -> None:
         await coordinator.translate(
             "hello", source_language=Language.EN, target_language=Language.EN
         )
+
+
+async def test_echo_guard_never_presents_source_as_translation(tmp_path: Path) -> None:
+    # User report 2026-12-27: a misconfigured direction made the model echo its
+    # input and the app showed it as a successful translation. The coordinator
+    # must treat an unchanged echo as NOT_FOUND with an honest caveat, uncached.
+    from vocabloom.application.translation import TranslationCoordinator
+
+    provider = FakeTranslationProvider(drafts=(TranslationDraft(translation="hello, world"),))
+    cache = AppStateRepository(tmp_path / "app.sqlite")
+    coordinator = TranslationCoordinator(prompts=PromptEngine(), provider=provider, cache=cache)
+
+    result = await coordinator.translate("hello, world", source_language=EN, target_language=ZH)
+    assert result.status is LookupStatus.NOT_FOUND
+    assert "unchanged" in (result.caveat or "")
+
+    # Not cached: a retry calls the provider again.
+    await coordinator.translate("hello, world", source_language=EN, target_language=ZH)
+    assert len(provider.calls) == 2

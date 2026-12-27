@@ -754,3 +754,23 @@ per-kind handlers). Per-kind 200-row caps remain at repository level. Plan §11
 amendment 27k records it.
 
 Related: [[m3-status]], ADR-0003, plan amendment 2026-12-27k
+
+## Translation echo guards (user report 2026-12-27)
+
+**Why:** User saw "[found] Provenance: AI-generated — unverified / hello, world" —
+the model echoed its input as the "translation". Reproduced against the real pinned
+model with EN→ZH + thinking OFF: correct output ('你好，世界'), so the echo came from
+a misconfigured direction (stale combo) or a weak remote backend. The app must never
+present an echo as success regardless of cause.
+
+**How to apply:** Two guards, both tested: `resolve_direction(text, pair)` (pure, in
+ui/main_window.py) swaps mismatched script/direction pairs with a process-log line;
+TranslationCoordinator returns NOT_FOUND + caveat "The model returned the input
+unchanged" when draft.translation equals the normalized source, and skips caching.
+Plan §11 amendment 27l records it.
+
+**Gotcha:** when reproducing runtime bugs, drive the REAL stack (ServerManager +
+ManagedProvider + PromptEngine) before theorising — five minutes of evidence beat
+an hour of speculation about which config broke.
+
+Related: [[m3-status]], plan amendment 2026-12-27l
