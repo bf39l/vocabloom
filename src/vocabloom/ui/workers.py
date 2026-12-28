@@ -28,6 +28,9 @@ from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.bookmarks import (
     AnkiNotesImportError,
     ensure_label_chain,
+    html_to_plain,
+    label_chain,
+    render_note_back,
     export_csv,
     export_json,
     export_text,
@@ -44,7 +47,13 @@ from vocabloom.domain.errors import (
     ModelDownloadError,
     ModelVerificationError,
 )
-from vocabloom.domain.models import FavouritesState, HistoryItem
+from vocabloom.domain.models import FavouritesState, HistoryItem, LookupResult
+from vocabloom.infrastructure.anki.apkg import (
+    ApkgError,
+    ApkgExportRow,
+    read_apkg,
+    write_apkg,
+)
 from vocabloom.domain.protocols import LexiconRepository
 from vocabloom.infrastructure.providers.factory import (
     ANTHROPIC,
@@ -461,9 +470,19 @@ class LookupWorker(QObject):
                 "No deck info in file (Anki plain-text exports omit decks by "
                 "default) — bookmarks added without labels"
             )
+        rows = tuple(
+            (headword, note, resolve_deck_segments(segments, fallback_label))
+            for headword, note, segments in rows
+        )
+        await self._apply_import_rows(rows, path.name)
+
+    async def _apply_import_rows(
+        self, rows: tuple[tuple[str, str | None, tuple[str, ...]], ...], source_name: str
+    ) -> None:
+        if self._app_state is None:  # callers gate; defensive for direct use
+            return
         imported = skipped = 0
-        for headword, note, raw_segments in rows:
-            segments = resolve_deck_segments(raw_segments, fallback_label)
+        for headword, note, segments in rows:
             try:
                 label_id = await ensure_label_chain(self._app_state, segments)
                 await self._app_state.add_favourite(
@@ -473,9 +492,55 @@ class LookupWorker(QObject):
             except Exception:  # duplicate headword or invalid label name: skip honestly
                 skipped += 1
         self.bookmark_feedback.emit(
-            f"Imported {imported} bookmarks from {path.name}"
+            f"Imported {imported} bookmarks from {source_name}"
             + (f", skipped {skipped} duplicates/invalid" if skipped else "")
         )
+
+    def import_anki_apkg(self, path_str: str) -> None:
+        self._schedule_coro(self._run_import_anki_apkg(Path(path_str)))
+
+    async def _run_import_anki_apkg(self, path: Path) -> None:
+        if self._app_state is None:
+            self.bookmark_feedback.emit("Import unavailable: no user-state storage")
+            return
+        try:
+            notes = await asyncio.to_thread(read_apkg, path)
+        except (OSError, ApkgError) as exc:
+            self.bookmark_feedback.emit(f"apkg import failed: {exc}")
+            return
+        rows = tuple(
+            (note.headword, html_to_plain(note.back_html), note.deck_segments) for note in notes
+        )
+        await self._apply_import_rows(rows, path.name)
+
+    def export_apkg(self, path_str: str) -> None:
+        self._schedule_coro(self._run_export_apkg(Path(path_str)))
+
+    async def _run_export_apkg(self, path: Path) -> None:
+        if self._app_state is None:
+            self.bookmark_feedback.emit("Export unavailable: no user-state storage")
+            return
+        try:
+            favourites = await self._app_state.list_favourites()
+            labels = await self._app_state.list_labels()
+            rows = tuple(
+                ApkgExportRow(
+                    headword=item.headword,
+                    back_html=render_note_back(
+                        LookupResult.model_validate_json(item.result_json)
+                        if item.result_json
+                        else None,
+                        item.note,
+                    ),
+                    deck_segments=label_chain(labels, item.label_id),
+                )
+                for item in favourites
+            )
+            payload = await asyncio.to_thread(write_apkg, rows)
+            await asyncio.to_thread(path.write_bytes, payload)
+            self.bookmark_feedback.emit(f"Exported {len(rows)} bookmarks to {path.name} (apkg)")
+        except Exception as exc:  # honest failure line; never a silent stall
+            self.bookmark_feedback.emit(f"Bookmark export failed: {exc}")
         # Already on the worker loop: await the refresh coroutine directly.
         await self._refresh_app_state()
 

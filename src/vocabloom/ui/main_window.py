@@ -1269,11 +1269,14 @@ class MainWindow(QMainWindow):
             self,
             "Export bookmarks",
             "vocabloom-bookmarks.txt",
-            "Text (*.txt);;JSON (*.json);;CSV (*.csv)",
+            "Text (*.txt);;JSON (*.json);;CSV (*.csv);;Anki package (*.apkg)",
         )
         if not choice:
             return
         suffix = Path(choice).suffix.lower()
+        if suffix == ".apkg":
+            self._worker.export_apkg(choice)
+            return
         fmt = {".txt": "txt", ".json": "json", ".csv": "csv"}.get(suffix, "txt")
         self._worker.export_bookmarks(fmt, choice)
 
@@ -1282,9 +1285,12 @@ class MainWindow(QMainWindow):
             self,
             "Import Anki notes (plain text)",
             "",
-            "Text (*.txt);;All files (*)",
+            "Anki notes (*.txt);;Anki package (*.apkg);;All files (*)",
         )
         if not choice:
+            return
+        if Path(choice).suffix.lower() == ".apkg":
+            self._worker.import_anki_apkg(choice)
             return
         # Hint only: derive a placeholder from the filename convention
         # (English__Gaming.txt → English/Gaming); never applied unless typed.
