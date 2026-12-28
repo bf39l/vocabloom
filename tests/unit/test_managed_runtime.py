@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -49,6 +50,10 @@ def _new_socket_path() -> Path:
     return path
 
 
+#: POSIX-only UDS bind used by the fake server below (Windows stubs lack it).
+_start_unix_server = getattr(asyncio, "start_unix_server", None)
+
+
 class FakeLlamaServer:
     """Minimal HTTP-over-UDS responder; records requests for assertions."""
 
@@ -61,7 +66,9 @@ class FakeLlamaServer:
     async def start(self) -> None:
         # Mimic real server bind semantics: a stale file blocks the bind.
         self._path.unlink(missing_ok=True)
-        self._server = await asyncio.start_unix_server(self._handle, path=str(self._path))
+        if _start_unix_server is None:  # Windows stubs lack UDS; tests skip there
+            raise RuntimeError("asyncio.start_unix_server unavailable")
+        self._server = await _start_unix_server(self._handle, path=str(self._path))
 
     async def restart(self) -> None:
         await self.stop()
@@ -148,6 +155,7 @@ def test_provider_requires_exactly_one_endpoint() -> None:
 # -- UDS transport end-to-end -------------------------------------------------------
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX UDS sidecar unsupported on Windows")
 async def test_provider_uds_generation_end_to_end() -> None:
     sock = _new_socket_path()
     server = FakeLlamaServer(sock)
@@ -186,6 +194,7 @@ def _installed_profile(tmp_path: Path) -> ServerProfile:
     return ServerProfile(profile_id="test", binary_path=binary, model_path=model)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX UDS sidecar unsupported on Windows")
 async def test_managed_provider_full_lifecycle_with_key_rotation(
     tmp_path: Path,
 ) -> None:
