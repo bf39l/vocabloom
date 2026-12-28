@@ -125,6 +125,36 @@ def resolve_lexicon_path(
     return dev_candidate if dev_candidate.is_file() else None
 
 
+def _runtime_exe_name() -> str:
+    return "llama-server.exe" if sys.platform == "win32" else "llama-server"
+
+
+def resolve_runtime_binary(*, repo_root: Path | None = None) -> Path | None:
+    """Locate the pinned llama.cpp sidecar binary; ``None`` when absent.
+
+    Frozen builds look inside the bundle first (the installer embeds the runtime
+    under ``tools/llama-b13698/`` via the PyInstaller spec), then beside the
+    executable for layouts that ship it next to the app. Dev checkouts use the
+    repo ``tools/`` convention. Callers degrade honestly on ``None`` — never
+    invent a path.
+    """
+    rel = ("tools", "llama-b13698", _runtime_exe_name())
+    candidates: list[Path] = []
+    frozen_root = _frozen_bundle_root()
+    if frozen_root is not None:
+        candidates.append(frozen_root.joinpath(*rel))
+        exe_dir = Path(sys.executable).resolve().parent
+        for base in (exe_dir, exe_dir.parent / "Resources", exe_dir.parent):
+            candidates.append(base.joinpath(*rel))
+    else:
+        root = repo_root if repo_root is not None else _dev_repo_root()
+        candidates.append(root.joinpath(*rel))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def resolve_model_file(
     *,
     filename: str,
