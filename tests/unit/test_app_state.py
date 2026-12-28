@@ -405,3 +405,19 @@ def test_favourite_snapshot_round_trip(tmp_path: Path) -> None:
     with_snapshot, without = asyncio.run(run())
     assert with_snapshot == '{"query": "x"}'
     assert without is None
+
+
+async def test_duplicate_label_names_raise_domain_errors(repo: AppStateRepository) -> None:
+    # The unique index is the last line of defence; duplicate create/rename must
+    # surface as honest domain errors, never a raw IntegrityError crash.
+    from vocabloom.domain.errors import InvalidQueryError
+
+    english = await repo.create_label("English")
+    with pytest.raises(InvalidQueryError):
+        await repo.create_label("English")
+    gaming = await repo.create_label("Gaming", english)
+    music = await repo.create_label("Music", english)
+    # Renaming onto an existing sibling's name must raise, not hit the index.
+    with pytest.raises(InvalidQueryError):
+        await repo.rename_label(music, "Gaming")
+    assert gaming != music

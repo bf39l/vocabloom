@@ -1085,3 +1085,47 @@ def _tree_node_texts_iter(tree: QTreeWidget) -> Iterator[QTreeWidgetItem]:
         top = tree.topLevelItem(index)
         if top is not None:
             yield from walk(top)
+
+
+def test_delete_label_repaints_tree_and_list(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # User report 2026-12-28: log said "deleted with 241 bookmark(s)" but the UI
+    # kept showing the old tree/list. Assert widget state, not just the store.
+    from vocabloom.ui import main_window as mw
+
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+
+    async def seed() -> None:
+        parent = await app_state.create_label("English")
+        child = await app_state.create_label("Gaming", parent)
+        for word in ("hello", "ache"):
+            await app_state.add_favourite(word, Language.EN, label_id=child)
+
+    asyncio.run(seed())
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES), provider=None, app_state=app_state
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+    qtbot.waitUntil(lambda: len(window._favourite_state.labels) == 2, timeout=5000)
+
+    node = next(n for n in _tree_node_texts_iter(window._fav_tree) if n.text(0) == "Gaming")
+    window._fav_tree.setCurrentItem(node)
+    qtbot.waitUntil(lambda: len(window._fav_items_shown) == 2, timeout=5000)
+
+    monkeypatch.setattr(
+        mw.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: mw.QMessageBox.StandardButton.Yes),
+    )
+    window._on_delete_label()
+
+    # The deleted label node must disappear from the tree…
+    qtbot.waitUntil(
+        lambda: all(t != "Gaming" for t in _tree_node_texts_iter(window._fav_tree)),
+        timeout=5000,
+    )
+    # …and the item list must not keep showing its bookmarks.
+    qtbot.waitUntil(lambda: len(window._fav_items_shown) == 0, timeout=5000)
+    window.close()

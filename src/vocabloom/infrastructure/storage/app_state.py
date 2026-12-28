@@ -387,10 +387,16 @@ class AppStateRepository:
             ).fetchone()
             if duplicate is not None:
                 raise InvalidQueryError(f"label {clean!r} already exists at this level")
-            cursor = conn.execute(
-                "INSERT INTO favourite_labels (name, parent_id, created_at_utc) VALUES (?, ?, ?)",
-                (clean, parent_id, _now()),
-            )
+            try:
+                cursor = conn.execute(
+                    "INSERT INTO favourite_labels (name, parent_id, created_at_utc)"
+                    " VALUES (?, ?, ?)",
+                    (clean, parent_id, _now()),
+                )
+            except sqlite3.IntegrityError as exc:
+                # Check-then-insert is not atomic across processes; surface the
+                # index violation as an honest domain error instead of a crash.
+                raise InvalidQueryError(f"label {clean!r} already exists at this level") from exc
             conn.commit()
             return int(cursor.lastrowid or 0)
         finally:
@@ -428,7 +434,10 @@ class AppStateRepository:
             ).fetchone()
             if duplicate is not None:
                 raise InvalidQueryError(f"label {clean!r} already exists at this level")
-            conn.execute("UPDATE favourite_labels SET name = ? WHERE id = ?", (clean, label_id))
+            try:
+                conn.execute("UPDATE favourite_labels SET name = ? WHERE id = ?", (clean, label_id))
+            except sqlite3.IntegrityError as exc:
+                raise InvalidQueryError(f"label {clean!r} already exists at this level") from exc
             conn.commit()
         finally:
             conn.close()
