@@ -93,13 +93,16 @@ jobs:
         if: matrix.kind == 'msi'
         shell: bash
         run: |
-          # WiX v7 demands acceptance of the OSMF EULA (WIX7015) even for open
-          # source use; v5 builds our .wxs schema without that gate.
-          dotnet tool install --global wix --version "5.*"
+          # WiX v3 via choco: candle/light consume the 2006/wi schema our generator
+          # emits. (WiX v4+ dropped the Product element and v7 gates on an OSMF EULA;
+          # neither fits a generated tree without more churn than this job deserves.)
+          choco install wixtoolset -y --no-progress
+          for d in "/c/Program Files (x86)"/WiX*; do export PATH="$d/bin:$PATH"; done
           VERSION="${{ inputs.release_tag }}"
           uv run python packaging/generate_msi_wxs.py "${VERSION#v}" build/vocabloom.wxs
-          wix build -arch x64 build/vocabloom.wxs \
-            -o "Vocabloom-${VERSION}-windows-x64.msi"
+          mkdir -p build/obj
+          candle -nologo -out build/obj build/vocabloom.wxs
+          light -nologo -out "Vocabloom-${VERSION}-windows-x64.msi" build/obj/vocabloom.wixobj
 
       - name: Build AppImage (Linux)
         if: matrix.kind == 'appimage'
