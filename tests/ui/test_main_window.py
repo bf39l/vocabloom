@@ -1123,7 +1123,7 @@ def test_delete_label_repaints_tree_and_list(
 
     # The deleted label node must disappear from the tree…
     qtbot.waitUntil(
-        lambda: all(t != "Gaming" for t in _tree_node_texts_iter(window._fav_tree)),
+        lambda: all(item.text(0) != "Gaming" for item in _tree_node_texts_iter(window._fav_tree)),
         timeout=5000,
     )
     # …and the item list must not keep showing its bookmarks.
