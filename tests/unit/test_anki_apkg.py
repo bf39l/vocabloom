@@ -71,7 +71,7 @@ class TestReaderErrors:
 def test_user_sample_reads_with_deck_counts() -> None:
     notes = read_apkg(SAMPLE)
     assert len(notes) == 451
-    counts = {}
+    counts: dict[tuple[str, ...], int] = {}
     for note in notes:
         counts[note.deck_segments] = int(counts.get(note.deck_segments, 0)) + 1
     assert counts[("English", "Gaming", "FireEmblem")] == 416
