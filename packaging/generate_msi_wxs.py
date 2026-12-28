@@ -56,9 +56,13 @@ def _tree_and_components(mapping: dict[Path, str], base: Path) -> tuple[str, lis
             # collide, and a duplicate Id fails the whole build opaquely.
             comp_id = "C" + hashlib.md5(str(entry.relative_to(base)).encode()).hexdigest()[:16]
             comp_ids.append(comp_id)
+            # Explicit File Ids: the frozen tree legitimately contains same-named
+            # DLLs in two directories (exe root + _internal/); without unique Ids
+            # light rejects them as duplicate symbols (LGHT0091).
             lines.append(
                 f'<Component Id="{comp_id}" Guid="*">'
-                f'<File Source="{escape(str(entry))}" Name="{escape(entry.name)}" KeyPath="yes"/>'
+                f'<File Id="{comp_id}_f" Source="{escape(str(entry))}" '
+                f'Name="{escape(entry.name)}" KeyPath="yes"/>'
                 "</Component>"
             )
         for entry in sorted(directory.iterdir()):
