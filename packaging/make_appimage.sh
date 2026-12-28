@@ -9,6 +9,14 @@ SRC="dist/Vocabloom"
 APPDIR="build/AppDir"
 OUT="Vocabloom-${VERSION}-linux-${ARCH}.AppImage"
 
+# Upstream asset names use aarch64, not arm64 (a wrong name fetches a 404 page
+# that bash then tries to execute — the "Not: command not found" failure mode).
+case "$ARCH" in
+  arm64) DEPLOY_ARCH="aarch64" ;;
+  x86_64) DEPLOY_ARCH="x86_64" ;;
+  *) echo "make_appimage: unknown arch $ARCH" >&2; exit 1 ;;
+esac
+
 if [[ ! -x "$SRC/Vocabloom" ]]; then
   echo "make_appimage: missing $SRC/Vocabloom — run pyinstaller first" >&2
   exit 1
@@ -18,32 +26,39 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin"
 cp -R "$SRC/." "$APPDIR/usr/bin/"
 
+# linuxdeploy refuses desktop files without an Icon= entry; the mark is a
+# generated placeholder (packaging/make_icon.py), not finished branding.
+uv run python packaging/make_icon.py "$APPDIR/vocabloom.png" 256
+
 cat > "$APPDIR/vocabloom.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Vocabloom
 Comment=Local-first bilingual dictionary with optional AI enrichment
 Exec=Vocabloom
+Icon=vocabloom
 Terminal=false
 Categories=Utility;Dictionary;
 EOF
 
-# linuxdeploy bundles the Qt plugins it finds in the frozen tree.
+mkdir -p build
 if [[ ! -x build/linuxdeploy ]]; then
-  mkdir -p build
   curl -sSL -o build/linuxdeploy \
-    "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${ARCH}.AppImage"
+    "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${DEPLOY_ARCH}.AppImage"
   chmod +x build/linuxdeploy
 fi
 if [[ ! -x build/appimagetool ]]; then
   curl -sSL -o build/appimagetool \
-    "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${ARCH}.AppImage"
+    "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-${DEPLOY_ARCH}.AppImage"
   chmod +x build/appimagetool
 fi
 
-# AppImage runtimes need FUSE at runtime only; --appimage-extract-and-run keeps
-# the build itself fuse-free on runners without libfuse2.
-./build/linuxdeploy --appimage-extract-and-run \
+# linuxdeploy shells out to appimagetool from PATH; both AppImages run without
+# FUSE via the extract-and-run env switch (runners lack libfuse2 by default).
+export PATH="$PWD/build:$PATH"
+export APPIMAGE_EXTRACT_AND_RUN=1
+
+linuxdeploy --appimage-extract-and-run \
   --appdir "$APPDIR" \
   --desktop-file "$APPDIR/vocabloom.desktop" \
   --output appimage
