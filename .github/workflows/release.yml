@@ -79,6 +79,13 @@ jobs:
           name: lexicon-pack
           path: data/
 
+      - name: Fetch pinned llama.cpp runtime (local backend)
+        shell: bash
+        # Verified against manifest.RUNTIME_PINS before extraction; the spec then
+        # embeds tools/llama-b13698 into the frozen tree so packaged builds can
+        # spawn the managed sidecar (bugfix 2026-12-28).
+        run: uv run python packaging/fetch_runtime.py "${{ matrix.os }}" tools/llama-b13698
+
       - name: Freeze application (PyInstaller onedir)
         run: uv run pyinstaller packaging/vocabloom.spec --noconfirm
 

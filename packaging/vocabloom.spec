@@ -31,6 +31,12 @@ datas = [
 if LEXICON.is_file():
     datas.append((str(LEXICON), "data"))
 
+# The managed llama.cpp sidecar (local backend, ADR-0001). CI fetches the pinned
+# release asset into tools/ before freezing; dev checkouts already have it.
+RUNTIME_DIR = ROOT / "tools" / "llama-b13698"
+if RUNTIME_DIR.is_dir():
+    datas.append((str(RUNTIME_DIR), "tools/llama-b13698"))
+
 a = Analysis(  # noqa: F821 - PyInstaller global
     [str(ROOT / "packaging" / "entry.py")],
     pathex=[str(ROOT / "src")],

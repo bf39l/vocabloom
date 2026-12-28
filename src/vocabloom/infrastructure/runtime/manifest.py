@@ -48,6 +48,52 @@ class ModelProfile:
 #: behavior at the smallest viable size).
 BUNDLE_PROFILE_ID: Final[str] = "qwen3-4b-ud-q3kxl"
 
+
+@dataclass(frozen=True, slots=True)
+class RuntimePin:
+    """A pinned llama.cpp CPU release asset for one platform."""
+
+    asset: str
+    sha256: str
+
+
+#: Pinned llama.cpp b13698 CPU runtimes (observed hashes; macOS re-verified
+#: 2026-12-28 against docs/model-evaluation.md). Installers bundle these so the
+#: managed sidecar can spawn from packaged builds; Windows is pinned for parity
+#: but the UDS sidecar remains POSIX-only in code (see server_manager).
+RUNTIME_PINS: Final[dict[str, RuntimePin]] = {
+    "macos-arm64": RuntimePin(
+        asset="llama-b13698-bin-macos-arm64.tar.gz",
+        sha256="d144adfb2f1e3d5854db659e43c958ee292e79e365831a5c3493d51d09a3d126",
+    ),
+    "ubuntu-x64": RuntimePin(
+        asset="llama-b13698-bin-ubuntu-x64.tar.gz",
+        sha256="1e44d9ab20296f5b1c0cd0daa7afae60a5bb2532714c21445812914e0ddb4852",
+    ),
+    "ubuntu-arm64": RuntimePin(
+        asset="llama-b13698-bin-ubuntu-arm64.tar.gz",
+        sha256="17de89efdf423411baf57ece4661eb9ee63e19fedb120f213608f86a2388bf8a",
+    ),
+    "win-x64": RuntimePin(
+        asset="llama-b13698-bin-win-cpu-x64.zip",
+        sha256="6c470e303e79f2c0038baefba96fba96baaab02c9115d5c61cf5b750b2bdc1ab",
+    ),
+}
+
+#: GitHub Actions matrix os label → pin key (release.yml fetch step).
+RUNTIME_PIN_BY_OS: Final[dict[str, str]] = {
+    "macos-latest": "macos-arm64",
+    "ubuntu-latest": "ubuntu-x64",
+    "ubuntu-24.04-arm": "ubuntu-arm64",
+    "windows-latest": "win-x64",
+}
+
+
+def runtime_pin(platform_key: str) -> RuntimePin:
+    """The pinned runtime for a platform key; KeyError on unknown keys."""
+    return RUNTIME_PINS[platform_key]
+
+
 PROFILES: tuple[ModelProfile, ...] = (
     ModelProfile(
         profile_id="qwen3.5-4b-q4km",

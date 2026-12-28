@@ -31,6 +31,7 @@ from vocabloom.application.settings import (
     default_app_paths,
     resolve_lexicon_path,
     resolve_model_file,
+    resolve_runtime_binary,
 )
 from vocabloom.bootstrap import build_services
 from vocabloom.domain.models import ModelLookupDraft, ModelSenseDraft
@@ -115,6 +116,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         provider = None
         model_fingerprint = "dictionary-only"
+        # One pinned-profile resolution shared by the AI wiring below and the
+        # Settings model-management facade (bugfix 2026-12-28: no split brains).
+        pinned = bundle_profile()
         if not args.no_ai:
 
             async def _read_ai_settings() -> tuple[str, str, str, str]:
@@ -157,26 +161,45 @@ def main(argv: Sequence[str] | None = None) -> int:
                 # chat-template flags come from the pinned manifest (M3); the
                 # recommended model is UD-Q3_K_XL (user decision 2026-12-25,
                 # acquisition opt-in per ADR-0001).
-                profile = default_profile()
-                if not profile.installed:
+                # Unified resolution (bugfix 2026-12-28): packaged builds must
+                # recognise the user-data model Settings downloads and the runtime
+                # embedded in the frozen tree; dev-layout default_profile() only
+                # ever saw source-tree paths, so installed apps reported "no local
+                # model" next to a verified artifact.
+                profile = default_profile(
+                    model_file=resolve_model_file(
+                        filename=pinned.filename, profile_id=pinned.profile_id
+                    ),
+                    binary_path=resolve_runtime_binary(),
+                )
+                if not profile.binary_path.is_file():
                     print(
-                        "warning: no pinned model/runtime installed; AI enrichment "
-                        "disabled (dictionary-only mode)",
+                        "warning: local inference runtime (llama.cpp sidecar) not "
+                        "found in this build; AI enrichment disabled — configure a "
+                        "remote provider in Settings, or run from a dev checkout",
+                        file=sys.stderr,
+                    )
+                elif not profile.model_path.is_file():
+                    print(
+                        "warning: no pinned model installed; download it via "
+                        "Settings → AI backend (dictionary-only mode)",
                         file=sys.stderr,
                     )
                 else:
                     # First-run integrity (plan §13): one SHA-256 pass per install,
                     # recorded via a size-keyed marker so later launches skip it.
-                    pinned = get_profile(profile.profile_id)
+                    pinned_profile = get_profile(profile.profile_id)
                     integrity_ok = True
-                    if pinned is not None and not is_verified(pinned, profile.model_path):
+                    if pinned_profile is not None and not is_verified(
+                        pinned_profile, profile.model_path
+                    ):
                         print(
                             "verifying model integrity (one-time SHA-256 pass) …",
                             file=sys.stderr,
                         )
-                        integrity_ok = verify(pinned, profile.model_path)
+                        integrity_ok = verify(pinned_profile, profile.model_path)
                         if integrity_ok:
-                            mark_verified(pinned, profile.model_path)
+                            mark_verified(pinned_profile, profile.model_path)
                     if integrity_ok:
                         manager = ServerManager(profile)
                         provider = ManagedProvider(
@@ -238,8 +261,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
         # Bundle-model management (plan §13): Settings-view status/verify/repair.
-        # Dev layout resolves via settings; release roots come with M4 packaging.
-        pinned = bundle_profile()
+        # Same resolver as the AI wiring above — one policy, no split brains.
         model_management = ModelManagement(
             profile=pinned,
             model_file=resolve_model_file(filename=pinned.filename, profile_id=pinned.profile_id),
