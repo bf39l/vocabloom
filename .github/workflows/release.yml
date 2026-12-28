@@ -107,6 +107,8 @@ jobs:
 
       - name: Attach to release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
           for artifact in Vocabloom-*.dmg Vocabloom-*.msi Vocabloom-*.AppImage; do
