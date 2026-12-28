@@ -84,9 +84,17 @@ def default_profile(repo_root: Path | None = None) -> ServerProfile:
     )
 
 
+#: POSIX-only identity for UID-scoped socket names; Windows stubs lack getuid,
+#: so the alias is None there and default_socket_path fails loudly instead of
+#: raising AttributeError deep inside a spawn path.
+_get_uid: Callable[[], int] | None = getattr(os, "getuid", None)
+
+
 def default_socket_path(profile_id: str) -> Path:
-    """UID-scoped socket path in the system temp directory."""
-    return Path(tempfile.gettempdir()) / f"ai-dictionary-{os.getuid()}-{profile_id}.sock"
+    """UID-scoped socket path in the system temp directory (POSIX UDS)."""
+    if _get_uid is None:
+        raise RuntimeError("POSIX user IDs are unavailable on this platform")
+    return Path(tempfile.gettempdir()) / f"ai-dictionary-{_get_uid()}-{profile_id}.sock"
 
 
 class _ProcessHandle(Protocol):
