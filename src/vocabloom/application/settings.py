@@ -12,6 +12,7 @@ single place that policy changes.
 from __future__ import annotations
 
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,6 +83,18 @@ def _dev_repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def _frozen_bundle_root() -> Path | None:
+    """Root of a PyInstaller bundle (onedir ``_internal``), or None in dev.
+
+    Installers ship the lexical pack inside the frozen tree; without this the
+    dev-checkout heuristic below is meaningless once packaged.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    meipass = getattr(sys, "_MEIPASS", None)
+    return Path(meipass) if meipass else None
+
+
 def resolve_lexicon_path(
     cli_override: Path | None = None,
     *,
@@ -91,14 +104,21 @@ def resolve_lexicon_path(
     """Locate the lexical pack; ``None`` when no pack exists anywhere.
 
     The CLI override is returned as-is (the caller validates existence and
-    degrades honestly); user-data wins over the dev checkout so an installed
-    pack is never shadowed by a stale source-tree build.
+    degrades honestly); user-data wins over both bundled and dev-checkout packs
+    so an installed pack is never shadowed by a stale source-tree build. A
+    frozen bundle's embedded pack sits between the two: it ships with the
+    installer, while user-data remains the place for replacements.
     """
     if cli_override is not None:
         return cli_override
     paths = app_paths if app_paths is not None else default_app_paths()
     if paths.lexicon_path.is_file():
         return paths.lexicon_path
+    frozen_root = _frozen_bundle_root()
+    if frozen_root is not None:
+        bundled = frozen_root / "data" / "lexicon.sqlite"
+        if bundled.is_file():
+            return bundled
     dev_candidate = (
         (repo_root if repo_root is not None else _dev_repo_root()) / "data" / "lexicon.sqlite"
     )

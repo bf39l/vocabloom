@@ -1,0 +1,113 @@
+name: Release
+
+# Builds the five installer targets and attaches them to an existing release.
+# Triggered manually with a tag input (default v0.1.0) so artifacts can be
+# re-cut without moving tags. Model weights are NOT bundled (ADR-0001); the
+# lexical pack IS embedded in every artifact (user decision 2026-12-28).
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach artifacts to"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-lexicon:
+    name: Build lexical pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.15"
+      - name: Sync dependencies (locked)
+        run: uv sync --all-groups --frozen
+      - name: Download pinned lexical sources
+        run: uv run python scripts/download_lexicon.py
+      - name: Build lexicon pack
+        run: uv run python scripts/build_lexicon.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lexicon-pack
+          path: data/lexicon.sqlite
+
+  build:
+    name: ${{ matrix.label }}
+    needs: prepare-lexicon
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            label: Windows MSI (x64)
+            kind: msi
+          - os: macos-latest
+            arch: arm64
+            label: macOS DMG (Apple Silicon)
+            kind: dmg
+          - os: macos-15-intel
+            arch: x86_64
+            label: macOS DMG (Intel)
+            kind: dmg
+          - os: ubuntu-latest
+            arch: x86_64
+            label: Linux AppImage (x86_64)
+            kind: appimage
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            label: Linux AppImage (ARM64)
+            kind: appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.15"
+
+      - name: Sync dependencies (locked)
+        run: uv sync --all-groups --frozen
+
+      - name: Fetch lexical pack
+        uses: actions/download-artifact@v4
+        with:
+          name: lexicon-pack
+          path: data/
+
+      - name: Freeze application (PyInstaller onedir)
+        run: uv run pyinstaller packaging/vocabloom.spec --noconfirm
+
+      - name: Build DMG (macOS)
+        if: matrix.kind == 'dmg'
+        run: |
+          brew install create-dmg
+          bash packaging/make_dmg.sh "${{ inputs.release_tag }}" "${{ matrix.arch }}"
+
+      - name: Build MSI (Windows)
+        if: matrix.kind == 'msi'
+        shell: bash
+        run: |
+          dotnet tool install --global wix
+          VERSION="${{ inputs.release_tag }}"
+          uv run python packaging/generate_msi_wxs.py "${VERSION#v}" build/vocabloom.wxs
+          wix build -arch x64 build/vocabloom.wxs \
+            -o "Vocabloom-${VERSION}-windows-x64.msi"
+
+      - name: Build AppImage (Linux)
+        if: matrix.kind == 'appimage'
+        run: bash packaging/make_appimage.sh "${{ inputs.release_tag }}" "${{ matrix.arch }}"
+
+      - name: Attach to release
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for artifact in Vocabloom-*.dmg Vocabloom-*.msi Vocabloom-*.AppImage; do
+            gh release upload "${{ inputs.release_tag }}" "$artifact" --clobber
+          done
