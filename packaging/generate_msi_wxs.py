@@ -71,7 +71,7 @@ def build_wxs(version: str, source: Path) -> str:
     tree = _tree_xml(mapping, source)
     comps = _components_xml(mapping, source)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Product Id="*" Name="Vocabloom" Language="1033" Version="{version}"
           Manufacturer="vocabloom" UpgradeCode="{UPGRADE_CODE}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
