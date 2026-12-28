@@ -16,12 +16,16 @@ if [[ ! -d "$APP" ]]; then
 fi
 command -v create-dmg >/dev/null || { echo "create-dmg not installed (brew install create-dmg)" >&2; exit 1; }
 
+# create-dmg >= 1.3 takes positional args as: <output.dmg> <source-folder>
+# (the old source-first order made it cd into the dmg name and fail).
+# Source folder is dist/ so Vocabloom.app lands at the DMG root next to the
+# Applications drop-link.
 create-dmg \
   --volname "Vocabloom ${VERSION}" \
   --window-size 540 380 \
   --icon-size 96 \
   --app-drop-link 400 170 \
-  "$APP" \
-  "$OUT"
+  "$OUT" \
+  "dist"
 
 echo "make_dmg: wrote $OUT"
