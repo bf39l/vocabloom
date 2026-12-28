@@ -415,8 +415,15 @@ def test_format_timestamp_human_readable() -> None:
     assert _format_timestamp(datetime(2025, 3, 4, 7, 30), now=now) == "Mar 4, 2025 07:30"
 
 
+from collections.abc import Iterator  # noqa: E402
+
 from PySide6.QtWidgets import QMenu as _QMenu  # noqa: E402
-from PySide6.QtWidgets import QPushButton, QTextEdit, QTreeWidget  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QPushButton,
+    QTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
+)
 
 
 def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
@@ -1061,15 +1068,20 @@ def test_delete_label_warns_before_removing_items(
     window._on_delete_label()
     qtbot.waitUntil(lambda: len(asyncio.run(app_state.list_favourites())) == 0, timeout=5000)
     labels = {label.name for label in asyncio.run(app_state.list_labels())}
-    assert "Gaming" not in labels and "English" in labels
+    assert "Gaming" not in labels
+    assert "English" in labels
     window.close()
 
 
-def _tree_node_texts_iter(tree: QTreeWidget):
-    def walk(item):
+def _tree_node_texts_iter(tree: QTreeWidget) -> Iterator[QTreeWidgetItem]:
+    def walk(item: QTreeWidgetItem) -> Iterator[QTreeWidgetItem]:
         yield item
         for index in range(item.childCount()):
-            yield from walk(item.child(index))
+            child = item.child(index)
+            if child is not None:
+                yield from walk(child)
 
     for index in range(tree.topLevelItemCount()):
-        yield from walk(tree.topLevelItem(index))
+        top = tree.topLevelItem(index)
+        if top is not None:
+            yield from walk(top)

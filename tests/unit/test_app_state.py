@@ -353,7 +353,8 @@ async def test_delete_label_removes_subtree_items(repo: AppStateRepository) -> N
     await repo.delete_label(child)
 
     labels = {label.name for label in await repo.list_labels()}
-    assert "Gaming" not in labels and {"English", "Music"} <= labels
+    assert "Gaming" not in labels
+    assert {"English", "Music"} <= labels
     headwords = {item.headword for item in await repo.list_favourites()}
     assert headwords == {"ache", "run"}  # hello lived under the deleted subtree
 
