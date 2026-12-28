@@ -105,7 +105,9 @@ jobs:
           # -arch x64: without it components default to 32-bit and ICE80 rejects
           # them under the 64-bit ProgramFiles directory.
           (cd build && candle -nologo -arch x64 vocabloom.wxs)
-          light -nologo -arch x64 -out "Vocabloom-${VERSION}-windows-x64.msi" build/vocabloom.wixobj
+          # No -arch for light: it has no such flag (it parsed 'x64' as an input
+          # file); architecture comes from candle's wixobj alone.
+          light -nologo -out "Vocabloom-${VERSION}-windows-x64.msi" build/vocabloom.wixobj
 
       - name: Build AppImage (Linux)
         if: matrix.kind == 'appimage'
