@@ -18,7 +18,9 @@ import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "src"))
+# `scripts` is a top-level package (not under src/); the repo root must be on
+# sys.path for `scripts.build_lexicon` to import when run as a plain script.
+sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.build_lexicon import PINNED_SOURCES  # noqa: E402
 
