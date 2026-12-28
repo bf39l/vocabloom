@@ -912,8 +912,11 @@ def test_audio_feedback_lines_reach_process_log(qtbot: QtBot, tmp_path: Path) ->
     assert button is not None
     button.click()
     qtbot.waitUntil(lambda: len(stub.calls) == 1, timeout=5000)
-    qtbot.waitUntil(lambda: any("fetching" in line.lower() for line in feedback), timeout=5000)
-    assert any("No pronunciation recordings found" in line for line in feedback)
+    qtbot.waitUntil(
+        lambda: any(line.startswith("Started pronunciation fetch") for line in feedback),
+        timeout=5000,
+    )
+    assert any(line.startswith("No-result recordings") for line in feedback)
     window.close()
 
 

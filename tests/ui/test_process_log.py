@@ -20,7 +20,7 @@ from vocabloom.ui.main_window import MainWindow
 from vocabloom.ui.process_log import ProcessLogPanel
 
 
-def test_append_records_timestamped_lines_and_caps() -> None:
+def test_append_records_timestamped_lines_and_caps(qtbot: QtBot) -> None:
     panel = ProcessLogPanel()
     for i in range(ProcessLogPanel.MAX_LINES + 50):
         panel.append(f"line {i}")
@@ -31,7 +31,7 @@ def test_append_records_timestamped_lines_and_caps() -> None:
     assert "·" in lines[0]  # timestamp separator present
 
 
-def test_toggle_flips_arrow_and_renders() -> None:
+def test_toggle_flips_arrow_and_renders(qtbot: QtBot) -> None:
     panel = ProcessLogPanel()
     panel.append("hello process")
 
@@ -63,5 +63,8 @@ def test_every_tab_has_a_log_and_search_is_logged(qtbot: QtBot, tmp_path: Path) 
 
     window._search_edit.setText("resilient")
     window._on_search()
-    assert any("submitted" in line for line in window._dictionary_log._lines)
+    assert any(
+        line.endswith("lookup 'resilient'") or "Submitted lookup" in line
+        for line in window._dictionary_log.snapshot()
+    )
     window.close()
