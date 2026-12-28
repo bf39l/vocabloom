@@ -868,3 +868,25 @@ deck columns back to label chains. Cards-in-plain-text unsupported in V1 (no not
 If apkg is ever revisited: legacy collection.anki2-only attempt first, user as verifier.
 
 Related: stage-A commit 6c3895b, application/bookmarks.py docstring
+
+## Anki apkg interop (user request 2026-12-28; format facts from Anki's proto)
+
+**Why:** User asked whether we can import anki2 apkg and export for Anki. Research
+from ankitects/anki open source (sparse clone, read-only — no AGPL code copied into
+this MIT repo): package metadata is protobuf `PackageMetadata{version}`; LEGACY_1=1
+(no meta + collection.anki2), LEGACY_2=2 (meta \x08\x02 + plain-SQLite
+collection.anki21, schema V11), LATEST=3 (zstd collection.anki21b, V18). Anki's own
+exporter has a legacy option and their round-trip tests exercise it → legacy-only
+packages are a supported format.
+
+**How to apply:** `infrastructure/anki/apkg.py`: read_apkg handles all three member
+names (registers Anki's unicase collation; temp-file materialisation because
+deserialize-on-memory fails); write_apkg emits the LEGACY shape with our own schema-11
+CREATE statements + JSON col.models/col.decks (plain strings, no binary template
+blobs) and honestly empty dconf/tags. Serialization MUST use conn.backup() — iterdump
+yields SQL text, not a SQLite image (caught by round-trip test). Verified: user's real
+sample reads 451 notes / 416+35 per deck; write→read round trip green. FINAL ACCEPTANCE
+for export = one import click in the user's real Anki; if it rejects, iterate on its
+error message (do not guess further format details).
+
+Related: bookmark interchange entry above, ADR-0007-era audio entries unrelated
