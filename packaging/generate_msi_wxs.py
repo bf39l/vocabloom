@@ -13,6 +13,7 @@ Usage: generate_msi_wxs.py <version> <output.wxs> [--source dist/Vocabloom]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -37,11 +38,30 @@ def _assign_dirs(base: Path) -> dict[Path, str]:
     return mapping
 
 
-def _tree_xml(mapping: dict[Path, str], base: Path) -> str:
+def _tree_and_components(mapping: dict[Path, str], base: Path) -> tuple[str, list[str]]:
+    """Emit the directory tree with Components inline (v3 schema).
+
+    WiX v3 allows <Component> directly inside a <Directory>; top-level grouping
+    for Feature references is a <ComponentGroup> of <ComponentRef>s — neither
+    <Components>-in-Directory nor <Components>-under-Product is valid.
+    """
     lines: list[str] = []
+    comp_ids: list[str] = []
 
     def walk(directory: Path) -> None:
-        for entry in sorted(directory.iterdir(), key=lambda p: (p.is_file(), p.name)):
+        for entry in sorted(directory.iterdir(), key=lambda pth: (pth.is_file(), pth.name)):
+            if not entry.is_file():
+                continue
+            # Hash-based ids: truncated alphanumerics of deep Qt plugin paths can
+            # collide, and a duplicate Id fails the whole build opaquely.
+            comp_id = "C" + hashlib.md5(str(entry.relative_to(base)).encode()).hexdigest()[:16]
+            comp_ids.append(comp_id)
+            lines.append(
+                f'<Component Id="{comp_id}" Guid="*">'
+                f'<File Source="{escape(str(entry))}" Name="{escape(entry.name)}" KeyPath="yes"/>'
+                "</Component>"
+            )
+        for entry in sorted(directory.iterdir()):
             if not entry.is_dir():
                 continue
             lines.append(f'<Directory Id="{mapping[entry]}" Name="{escape(entry.name)}">')
@@ -49,27 +69,14 @@ def _tree_xml(mapping: dict[Path, str], base: Path) -> str:
             lines.append("</Directory>")
 
     walk(base)
-    return "\n".join(lines)
-
-
-def _components_xml(mapping: dict[Path, str], base: Path) -> str:
-    comps: list[str] = []
-    for entry in sorted(base.rglob("*")):
-        if not entry.is_file():
-            continue
-        comp_id = "C" + "".join(ch for ch in str(entry.relative_to(base)) if ch.isalnum())[:40]
-        comps.append(
-            f'<Component Id="{comp_id}" Guid="*" Directory="{mapping[entry.parent]}">'
-            f'<File Source="{escape(str(entry))}" Name="{escape(entry.name)}" KeyPath="yes"/>'
-            "</Component>"
-        )
-    return "\n".join(comps)
+    return "\n".join(lines), comp_ids
 
 
 def build_wxs(version: str, source: Path) -> str:
     mapping = _assign_dirs(source)
-    tree = _tree_xml(mapping, source)
-    comps = _components_xml(mapping, source)
+    tree, comp_ids = _tree_and_components(mapping, source)
+    assert len(set(comp_ids)) == len(comp_ids), "duplicate component ids generated"
+    refs = "\n".join(f'<ComponentRef Id="{cid}"/>' for cid in comp_ids)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Vocabloom" Language="1033" Version="{version}"
@@ -84,11 +91,9 @@ def build_wxs(version: str, source: Path) -> str:
         </Directory>
       </Directory>
     </Directory>
-    <!-- WiX v3 forbids Components groups inside Directory elements; they are
-         top-level siblings whose components point back via Directory=. -->
-    <Components Id="AppFiles">
-{comps}
-    </Components>
+    <ComponentGroup Id="AppFiles">
+{refs}
+    </ComponentGroup>
     <Feature Id="Main" Title="Vocabloom {version}" Level="1">
       <ComponentRef Id="AppFiles"/>
     </Feature>
@@ -107,7 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     if not source.is_dir():
         print(f"generate_msi_wxs: missing {source}", file=sys.stderr)
         return 1
-    Path(args.output).write_text(build_wxs(args.version, source), encoding="utf-8")
+    import xml.dom.minidom
+
+    wxs = build_wxs(args.version, source)
+    xml.dom.minidom.parseString(wxs)  # well-formedness guard before candle sees it
+    Path(args.output).write_text(wxs, encoding="utf-8")
     print(f"generate_msi_wxs: wrote {args.output}")
     return 0
 
