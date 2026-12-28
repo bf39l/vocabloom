@@ -29,6 +29,9 @@ cp -R "$SRC/." "$APPDIR/usr/bin/"
 # linuxdeploy refuses desktop files without an Icon= entry; the mark is a
 # generated placeholder (packaging/make_icon.py), not finished branding.
 uv run python packaging/make_icon.py "$APPDIR/vocabloom.png" 256
+mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/pixmaps"
+cp "$APPDIR/vocabloom.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/vocabloom.png"
+cp "$APPDIR/vocabloom.png" "$APPDIR/usr/share/pixmaps/vocabloom.png"
 
 cat > "$APPDIR/vocabloom.desktop" <<EOF
 [Desktop Entry]
