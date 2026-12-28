@@ -12,7 +12,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # macOS DEFERRED 2026-12-28 (user decision): hosted macOS runners cancel
+        # queued jobs after ~15 min during congestion; the required-check context
+        # was dropped from the ruleset for the same period. Re-add macos-latest
+        # here AND restore "macos-latest / py3.15" in ruleset 30686551 together.
+        os: [ubuntu-latest, windows-latest]
         # Plan §3: target the latest stable Python (3.15). setup-uv installs a
         # current uv, whose catalog provides stable 3.15 standalone builds for
         # all three platforms (python-build-standalone).
