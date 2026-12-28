@@ -5,7 +5,9 @@ set -euo pipefail
 
 VERSION="$1"
 ARCH="$2"
-APP="dist/Vocabloom/Vocabloom.app"
+# onedir + BUNDLE: PyInstaller emits the .app as the top-level bundle dir
+# (dist/Vocabloom.app), not a nested dist/Vocabloom/Vocabloom.app.
+APP="dist/Vocabloom.app"
 OUT="Vocabloom-${VERSION}-macos-${ARCH}.dmg"
 
 if [[ ! -d "$APP" ]]; then
