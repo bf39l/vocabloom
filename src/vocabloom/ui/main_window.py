@@ -2035,7 +2035,10 @@ class MainWindow(QMainWindow):
         child = QTreeWidgetItem(node, [""])
         editor = QTextEdit(child.treeWidget() or node)
         editor.setReadOnly(True)
-        editor.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        # ClickFocus, not NoFocus (user report 2026-12-28): with NoFocus the
+        # area could be mouse-selected but never received keyboard focus, so
+        # Cmd/Ctrl+C silently did nothing while right-click→Copy worked.
+        editor.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         editor.setText(text)
         # Size to content (wrapped), bounded so long entries stay scrollable.
         editor.document().setTextWidth(max(200, self._fav_item_tree.viewport().width()))

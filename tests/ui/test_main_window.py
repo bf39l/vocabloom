@@ -692,6 +692,27 @@ def test_favourite_expands_stored_snapshot(qtbot: QtBot, tmp_path: Path) -> None
     joined = widget.toPlainText()
     assert "Verified local dictionary data" in joined
     assert "able to recover quickly" in joined
+
+    # Regression (user report 2026-12-28): keyboard copy must work inside the
+    # expanded detail. The area used FocusPolicy.NoFocus, so mouse selection
+    # worked but Cmd/Ctrl+C never reached it; right-click→Copy did. Clicking
+    # now focuses the area and Ctrl+A / Ctrl+C behave like any text widget.
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+
+    # Regression guard: the detail area must accept keyboard focus (the old
+    # NoFocus policy made mouse-select + Cmd/Ctrl+C dead). Offscreen platforms
+    # don't grant real focus reliably, so assert the policy and dispatch the
+    # key event straight to the widget — QTextEdit's native copy path runs.
+    assert widget.focusPolicy() == Qt.FocusPolicy.ClickFocus
+    widget.selectAll()
+    QApplication.clipboard().setText("")
+    QApplication.sendEvent(
+        widget,
+        QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier),
+    )
+    assert QApplication.clipboard().text() == joined
     window.close()
 
 
