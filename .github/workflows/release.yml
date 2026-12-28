@@ -94,7 +94,9 @@ jobs:
         if: matrix.kind == 'msi'
         shell: bash
         run: |
-          dotnet tool install --global wix
+          # WiX v7 demands acceptance of the OSMF EULA (WIX7015) even for open
+          # source use; v5 builds our .wxs schema without that gate.
+          dotnet tool install --global wix --version "5.*"
           VERSION="${{ inputs.release_tag }}"
           uv run python packaging/generate_msi_wxs.py "${VERSION#v}" build/vocabloom.wxs
           wix build -arch x64 build/vocabloom.wxs \
