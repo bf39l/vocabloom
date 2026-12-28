@@ -100,9 +100,10 @@ jobs:
           for d in "/c/Program Files (x86)"/WiX*; do export PATH="$d/bin:$PATH"; done
           VERSION="${{ inputs.release_tag }}"
           uv run python packaging/generate_msi_wxs.py "${VERSION#v}" build/vocabloom.wxs
-          mkdir -p build/obj
-          candle -nologo -out build/obj build/vocabloom.wxs
-          light -nologo -out "Vocabloom-${VERSION}-windows-x64.msi" build/obj/vocabloom.wixobj
+          # No -out for candle: it writes the .wixobj beside its input by default.
+          # (Passing a directory there made 3.14 try to write INTO it: CNDL0050.)
+          candle -nologo build/vocabloom.wxs
+          light -nologo -out "Vocabloom-${VERSION}-windows-x64.msi" build/vocabloom.wixobj
 
       - name: Build AppImage (Linux)
         if: matrix.kind == 'appimage'
