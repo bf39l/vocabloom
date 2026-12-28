@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from vocabloom import __version__
 from vocabloom.application.rewrite import REWRITE_TONES
 from vocabloom.application.settings import APP_DISPLAY_NAME
 from vocabloom.bootstrap import ApplicationServices
@@ -82,6 +83,17 @@ from vocabloom.ui.workers import (
     RewriteRequest,
     TranslateRequest,
 )
+
+
+def app_version_stamp() -> str:
+    """Product version for window titles (user report 2026-12-28).
+
+    Packaged installs have no git, so the old stamp-only title read "dev" in
+    every release. The package constant is the source of truth; dev checkouts
+    append their git hash so field reports still identify the exact code.
+    """
+    stamp = build_stamp()
+    return __version__ if stamp == "dev" else f"{__version__}+{stamp}"
 
 
 def build_stamp() -> str:
@@ -410,7 +422,7 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         # Build stamp in the title: field reports of stale-process bugs are
         # undiagnosable without knowing which code a window is running.
-        self.setWindowTitle(f"{APP_DISPLAY_NAME} · {build_stamp()}")
+        self.setWindowTitle(f"{APP_DISPLAY_NAME} - {app_version_stamp()}")
         # Field feedback 2026-12-26: the old 640×520 default hid Settings-tab
         # content; larger default + a real minimum keep everything reachable.
         # 720 default: the expandable process log (+~130 px) must not squeeze
