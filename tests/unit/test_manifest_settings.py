@@ -23,6 +23,7 @@ from vocabloom.application.settings import (
     AppPaths,
     resolve_lexicon_path,
     resolve_model_file,
+    resolve_runtime_binary,
 )
 from vocabloom.infrastructure.lexicon.repository import read_dataset_version
 from vocabloom.infrastructure.runtime.manifest import (
@@ -113,6 +114,58 @@ def test_bundle_profile_is_pinned_and_ids_unique() -> None:
 
 
 # -- settings resolution -------------------------------------------------------------
+
+
+def _runtime_exe_name() -> str:
+    return "llama-server.exe" if sys.platform == "win32" else "llama-server"
+
+
+def test_resolve_runtime_binary_dev_checkout_fallback(tmp_path: Path) -> None:
+    tools = tmp_path / "tools" / "llama-b13698"
+    tools.mkdir(parents=True)
+    exe = tools / _runtime_exe_name()
+    exe.write_text("")
+    assert resolve_runtime_binary(repo_root=tmp_path) == exe
+
+
+def test_resolve_runtime_binary_none_when_absent(tmp_path: Path) -> None:
+    # Honest None: callers degrade with an actionable warning, never a guess.
+    assert resolve_runtime_binary(repo_root=tmp_path) is None
+
+
+def test_resolve_runtime_binary_frozen_bundle_wins(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bundle = tmp_path / "bundle"
+    tools = bundle / "tools" / "llama-b13698"
+    tools.mkdir(parents=True)
+    exe = tools / _runtime_exe_name()
+    exe.write_text("")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    assert resolve_runtime_binary() == exe
+
+
+def test_default_profile_accepts_resolved_overrides(tmp_path: Path) -> None:
+    model = tmp_path / "m.gguf"
+    binary = tmp_path / _runtime_exe_name()
+    model.write_text("")
+    binary.write_text("")
+    profile = default_profile(model_file=model, binary_path=binary)
+    assert profile.model_path == model
+    assert profile.binary_path == binary
+
+
+def test_runtime_pins_cover_every_ci_os() -> None:
+    from vocabloom.infrastructure.runtime.manifest import (
+        RUNTIME_PIN_BY_OS,
+        runtime_pin,
+    )
+
+    for os_label in RUNTIME_PIN_BY_OS:
+        pin = runtime_pin(RUNTIME_PIN_BY_OS[os_label])
+        assert len(pin.sha256) == 64
+        assert pin.asset.startswith("llama-b13698-bin-")
 
 
 def test_resolve_lexicon_path_cli_override_wins(tmp_path: Path) -> None:

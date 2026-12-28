@@ -22,6 +22,7 @@ import contextlib
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -66,20 +67,33 @@ class ServerProfile:
         return self.binary_path.is_file() and self.model_path.is_file()
 
 
-def default_profile(repo_root: Path | None = None) -> ServerProfile:
-    """Resolve the shipping server profile (development layout).
+def default_profile(
+    repo_root: Path | None = None,
+    *,
+    model_file: Path | None = None,
+    binary_path: Path | None = None,
+) -> ServerProfile:
+    """Resolve the shipping server profile.
 
     Profile identity and chat-template flags come from the pinned manifest
     (M3): the confirmed release bundle is UD-Q3_K_XL (user decision
-    2026-12-25). Binary/model paths use the dev-checkout convention; release
-    packaging supplies its own roots via application settings.
+    2026-12-25). Paths default to the dev-checkout convention; packaged builds
+    inject settings-resolved locations (user-data model, bundled runtime) so a
+    downloaded-and-verified artifact is recognised outside a source tree.
     """
     root = repo_root if repo_root is not None else Path(__file__).resolve().parents[4]
     pinned = bundle_profile()
+    exe = "llama-server.exe" if sys.platform == "win32" else "llama-server"
     return ServerProfile(
         profile_id=pinned.profile_id,
-        binary_path=root / "tools" / "llama-b13698" / "llama-server",
-        model_path=root / "models" / pinned.profile_id / pinned.filename,
+        binary_path=(
+            binary_path if binary_path is not None else root / "tools" / "llama-b13698" / exe
+        ),
+        model_path=(
+            model_file
+            if model_file is not None
+            else root / "models" / pinned.profile_id / pinned.filename
+        ),
         chat_template_kwargs=dict(pinned.chat_template_kwargs),
     )
 
