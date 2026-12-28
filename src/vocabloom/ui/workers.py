@@ -28,13 +28,13 @@ from vocabloom.application.audio import PronunciationCoordinator
 from vocabloom.application.bookmarks import (
     AnkiNotesImportError,
     ensure_label_chain,
-    html_to_plain,
-    label_chain,
-    render_note_back,
     export_csv,
     export_json,
     export_text,
+    html_to_plain,
+    label_chain,
     parse_anki_notes,
+    render_note_back,
     resolve_deck_segments,
 )
 from vocabloom.application.lookup import LookupCoordinator
@@ -48,13 +48,13 @@ from vocabloom.domain.errors import (
     ModelVerificationError,
 )
 from vocabloom.domain.models import FavouritesState, HistoryItem, LookupResult
+from vocabloom.domain.protocols import LexiconRepository
 from vocabloom.infrastructure.anki.apkg import (
     ApkgError,
     ApkgExportRow,
     read_apkg,
     write_apkg,
 )
-from vocabloom.domain.protocols import LexiconRepository
 from vocabloom.infrastructure.providers.factory import (
     ANTHROPIC,
     OPENAI_COMPAT,

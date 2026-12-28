@@ -73,6 +73,6 @@ def test_user_sample_reads_with_deck_counts() -> None:
     assert len(notes) == 451
     counts = {}
     for note in notes:
-        counts[note.deck_segments] = counts.get(note.deck_segments, 0) + 1
+        counts[note.deck_segments] = int(counts.get(note.deck_segments, 0)) + 1
     assert counts[("English", "Gaming", "FireEmblem")] == 416
     assert counts[("English", "Gaming", "OctopathTraveller2")] == 35

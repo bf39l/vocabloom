@@ -17,6 +17,7 @@ user-side import into real Anki; structural tests cover everything local.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import sqlite3
@@ -66,10 +67,8 @@ def read_apkg(path: Path) -> tuple[ApkgNote, ...]:
         raise ApkgError(f"{path.name}: not a zip archive") from exc
     finally:
         if temp_path is not None:
-            try:
+            with contextlib.suppress(Exception):  # best-effort cleanup
                 conn.close()  # type: ignore[possibly-undefined]
-            except Exception:  # pragma: no cover - best-effort cleanup
-                pass
             temp_path.unlink(missing_ok=True)
 
     notes: list[ApkgNote] = []
@@ -213,7 +212,7 @@ def _serialize(conn: sqlite3.Connection) -> bytes:
     """Binary SQLite image via the backup API (iterdump yields SQL text, not a DB)."""
     import tempfile
 
-    handle, name = tempfile.mkstemp(suffix=".anki-out.db")
+    _handle, name = tempfile.mkstemp(suffix=".anki-out.db")
     tmp = Path(name)
     try:
         dest = sqlite3.connect(tmp)
