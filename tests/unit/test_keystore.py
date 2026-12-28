@@ -8,6 +8,7 @@ replacement, name validation (no traversal), and honest failure on corruption.
 from __future__ import annotations
 
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,9 @@ def test_store_get_delete_roundtrip(tmp_path: Path) -> None:
     store.delete("openai")  # idempotent — no error, no rewrite
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits are not enforced on Windows"
+)
 def test_permissions_are_owner_only(tmp_path: Path) -> None:
     path = tmp_path / "userdata" / "secrets.json"
     store = FileKeyStore(path)
@@ -44,6 +48,9 @@ def test_permissions_are_owner_only(tmp_path: Path) -> None:
     assert dir_mode == 0o700
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits are not enforced on Windows"
+)
 def test_overwrite_preserves_permissions_and_content(tmp_path: Path) -> None:
     path = tmp_path / "secrets.json"
     store = FileKeyStore(path)

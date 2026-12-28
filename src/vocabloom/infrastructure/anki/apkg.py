@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sqlite3
 import zipfile
 from dataclasses import dataclass
@@ -212,7 +213,8 @@ def _serialize(conn: sqlite3.Connection) -> bytes:
     """Binary SQLite image via the backup API (iterdump yields SQL text, not a DB)."""
     import tempfile
 
-    _handle, name = tempfile.mkstemp(suffix=".anki-out.db")
+    handle, name = tempfile.mkstemp(suffix=".anki-out.db")
+    os.close(handle)  # fd unused; an open handle blocks unlink on Windows
     tmp = Path(name)
     try:
         dest = sqlite3.connect(tmp)

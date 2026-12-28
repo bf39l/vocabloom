@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import stat
+import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -145,6 +146,9 @@ async def test_uninstalled_profile_is_honest(tmp_path: Path) -> None:
     assert recorder.calls == []  # nothing spawned
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits are not enforced on Windows"
+)
 async def test_happy_path_reaches_running_with_secret_hygiene(tmp_path: Path) -> None:
     clock = FakeClock()
     manager, recorder = make_manager(tmp_path, clock=clock)
