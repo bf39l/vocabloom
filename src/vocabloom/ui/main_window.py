@@ -10,32 +10,11 @@ fetched/AI result is never presented as verified dictionary data.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-import subprocess
 from pathlib import Path
-
-
-def build_stamp() -> str:
-    """Short git hash of the checkout this process runs from (field debugging).
-
-    Packaged installs have no git; 'dev' is the honest fallback.
-    """
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=Path(__file__).resolve().parents[3],
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-    except OSError, subprocess.SubprocessError:
-        return "dev"
-    return result.stdout.strip() or "dev"
-
-
 from typing import Literal, cast
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -103,6 +82,25 @@ from vocabloom.ui.workers import (
     RewriteRequest,
     TranslateRequest,
 )
+
+
+def build_stamp() -> str:
+    """Short git hash of the checkout this process runs from (field debugging).
+
+    Packaged installs have no git; 'dev' is the honest fallback.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return "dev"
+    return result.stdout.strip() or "dev"
 
 
 #: Direction options shared by the Dictionary and Translate views. The data
