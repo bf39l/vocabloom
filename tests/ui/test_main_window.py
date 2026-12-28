@@ -416,7 +416,7 @@ def test_format_timestamp_human_readable() -> None:
 
 
 from PySide6.QtWidgets import QMenu as _QMenu  # noqa: E402
-from PySide6.QtWidgets import QPushButton, QTreeWidget, QTextEdit  # noqa: E402
+from PySide6.QtWidgets import QPushButton, QTextEdit, QTreeWidget  # noqa: E402
 
 
 def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
