@@ -25,4 +25,5 @@ def test_title_stamp_appends_dev_checkout_hash(monkeypatch: pytest.MonkeyPatch) 
 def test_package_version_is_release_shaped() -> None:
     # Guards the constant itself: a stray "dev"/placeholder would resurface in titles.
     parts = __version__.split(".")
-    assert len(parts) >= 2 and all(part.isdigit() for part in parts[:2])
+    assert len(parts) >= 2
+    assert all(part.isdigit() for part in parts[:2])
