@@ -706,8 +706,10 @@ class MainWindow(QMainWindow):
         # setSizes takes PIXELS (relative values mis-distribute): seed with the
         # default window width so the label pane starts at ~1/3.
         fav_split.setSizes([290, 580])
+        # No tooltip here: QSplitter.setToolTip covers the WHOLE widget, so it
+        # fired on every hover over both panes (user report 2026-12-28). Qt has
+        # no per-handle tooltip; the 6 px handle is affordance enough.
         fav_split.setHandleWidth(6)
-        fav_split.setToolTip("Drag to resize the label and bookmark panes")
         fav_layout.addWidget(fav_split, stretch=1)
         fav_layout.addWidget(self._fav_status)
         fav_layout.addWidget(self._fav_log)

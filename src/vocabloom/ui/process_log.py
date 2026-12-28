@@ -9,8 +9,24 @@ from __future__ import annotations
 
 from datetime import datetime
 
+
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+
+
+#: Process-log grammar (user request 2026-12-28): every line is
+#: ``"<Action> <object> (<detail>)"`` with past-tense actions from a fixed
+#: vocabulary so lines grep and audit consistently across tabs:
+#: Submitted / Started / Found / Completed / Ready / Added / Moved / Removed /
+#: Deleted / Imported / Exported / Cancelled / Failed / Unavailable.
+#: Quote subjects (headwords, labels, files) so they stay greppable.
+def log_line(action: str, subject: str = "", detail: str = "") -> str:
+    line = action
+    if subject:
+        line += f" {subject}"
+    if detail:
+        line += f" ({detail})"
+    return line
 
 
 class ProcessLogPanel(QWidget):
@@ -45,7 +61,8 @@ class ProcessLogPanel(QWidget):
             self._render()
 
     def append(self, message: str) -> None:
-        """One timestamped lifecycle line; oldest lines trim at the cap."""
+        """One timestamped lifecycle line (see log_line for the grammar);
+        oldest lines trim at the cap."""
         self._lines.append(f"{datetime.now():%H:%M:%S} · {message}")
         if len(self._lines) > self.MAX_LINES:
             self._lines = self._lines[-self.MAX_LINES :]
