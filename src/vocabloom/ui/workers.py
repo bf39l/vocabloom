@@ -495,6 +495,10 @@ class LookupWorker(QObject):
             f"Imported {imported} bookmarks from {source_name}"
             + (f", skipped {skipped} duplicates/invalid" if skipped else "")
         )
+        # Already on the worker loop: refresh so the Bookmark tab shows the new
+        # labels/items immediately (user report 2026-12-28: "imported 451 …
+        # nothing shown up" — the apkg path never refreshed at all).
+        await self._refresh_app_state()
 
     def import_anki_apkg(self, path_str: str) -> None:
         self._schedule_coro(self._run_import_anki_apkg(Path(path_str)))
@@ -541,8 +545,6 @@ class LookupWorker(QObject):
             self.bookmark_feedback.emit(f"Exported {len(rows)} bookmarks to {path.name} (apkg)")
         except Exception as exc:  # honest failure line; never a silent stall
             self.bookmark_feedback.emit(f"Bookmark export failed: {exc}")
-        # Already on the worker loop: await the refresh coroutine directly.
-        await self._refresh_app_state()
 
     def request_examples(self, headword: str) -> None:
         """Kick off background example generation after a dictionary hit."""

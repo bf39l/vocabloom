@@ -416,7 +416,7 @@ def test_format_timestamp_human_readable() -> None:
 
 
 from PySide6.QtWidgets import QMenu as _QMenu  # noqa: E402
-from PySide6.QtWidgets import QPushButton, QTextEdit  # noqa: E402
+from PySide6.QtWidgets import QPushButton, QTreeWidget, QTextEdit  # noqa: E402
 
 
 def test_favourites_tree_nesting_and_armed_move(qtbot: QtBot, tmp_path: Path) -> None:
@@ -960,3 +960,56 @@ def test_import_uses_typed_fallback_label(
     assert "<br>" not in note
     assert "back" in note
     window.close()
+
+
+def test_apkg_import_refreshes_bookmark_tab(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Regression for user report 2026-12-28: import applied rows but never
+    # refreshed the UI ("imported 451 … nothing shown up").
+    from vocabloom.infrastructure.anki.apkg import ApkgExportRow, write_apkg
+    from vocabloom.ui import main_window as mw
+
+    source = tmp_path / "deck.apkg"
+    source.write_bytes(
+        write_apkg(
+            (
+                ApkgExportRow(
+                    headword="hello", back_html="<br>greeting", deck_segments=("English", "Gaming")
+                ),
+            )
+        )
+    )
+    monkeypatch.setattr(
+        mw.QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(source), ""))
+    )
+
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES), provider=None, app_state=app_state
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+
+    window._on_import_bookmarks()
+    # The label tree must gain the imported chain without any manual refresh.
+    qtbot.waitUntil(
+        lambda: any(text == "English" for text in _tree_node_texts(window._fav_tree)),
+        timeout=5000,
+    )
+    window.close()
+
+
+def _tree_node_texts(tree: QTreeWidget) -> list[str]:
+    texts: list[str] = []
+
+    def walk(item: object) -> None:
+        if item is None:
+            return
+        texts.append(str(item.text(0)))  # type: ignore[union-attr]
+        for index in range(item.childCount()):  # type: ignore[union-attr]
+            walk(item.child(index))  # type: ignore[union-attr]
+
+    for index in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(index))
+    return texts
