@@ -43,7 +43,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PINNED_SOURCES: dict[str, tuple[Path, str]] = {
     "cc-cedict": (
         REPO_ROOT / "data" / "cc-cedict" / "cedict_1_0_ts_utf-8_mdbg.txt",
-        "73abb1a85a39eebd0ea05bc1fdd3eac48aeeb4db4fd1a12b74242cb885807bb0",
+        # 2026-12-28 retrieval: MDBG republished the rolling export (+40 entries,
+        # header date=2026-12-28T09:15:13Z); same canonical CC BY-SA source.
+        "0c4bfe13d02e4f0583c56eb8abd196246ffc61a0cbde54a18ad47b813e4c17e8",
     ),
     "ecdict": (
         REPO_ROOT / "data" / "ecdict" / "ecdict.csv",
