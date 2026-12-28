@@ -900,13 +900,18 @@ trees make this easy). User chose simpler semantics: removing a label removes al
 bookmarks under it (and its sub-labels), with a confirmation warning whenever the
 subtree is non-empty. Subtree deletion makes collision impossible by construction.
 
-**How to apply:** `_delete_label_sync` uses one recursive-CTE transaction deleting
-favourites + labels in the subtree; UI confirms via QMessageBox.question with exact
-counts (No = default, nothing lost); empty labels delete silently. Worker's
-_label_mutation now catches ALL exceptions into favourites_error — an IntegrityError
-once escaped as "Task exception was never retrieved". Also: Bookmark panes sit in a
-QSplitter whose handle was effectively stuck because the 5-button + fallback-edit row
-forced a huge minimum width; buttons split into two rows, pane minimumWidth(0),
-handleWidth(6) + tooltip.
+**How to apply:** `_delete_label_sync` deletes favourites first, then labels
+DEEPEST-FIRST level by level. The deeper lesson (2026-12-28): connect() enables
+foreign_keys=ON and favourite_labels.parent_id carries ON DELETE SET NULL — deleting
+a subtree in ONE statement re-parents children to NULL mid-statement via the FK
+cascade, so a child named like an existing top-level label violates the unique index.
+My first "fix" (single CTE delete) still crashed on the user's DB shape (top-level
+'Gaming' + English>Gaming); isolated statement tests passed only because that harness
+had FK enforcement OFF. RULE: storage tests must run with production pragmas
+(connect()), never a bare sqlite3.connect(). UI confirms via QMessageBox.question
+with exact counts (No = default); empty labels delete silently. Worker's
+_label_mutation catches ALL exceptions into favourites_error. Bookmark panes sit in a
+QSplitter whose handle was stuck because the button row forced a huge minimum width;
+buttons split into two rows, pane minimumWidth(0), handleWidth(6) + tooltip.
 
 Related: ADR-0003 (superseded on deletion semantics), bookmark interchange entries
