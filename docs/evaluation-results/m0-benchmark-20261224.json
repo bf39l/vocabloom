@@ -21,7 +21,7 @@
       "profile_id": "qwen3.5-4b-q4km",
       "model_file": "models/qwen3.5-4b-q4km/Qwen3.5-4B-Q4_K_M.gguf",
       "launch_args": [
-        "/Users/bo/github/bf39l/llm-dict/tools/llama-b13698/llama-server",
+        "<repo>/tools/llama-b13698/llama-server",
         "-m",
         "<model>",
         "--host",
@@ -272,7 +272,7 @@
       "profile_id": "qwen3-4b-q4km",
       "model_file": "models/qwen3-4b-q4km/Qwen3-4B-Q4_K_M.gguf",
       "launch_args": [
-        "/Users/bo/github/bf39l/llm-dict/tools/llama-b13698/llama-server",
+        "<repo>/tools/llama-b13698/llama-server",
         "-m",
         "<model>",
         "--host",

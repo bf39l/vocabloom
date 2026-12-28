@@ -20,6 +20,15 @@ models/
 data/
 *.sqlite
 
+# SQLite sidecar files and downloader temp artifacts (never commit)
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.part
+
+# Agent project memory — local continuity only, never shipped publicly
+.memory/
+
 # OS / editor noise
 .DS_Store
 .idea/

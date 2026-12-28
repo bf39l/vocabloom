@@ -1,6 +1,7 @@
 # AGENTS.md — Vocabloom repository guide
 
-Authoritative specification: `plans/PLAN-V1.md`. Project memory: `.memory/`.
+Authoritative specification: `plans/PLAN-V1.md`. Project memory: `.memory/`
+(local-only, gitignored — never shipped in the public repo).
 
 ## Commit attribution
 

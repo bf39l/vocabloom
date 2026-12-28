@@ -6,7 +6,7 @@
       "profile_id": "eval-qwen3-4b-ud-iq1s",
       "model_file": "models/eval-qwen3-4b-ud-iq1s/Qwen3-4B-UD-IQ1_S.gguf",
       "launch_args": [
-        "/Users/bo/github/bf39l/llm-dict/tools/llama-b13698/llama-server",
+        "<repo>/tools/llama-b13698/llama-server",
         "-m",
         "<model>",
         "--host",
@@ -257,7 +257,7 @@
       "profile_id": "eval-qwen3-4b-ud-iq2m",
       "model_file": "models/eval-qwen3-4b-ud-iq2m/Qwen3-4B-UD-IQ2_M.gguf",
       "launch_args": [
-        "/Users/bo/github/bf39l/llm-dict/tools/llama-b13698/llama-server",
+        "<repo>/tools/llama-b13698/llama-server",
         "-m",
         "<model>",
         "--host",
@@ -508,7 +508,7 @@
       "profile_id": "eval-qwen3-4b-ud-q3kxl",
       "model_file": "models/eval-qwen3-4b-ud-q3kxl/Qwen3-4B-UD-Q3_K_XL.gguf",
       "launch_args": [
-        "/Users/bo/github/bf39l/llm-dict/tools/llama-b13698/llama-server",
+        "<repo>/tools/llama-b13698/llama-server",
         "-m",
         "<model>",
         "--host",
