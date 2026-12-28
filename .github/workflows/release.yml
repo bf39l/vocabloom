@@ -51,10 +51,6 @@ jobs:
             arch: arm64
             label: macOS DMG (Apple Silicon)
             kind: dmg
-          - os: macos-15-intel
-            arch: x86_64
-            label: macOS DMG (Intel)
-            kind: dmg
           - os: ubuntu-latest
             arch: x86_64
             label: Linux AppImage (x86_64)
