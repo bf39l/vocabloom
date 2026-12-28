@@ -610,12 +610,17 @@ class MainWindow(QMainWindow):
             self._new_label_button,
             self._rename_label_button,
             self._delete_label_button,
+        ):
+            label_buttons_row.addWidget(button)
+        # Second row keeps the left pane's minimum width small enough for the
+        # splitter handle to drag freely (user report 2026-12-28).
+        interchange_row = QHBoxLayout()
+        for button in (
             self._export_bookmarks_button,
             self._import_bookmarks_button,
         ):
-            label_buttons_row.addWidget(button)
-        label_buttons_row.addWidget(self._import_fallback_edit)
-        label_buttons_row.addStretch(1)
+            interchange_row.addWidget(button)
+        interchange_row.addWidget(self._import_fallback_edit, stretch=1)
 
         # Inline label editor — no modal dialogs anywhere (field-verified failure
         # mode of blocking confirmations).
@@ -658,12 +663,15 @@ class MainWindow(QMainWindow):
         fav_layout = QVBoxLayout(favourites_tab)
         fav_split = QSplitter(Qt.Orientation.Horizontal, favourites_tab)
         left_pane = QWidget(fav_split)
+        left_pane.setMinimumWidth(0)  # let the handle drag freely (user report)
         left_box = QVBoxLayout(left_pane)
         left_box.setContentsMargins(0, 0, 4, 0)
         left_box.addWidget(self._fav_tree, stretch=1)
         left_box.addLayout(label_buttons_row)
+        left_box.addLayout(interchange_row)
         left_box.addWidget(self._label_editor_box)
         right_pane = QWidget(fav_split)
+        right_pane.setMinimumWidth(0)
         right_box = QVBoxLayout(right_pane)
         right_box.setContentsMargins(4, 0, 0, 0)
         right_box.addWidget(self._fav_item_tree, stretch=1)
@@ -676,6 +684,8 @@ class MainWindow(QMainWindow):
         # setSizes takes PIXELS (relative values mis-distribute): seed with the
         # default window width so the label pane starts at ~1/3.
         fav_split.setSizes([290, 580])
+        fav_split.setHandleWidth(6)
+        fav_split.setToolTip("Drag to resize the label and bookmark panes")
         fav_layout.addWidget(fav_split, stretch=1)
         fav_layout.addWidget(self._fav_status)
         fav_layout.addWidget(self._fav_log)
@@ -2128,10 +2138,36 @@ class MainWindow(QMainWindow):
         if label_id is None:
             self._fav_status.setText("Select a label to delete (root bucket cannot).")
             return
-        # Non-destructive by design (ADR-0003): children and items re-parent.
+        # User decision 2026-12-28: deletion removes the subtree's bookmarks;
+        # warn first whenever anything lives under it.
+        subtree = self._label_subtree_ids(label_id)
+        fav_count = sum(1 for item in self._favourite_state.items if item.label_id in subtree)
+        label_count = len(subtree) - 1
+        if fav_count or label_count:
+            answer = QMessageBox.question(
+                self,
+                "Delete label?",
+                f"Delete this label and {label_count} sub-label(s), removing "
+                f"{fav_count} bookmark(s) under it? This cannot be undone.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         self._worker.delete_label(label_id)
-        self._fav_log.append("Bookmark label deleted (items re-parented)")
-        self._fav_status.setText("Label deleted — its items moved up one level.")
+        self._fav_log.append(f"Bookmark label deleted with {fav_count} bookmark(s)")
+        self._fav_status.setText("Label and its bookmarks removed.")
+
+    def _label_subtree_ids(self, label_id: int) -> set[int]:
+        ids = {label_id}
+        changed = True
+        while changed:
+            changed = False
+            for label in self._favourite_state.labels:
+                if label.parent_id in ids and label.id not in ids:
+                    ids.add(label.id)
+                    changed = True
+        return ids
 
     def _on_label_editor_ok(self) -> None:
         name = self._label_editor.text().strip()

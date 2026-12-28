@@ -340,18 +340,22 @@ async def test_favourite_label_assign_move_and_root(repo: AppStateRepository) ->
     assert moved.label_id is None
 
 
-async def test_delete_label_reparents_children_and_items(repo: AppStateRepository) -> None:
-    games = await repo.create_label("Games")
-    fe = await repo.create_label("Fire Emblem", parent_id=games)
-    deep = await repo.create_label("xxx", parent_id=fe)
-    await repo.add_favourite("run", Language.EN, label_id=fe)  # item ON the deleted node
+async def test_delete_label_removes_subtree_items(repo: AppStateRepository) -> None:
+    # User decision 2026-12-28 supersedes ADR-0003 re-parenting: deleting a
+    # label removes the bookmarks under it (and its sub-labels), siblings intact.
+    parent = await repo.create_label("English")
+    child = await repo.create_label("Gaming", parent)
+    sibling = await repo.create_label("Music", None)
+    await repo.add_favourite("hello", Language.EN, label_id=child)
+    await repo.add_favourite("ache", Language.EN, label_id=parent)
+    await repo.add_favourite("run", Language.EN, label_id=sibling)
 
-    await repo.delete_label(fe)  # nothing destroyed: children + items re-parented
+    await repo.delete_label(child)
 
-    labels = {label.id: label for label in await repo.list_labels()}
-    assert labels[deep].parent_id == games  # child promoted past the deletion
-    item = (await repo.list_favourites())[0]
-    assert item.label_id == games  # item moved to the deleted label's parent
+    labels = {label.name for label in await repo.list_labels()}
+    assert "Gaming" not in labels and {"English", "Music"} <= labels
+    headwords = {item.headword for item in await repo.list_favourites()}
+    assert headwords == {"ache", "run"}  # hello lived under the deleted subtree
 
 
 async def test_history_kind_filter_and_literal_search(repo: AppStateRepository) -> None:

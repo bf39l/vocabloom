@@ -890,3 +890,23 @@ for export = one import click in the user's real Anki; if it rejects, iterate on
 error message (do not guess further format details).
 
 Related: bookmark interchange entry above, ADR-0007-era audio entries unrelated
+
+## Label deletion: destructive subtree + warning (user decision 2026-12-28)
+
+**Why:** Deleting a label crashed with `UNIQUE constraint failed:
+idx_favourite_label_name_per_parent` — the ADR-0003 re-parenting design collides
+when a child's name matches an existing sibling under the target parent (imported
+trees make this easy). User chose simpler semantics: removing a label removes all
+bookmarks under it (and its sub-labels), with a confirmation warning whenever the
+subtree is non-empty. Subtree deletion makes collision impossible by construction.
+
+**How to apply:** `_delete_label_sync` uses one recursive-CTE transaction deleting
+favourites + labels in the subtree; UI confirms via QMessageBox.question with exact
+counts (No = default, nothing lost); empty labels delete silently. Worker's
+_label_mutation now catches ALL exceptions into favourites_error — an IntegrityError
+once escaped as "Task exception was never retrieved". Also: Bookmark panes sit in a
+QSplitter whose handle was effectively stuck because the 5-button + fallback-edit row
+forced a huge minimum width; buttons split into two rows, pane minimumWidth(0),
+handleWidth(6) + tooltip.
+
+Related: ADR-0003 (superseded on deletion semantics), bookmark interchange entries

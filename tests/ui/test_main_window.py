@@ -1013,3 +1013,63 @@ def _tree_node_texts(tree: QTreeWidget) -> list[str]:
     for index in range(tree.topLevelItemCount()):
         walk(tree.topLevelItem(index))
     return texts
+
+
+def test_delete_label_warns_before_removing_items(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # User decision 2026-12-28: destructive subtree delete confirms first;
+    # No keeps everything, Yes removes the subtree's bookmarks.
+    from vocabloom.ui import main_window as mw
+
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+
+    async def seed() -> None:
+        parent = await app_state.create_label("English")
+        child = await app_state.create_label("Gaming", parent)
+        await app_state.add_favourite("hello", Language.EN, label_id=child)
+
+    asyncio.run(seed())
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES), provider=None, app_state=app_state
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+    qtbot.waitUntil(lambda: len(window._favourite_state.labels) == 2, timeout=5000)
+
+    node = next(n for n in _tree_node_texts_iter(window._fav_tree) if n.text(0) == "Gaming")
+    window._fav_tree.setCurrentItem(node)
+
+    answers: list[str] = []
+    monkeypatch.setattr(
+        mw.QMessageBox,
+        "question",
+        staticmethod(
+            lambda *a, **k: (answers.append("asked"), mw.QMessageBox.StandardButton.No)[1]
+        ),
+    )
+    window._on_delete_label()
+    qtbot.wait(200)
+    assert answers == ["asked"]
+    assert len(asyncio.run(app_state.list_favourites())) == 1
+
+    monkeypatch.setattr(
+        mw.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: mw.QMessageBox.StandardButton.Yes),
+    )
+    window._on_delete_label()
+    qtbot.waitUntil(lambda: len(asyncio.run(app_state.list_favourites())) == 0, timeout=5000)
+    labels = {label.name for label in asyncio.run(app_state.list_labels())}
+    assert "Gaming" not in labels and "English" in labels
+    window.close()
+
+
+def _tree_node_texts_iter(tree: QTreeWidget):
+    def walk(item):
+        yield item
+        for index in range(item.childCount()):
+            yield from walk(item.child(index))
+
+    for index in range(tree.topLevelItemCount()):
+        yield from walk(tree.topLevelItem(index))

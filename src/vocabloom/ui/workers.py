@@ -43,7 +43,6 @@ from vocabloom.application.rewrite import RewriteCoordinator
 from vocabloom.application.translation import TranslationCoordinator
 from vocabloom.domain.enums import Language
 from vocabloom.domain.errors import (
-    InvalidQueryError,
     ModelDownloadError,
     ModelVerificationError,
 )
@@ -994,8 +993,8 @@ class LookupWorker(QObject):
                 return
             try:
                 await mutate(self._app_state)
-            except InvalidQueryError as exc:
-                self.favourites_error.emit(str(exc))
+            except Exception as exc:  # never an unretrieved task exception
+                self.favourites_error.emit(f"Label operation failed: {exc}")
                 return
             self.favourites_updated.emit(await self._favourites_state_locked())
 

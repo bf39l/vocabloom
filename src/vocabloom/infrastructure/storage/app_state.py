@@ -434,9 +434,12 @@ class AppStateRepository:
             conn.close()
 
     async def delete_label(self, label_id: int) -> None:
-        """Delete a label without destroying anything (ADR-0003): children are
-        re-parented to the deleted label's parent and its items move there too.
-        One transaction; no reliance on FK cascade pragmas."""
+        """Delete a label and its whole subtree with their bookmarks.
+
+        User decision 2026-12-28 supersedes the ADR-0003 re-parenting design:
+        removal is destructive for the subtree, so the UI confirms first when
+        anything lives under it. One transaction; no FK cascade pragmas relied on.
+        """
         await asyncio.to_thread(self._delete_label_sync, label_id)
 
     def _delete_label_sync(self, label_id: int) -> None:
@@ -447,15 +450,32 @@ class AppStateRepository:
             ).fetchone()
             if row is None:
                 return  # idempotent no-op
-            parent = row["parent_id"]
+            # User decision 2026-12-28 (supersedes ADR-0003 re-parenting):
+            # removing a label removes the items under it; the UI warns first
+            # when non-empty. Subtree deletion also makes name-collision UNIQUE
+            # violations on re-parent impossible by construction. One txn.
             conn.execute(
-                "UPDATE favourites SET label_id = ? WHERE label_id = ?", (parent, label_id)
+                """
+                WITH RECURSIVE subtree(id) AS (
+                    SELECT ?
+                    UNION ALL
+                    SELECT fl.id FROM favourite_labels fl JOIN subtree s ON fl.parent_id = s.id
+                )
+                DELETE FROM favourites WHERE label_id IN (SELECT id FROM subtree)
+                """,
+                (label_id,),
             )
             conn.execute(
-                "UPDATE favourite_labels SET parent_id = ? WHERE parent_id = ?",
-                (parent, label_id),
+                """
+                WITH RECURSIVE subtree(id) AS (
+                    SELECT ?
+                    UNION ALL
+                    SELECT fl.id FROM favourite_labels fl JOIN subtree s ON fl.parent_id = s.id
+                )
+                DELETE FROM favourite_labels WHERE id IN (SELECT id FROM subtree)
+                """,
+                (label_id,),
             )
-            conn.execute("DELETE FROM favourite_labels WHERE id = ?", (label_id,))
             conn.commit()
         finally:
             conn.close()
