@@ -437,6 +437,7 @@ async def test_delete_label_with_colliding_top_level_sibling(repo: AppStateRepos
     await repo.delete_label(english)
 
     labels = {label.name for label in await repo.list_labels()}
-    assert "English" not in labels and "FireEmblem" not in labels
+    assert "English" not in labels
+    assert "FireEmblem" not in labels
     assert gaming_top in {label.id for label in await repo.list_labels()}
     assert [item.headword for item in await repo.list_favourites()] == []
