@@ -47,13 +47,12 @@ jobs:
             arch: x64
             label: Windows MSI (x64)
             kind: msi
-          # macOS DMG DEFERRED 2026-12-28 (user decision): the hosted macOS pool
-          # cancels queued jobs after ~15 min during congestion, which stalled
-          # releases. Re-add this entry when a stable runner path exists:
-          #   - os: macos-latest
-          #     arch: arm64
-          #     label: macOS DMG (Apple Silicon)
-          #     kind: dmg
+          # macOS re-added 2026-12-28 (user decision). If the hosted pool cancels
+          # queued jobs again, rerun failed jobs rather than deferring again.
+          - os: macos-latest
+            arch: arm64
+            label: macOS DMG (Apple Silicon)
+            kind: dmg
           - os: ubuntu-latest
             arch: x86_64
             label: Linux AppImage (x86_64)
