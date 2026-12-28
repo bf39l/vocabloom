@@ -421,3 +421,22 @@ async def test_duplicate_label_names_raise_domain_errors(repo: AppStateRepositor
     with pytest.raises(InvalidQueryError):
         await repo.rename_label(music, "Gaming")
     assert gaming != music
+
+
+async def test_delete_label_with_colliding_top_level_sibling(repo: AppStateRepository) -> None:
+    # User DB shape that crashed deletion 2026-12-28: a top-level 'Gaming' AND
+    # English>Gaming. With foreign_keys=ON the parent_id FK's ON DELETE SET NULL
+    # re-parents children mid-statement; deleting deepest-first keeps the unique
+    # index satisfied and leaves unrelated siblings intact.
+    english = await repo.create_label("English")
+    gaming_top = await repo.create_label("Gaming", None)
+    gaming_child = await repo.create_label("Gaming", english)
+    leaf = await repo.create_label("FireEmblem", gaming_child)
+    await repo.add_favourite("hello", Language.EN, label_id=leaf)
+
+    await repo.delete_label(english)
+
+    labels = {label.name for label in await repo.list_labels()}
+    assert "English" not in labels and "FireEmblem" not in labels
+    assert gaming_top in {label.id for label in await repo.list_labels()}
+    assert [item.headword for item in await repo.list_favourites()] == []

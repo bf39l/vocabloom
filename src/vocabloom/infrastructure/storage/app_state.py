@@ -474,17 +474,48 @@ class AppStateRepository:
                 """,
                 (label_id,),
             )
-            conn.execute(
+            # Delete labels deepest-first. With foreign_keys=ON the self-referencing
+            # parent_id FK fires ON DELETE SET NULL mid-statement: deleting a parent
+            # while children still exist re-parents them to NULL, and a child named
+            # like an existing top-level label then violates the unique index (user
+            # report 2026-12-28: their DB had top-level 'Gaming' AND English>Gaming).
+            subtree_rows = conn.execute(
                 """
-                WITH RECURSIVE subtree(id) AS (
-                    SELECT ?
+                WITH RECURSIVE subtree(id, parent_id) AS (
+                    SELECT id, parent_id FROM favourite_labels WHERE id = ?
                     UNION ALL
-                    SELECT fl.id FROM favourite_labels fl JOIN subtree s ON fl.parent_id = s.id
+                    SELECT fl.id, fl.parent_id FROM favourite_labels fl
+                    JOIN subtree s ON fl.parent_id = s.id
                 )
-                DELETE FROM favourite_labels WHERE id IN (SELECT id FROM subtree)
+                SELECT id, parent_id FROM subtree
                 """,
                 (label_id,),
-            )
+            ).fetchall()
+            members = {int(row["id"]) for row in subtree_rows}
+            depth: dict[int, int] = {}
+
+            def _depth(node: int) -> int:
+                if node in depth:
+                    return depth[node]
+                raw_parent = next(
+                    (r["parent_id"] for r in subtree_rows if int(r["id"]) == node), None
+                )
+                parent = None if raw_parent is None else int(raw_parent)
+                value = 0 if parent is None or parent not in members else _depth(parent) + 1
+                depth[node] = value
+                return value
+
+            for row in subtree_rows:
+                _depth(int(row["id"]))
+            by_level: dict[int, list[int]] = {}
+            for node in members:
+                by_level.setdefault(depth[node], []).append(node)
+            for level in sorted(by_level, reverse=True):
+                placeholders = ",".join("?" * len(by_level[level]))
+                conn.execute(
+                    f"DELETE FROM favourite_labels WHERE id IN ({placeholders})",
+                    tuple(by_level[level]),
+                )
             conn.commit()
         finally:
             conn.close()
