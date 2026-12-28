@@ -152,18 +152,14 @@ async def ensure_label_chain(store: AppStateRepository, segments: tuple[str, ...
     return parent
 
 
-def resolve_deck_segments(segments: tuple[str, ...], fallback_label: str | None) -> tuple[str, ...]:
-    """File deck info wins; an explicit user fallback applies only when absent.
+def resolve_deck_segments(segments: tuple[str, ...]) -> tuple[str, ...]:
+    """Deck info from the file wins; absent deck info means top level (root).
 
-    The fallback is never guessed from filenames — the user types it (the UI
-    offers a placeholder hint), so imports stay predictable.
+    User decision 2026-12-28: no fallback-label input in the UI — imports stay
+    predictable either way. Files without a usable deck column land unlabelled
+    at the tree root instead of being guessed from filenames or typed hints.
     """
-    if segments:
-        return segments
-    if not fallback_label or not fallback_label.strip():
-        return ()
-    parts = [seg.strip() for seg in re.split(r"[/::]+", fallback_label) if seg.strip()]
-    return tuple(parts)
+    return segments
 
 
 def _parse_column_directive(directive: str) -> int | None:

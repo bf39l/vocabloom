@@ -141,15 +141,15 @@ class TestDeckFallbackAndRoundTrip:
         assert note == "greeting"
 
 
-class TestFallbackLabelResolution:
-    def test_file_deck_info_wins_over_fallback(self) -> None:
+class TestDeckSegmentResolution:
+    def test_file_deck_info_passes_through(self) -> None:
         from vocabloom.application.bookmarks import resolve_deck_segments
 
-        assert resolve_deck_segments(("a", "b"), "x/y") == ("a", "b")
+        assert resolve_deck_segments(("a", "b")) == ("a", "b")
 
-    def test_fallback_applies_only_when_absent(self) -> None:
+    def test_absent_deck_info_means_root(self) -> None:
+        # User decision 2026-12-28: no fallback-label input; a file without a
+        # usable deck column imports unlabelled at the tree root.
         from vocabloom.application.bookmarks import resolve_deck_segments
 
-        assert resolve_deck_segments((), "English/Gaming") == ("English", "Gaming")
-        assert resolve_deck_segments((), "") == ()
-        assert resolve_deck_segments((), None) == ()
+        assert resolve_deck_segments(()) == ()

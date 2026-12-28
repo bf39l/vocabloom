@@ -460,10 +460,10 @@ class LookupWorker(QObject):
         except Exception as exc:  # honest failure line; never a silent stall
             self.bookmark_feedback.emit(log_line("Failed", "bookmark export", str(exc)))
 
-    def import_anki_notes(self, path_str: str, fallback_label: str = "") -> None:
-        self._schedule_coro(self._run_import_anki_notes(Path(path_str), fallback_label))
+    def import_anki_notes(self, path_str: str) -> None:
+        self._schedule_coro(self._run_import_anki_notes(Path(path_str)))
 
-    async def _run_import_anki_notes(self, path: Path, fallback_label: str = "") -> None:
+    async def _run_import_anki_notes(self, path: Path) -> None:
         if self._app_state is None:
             self.bookmark_feedback.emit(
                 log_line("Unavailable", "bookmark import", "no user-state storage")
@@ -477,8 +477,7 @@ class LookupWorker(QObject):
             return
         no_deck_info = not any(segments for _, _, segments in rows)
         rows = tuple(
-            (headword, note, resolve_deck_segments(segments, fallback_label))
-            for headword, note, segments in rows
+            (headword, note, resolve_deck_segments(segments)) for headword, note, segments in rows
         )
         await self._apply_import_rows(rows, path.name, no_deck_info=no_deck_info)
 

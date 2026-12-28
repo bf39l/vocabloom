@@ -946,16 +946,25 @@ def test_bookmark_export_import_buttons_present(qtbot: QtBot, tmp_path: Path) ->
     window = MainWindow(_services(tmp_path))
     qtbot.addWidget(window)
     texts = {b.text() for b in window.findChildren(QPushButton)}
-    assert "Export…" in texts
-    assert "Import Anki notes…" in texts
+    # User request 2026-12-28: short button names; the format lives in tooltips.
+    assert "Export" in texts
+    assert "Import" in texts
+    export_tip = window._export_bookmarks_button.toolTip()
+    import_tip = window._import_bookmarks_button.toolTip()
+    assert "Anki" in export_tip
+    assert "::" in export_tip
+    assert "Anki" in import_tip
+    assert "top level" in import_tip
+    # The fallback-label input is gone (user decision 2026-12-28).
+    assert not hasattr(window, "_import_fallback_edit")
     window.close()
 
 
-def test_import_uses_typed_fallback_label(
+def test_import_without_deck_info_lands_at_root(
     qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Anki plain-text exports carry no deck info; a typed fallback label must
-    # create the chain for every imported row (user workflow 2026-12-28).
+    # User decision 2026-12-28: no fallback-label input — files whose deck info
+    # is absent import unlabelled at the tree root instead.
     from vocabloom.ui import main_window as mw
 
     source = tmp_path / "English__Gaming.txt"
@@ -972,20 +981,14 @@ def test_import_uses_typed_fallback_label(
     )
     window = MainWindow(services)
     qtbot.addWidget(window)
-    window._import_fallback_edit.setText("English/Gaming")
-
     window._on_import_bookmarks()
-    qtbot.waitUntil(
-        lambda: any(label.name == "Gaming" for label in asyncio.run(app_state.list_labels())),
-        timeout=5000,
-    )
+    qtbot.waitUntil(lambda: len(asyncio.run(app_state.list_favourites())) == 1, timeout=5000)
     items = asyncio.run(app_state.list_favourites())
     assert len(items) == 1
     assert items[0].headword == "hello"
-    labels = {label.name: label for label in asyncio.run(app_state.list_labels())}
-    gaming = labels["Gaming"]
-    english = labels["English"]
-    assert gaming.parent_id == english.id
+    # No deck column in the file → root: no labels created at all.
+    assert items[0].label_id is None
+    assert asyncio.run(app_state.list_labels()) == ()
     # HTML back-field stored as safe plain text.
     note = items[0].note or ""
     assert "<br>" not in note
