@@ -95,11 +95,10 @@ def build_wxs(version: str, source: Path) -> str:
         </Directory>
       </Directory>
     </Directory>
-    <ComponentGroup Id="AppFiles">
-{refs}
-    </ComponentGroup>
+    <!-- WiX v3 ComponentRef resolves Components only (LGHT0094 on a group id),
+         so the Feature lists every generated component directly. -->
     <Feature Id="Main" Title="Vocabloom {version}" Level="1">
-      <ComponentRef Id="AppFiles"/>
+{refs}
     </Feature>
   </Product>
 </Wix>
