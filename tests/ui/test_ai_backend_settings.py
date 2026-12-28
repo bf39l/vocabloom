@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import stat
+import sys
 from pathlib import Path
 
+import pytest
 from pytestqt.qtbot import QtBot
 
 from vocabloom.bootstrap import ApplicationServices, build_services
@@ -91,6 +93,9 @@ def test_remote_widgets_only_enabled_for_remote(qtbot: QtBot, tmp_path: Path) ->
     window.close()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX permission bits are not enforced on Windows"
+)
 def test_remote_config_and_api_key_roundtrip(qtbot: QtBot, tmp_path: Path) -> None:
     services, app_state, keystore = _services(tmp_path)
     window = MainWindow(services)
