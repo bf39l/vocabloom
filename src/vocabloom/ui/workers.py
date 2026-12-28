@@ -62,6 +62,7 @@ from vocabloom.infrastructure.providers.factory import (
 from vocabloom.infrastructure.runtime.model_management import ModelManagement
 from vocabloom.infrastructure.secrets import KeyStore
 from vocabloom.infrastructure.storage.app_state import AppStateRepository
+from vocabloom.ui.process_log import log_line
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,18 +410,22 @@ class LookupWorker(QObject):
         except ValueError:
             self.pronunciation_ready.emit(headword, ())
             return
-        self.audio_feedback.emit(f"Pronunciation: fetching recordings for '{headword}'…")
+        self.audio_feedback.emit(log_line("Started", f"pronunciation fetch for '{headword}'"))
         try:
             clips = await self._audio.pronunciations(headword, language)
         except Exception as exc:  # honest failure line; never a silent stall
-            self.audio_feedback.emit(f"Pronunciation failed for '{headword}': {exc}")
+            self.audio_feedback.emit(
+                log_line("Failed", f"pronunciation fetch for '{headword}'", str(exc))
+            )
             self.pronunciation_ready.emit(headword, ())
             return
         if clips:
             variants = ", ".join(c.variant.upper() for c in clips)
-            self.audio_feedback.emit(f"Pronunciation ready ({variants}) — cached on this device")
+            self.audio_feedback.emit(
+                log_line("Completed", f"pronunciation for '{headword}'", variants)
+            )
         else:
-            self.audio_feedback.emit(f"No pronunciation recordings found for '{headword}'")
+            self.audio_feedback.emit(log_line("No-result", f"recordings for '{headword}'"))
         self.pronunciation_ready.emit(headword, clips)
 
     # -- bookmarks export/import (user request 2026-12-28) -------------------------
@@ -430,7 +435,9 @@ class LookupWorker(QObject):
 
     async def _run_export_bookmarks(self, fmt: str, path: Path) -> None:
         if self._app_state is None:
-            self.bookmark_feedback.emit("Export unavailable: no user-state storage")
+            self.bookmark_feedback.emit(
+                log_line("Unavailable", "bookmark export", "no user-state storage")
+            )
             return
         try:
             favourites = await self._app_state.list_favourites()
@@ -442,41 +449,45 @@ class LookupWorker(QObject):
             elif fmt == "csv":
                 payload = export_csv(favourites, labels)
             else:
-                self.bookmark_feedback.emit(f"Unknown export format {fmt!r}")
+                self.bookmark_feedback.emit(
+                    log_line("Failed", f"export as '{fmt}'", "unknown format")
+                )
                 return
             await asyncio.to_thread(path.write_text, payload, encoding="utf-8")
             self.bookmark_feedback.emit(
-                f"Exported {len(favourites)} bookmarks to {path.name} ({fmt})"
+                log_line("Exported", f"{len(favourites)} bookmarks to '{path.name}'", fmt)
             )
         except Exception as exc:  # honest failure line; never a silent stall
-            self.bookmark_feedback.emit(f"Bookmark export failed: {exc}")
+            self.bookmark_feedback.emit(log_line("Failed", "bookmark export", str(exc)))
 
     def import_anki_notes(self, path_str: str, fallback_label: str = "") -> None:
         self._schedule_coro(self._run_import_anki_notes(Path(path_str), fallback_label))
 
     async def _run_import_anki_notes(self, path: Path, fallback_label: str = "") -> None:
         if self._app_state is None:
-            self.bookmark_feedback.emit("Import unavailable: no user-state storage")
+            self.bookmark_feedback.emit(
+                log_line("Unavailable", "bookmark import", "no user-state storage")
+            )
             return
         try:
             text = await asyncio.to_thread(path.read_text, encoding="utf-8")
             rows = parse_anki_notes(text)
         except (OSError, AnkiNotesImportError) as exc:
-            self.bookmark_feedback.emit(f"Bookmark import failed: {exc}")
+            self.bookmark_feedback.emit(log_line("Failed", "bookmark import", str(exc)))
             return
-        if not any(segments for _, _, segments in rows):
-            self.bookmark_feedback.emit(
-                "No deck info in file (Anki plain-text exports omit decks by "
-                "default) — bookmarks added without labels"
-            )
+        no_deck_info = not any(segments for _, _, segments in rows)
         rows = tuple(
             (headword, note, resolve_deck_segments(segments, fallback_label))
             for headword, note, segments in rows
         )
-        await self._apply_import_rows(rows, path.name)
+        await self._apply_import_rows(rows, path.name, no_deck_info=no_deck_info)
 
     async def _apply_import_rows(
-        self, rows: tuple[tuple[str, str | None, tuple[str, ...]], ...], source_name: str
+        self,
+        rows: tuple[tuple[str, str | None, tuple[str, ...]], ...],
+        source_name: str,
+        *,
+        no_deck_info: bool = False,
     ) -> None:
         if self._app_state is None:  # callers gate; defensive for direct use
             return
@@ -490,9 +501,17 @@ class LookupWorker(QObject):
                 imported += 1
             except Exception:  # duplicate headword or invalid label name: skip honestly
                 skipped += 1
+        details: list[str] = []
+        if no_deck_info:
+            details.append("no deck info in file")
+        if skipped:
+            details.append(f"{skipped} skipped as duplicates/invalid")
         self.bookmark_feedback.emit(
-            f"Imported {imported} bookmarks from {source_name}"
-            + (f", skipped {skipped} duplicates/invalid" if skipped else "")
+            log_line(
+                "Imported",
+                f"{imported} bookmarks from '{source_name}'",
+                "; ".join(details),
+            )
         )
         # Already on the worker loop: refresh so the Bookmark tab shows the new
         # labels/items immediately (user report 2026-12-28: "imported 451 …
@@ -504,24 +523,29 @@ class LookupWorker(QObject):
 
     async def _run_import_anki_apkg(self, path: Path) -> None:
         if self._app_state is None:
-            self.bookmark_feedback.emit("Import unavailable: no user-state storage")
+            self.bookmark_feedback.emit(
+                log_line("Unavailable", "bookmark import", "no user-state storage")
+            )
             return
         try:
             notes = await asyncio.to_thread(read_apkg, path)
         except (OSError, ApkgError) as exc:
-            self.bookmark_feedback.emit(f"apkg import failed: {exc}")
+            self.bookmark_feedback.emit(log_line("Failed", "apkg import", str(exc)))
             return
         rows = tuple(
             (note.headword, html_to_plain(note.back_html), note.deck_segments) for note in notes
         )
-        await self._apply_import_rows(rows, path.name)
+        no_deck_info = not any(segments for _, _, segments in rows)
+        await self._apply_import_rows(rows, path.name, no_deck_info=no_deck_info)
 
     def export_apkg(self, path_str: str) -> None:
         self._schedule_coro(self._run_export_apkg(Path(path_str)))
 
     async def _run_export_apkg(self, path: Path) -> None:
         if self._app_state is None:
-            self.bookmark_feedback.emit("Export unavailable: no user-state storage")
+            self.bookmark_feedback.emit(
+                log_line("Unavailable", "bookmark export", "no user-state storage")
+            )
             return
         try:
             favourites = await self._app_state.list_favourites()
@@ -541,9 +565,11 @@ class LookupWorker(QObject):
             )
             payload = await asyncio.to_thread(write_apkg, rows)
             await asyncio.to_thread(path.write_bytes, payload)
-            self.bookmark_feedback.emit(f"Exported {len(rows)} bookmarks to {path.name} (apkg)")
+            self.bookmark_feedback.emit(
+                log_line("Exported", f"{len(rows)} bookmarks to '{path.name}'", "apkg")
+            )
         except Exception as exc:  # honest failure line; never a silent stall
-            self.bookmark_feedback.emit(f"Bookmark export failed: {exc}")
+            self.bookmark_feedback.emit(log_line("Failed", "bookmark export", str(exc)))
 
     def request_examples(self, headword: str) -> None:
         """Kick off background example generation after a dictionary hit."""
@@ -819,7 +845,12 @@ class LookupWorker(QObject):
 
     async def _clear_history(self, kind: str | None) -> None:
         async with self._app_state_lock:
+            removed = 0
+            if self._app_state is not None:
+                removed = len(await self._app_state.list_history())
             await self._clear_history_locked(kind)
+            if self._app_state is not None:
+                self.bookmark_feedback.emit(log_line("Cleared", "history", f"{removed} items"))
 
     async def _clear_history_locked(self, kind: str | None) -> None:
         if self._app_state is not None:

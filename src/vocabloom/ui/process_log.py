@@ -16,8 +16,9 @@ from PySide6.QtWidgets import QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 #: Process-log grammar (user request 2026-12-28): every line is
 #: ``"<Action> <object> (<detail>)"`` with past-tense actions from a fixed
 #: vocabulary so lines grep and audit consistently across tabs:
-#: Submitted / Started / Found / Completed / Ready / Added / Moved / Removed /
-#: Deleted / Imported / Exported / Cancelled / Failed / Unavailable.
+#: Submitted / Started / Found / No-result / Completed / Ready / Added / Moved /
+#: Removed / Deleted / Imported / Exported / Cancelled / Failed / Unavailable /
+#: Cleared / Adjusted.
 #: Quote subjects (headwords, labels, files) so they stay greppable.
 def log_line(action: str, subject: str = "", detail: str = "") -> str:
     line = action
@@ -58,6 +59,10 @@ class ProcessLogPanel(QWidget):
         self._toggle.setText("Process log ▾" if checked else "Process log ▸")
         if checked:
             self._render()
+
+    def snapshot(self) -> tuple[str, ...]:
+        """Current lines (without timestamps) — for tests and inspection."""
+        return tuple(line.split(" · ", 1)[-1] for line in self._lines)
 
     def append(self, message: str) -> None:
         """One timestamped lifecycle line (see log_line for the grammar);

@@ -74,7 +74,7 @@ from vocabloom.domain.models import (
 from vocabloom.infrastructure.providers.factory import OPENAI_COMPAT
 from vocabloom.infrastructure.runtime.manifest import ArtifactState, ArtifactStatus
 from vocabloom.ui.history_panel import HistoryPanel
-from vocabloom.ui.process_log import ProcessLogPanel
+from vocabloom.ui.process_log import ProcessLogPanel, log_line
 from vocabloom.ui.workers import (
     LookupRequest,
     LookupWorker,
@@ -992,7 +992,7 @@ class MainWindow(QMainWindow):
                 target_language=target_language,
             )
         )
-        self._dictionary_log.append(f"Lookup '{query}' submitted")
+        self._dictionary_log.append(log_line("Submitted", f"lookup '{query}'"))
 
     def _on_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_request_id:
@@ -1002,7 +1002,14 @@ class MainWindow(QMainWindow):
         self._last_result_kind = "lookup"
         self._result_view.setPlainText(format_lookup_result(result))
         self._status_label.setText(provenance_label(result))
-        self._dictionary_log.append(f"Result: {provenance_label(result)}")
+        if result.status is LookupStatus.FOUND:
+            self._dictionary_log.append(
+                log_line("Found", f"'{result.headword}'", provenance_label(result))
+            )
+        else:
+            self._dictionary_log.append(
+                log_line("No-result", f"lookup '{result.query}'", provenance_label(result))
+            )
         self._favourite_button.setEnabled(result.status is not LookupStatus.NOT_FOUND)
         # Verified dictionary hits may gain background usage examples
         # (ADR-0005); the coordinator degrades honestly without a backend.
@@ -1022,10 +1029,10 @@ class MainWindow(QMainWindow):
         # One shared ID space routes failures to the right view unambiguously.
         if request_id == self._current_request_id:
             self._status_label.setText(f"Lookup failed: {message}")
-            self._dictionary_log.append(f"Lookup failed: {message}")
+            self._dictionary_log.append(log_line("Failed", "lookup", message))
         elif request_id == self._current_translation_request_id:
             self._status_label.setText(f"Translation failed: {message}")
-            self._dictionary_log.append(f"Translation failed: {message}")
+            self._dictionary_log.append(log_line("Failed", "translation", message))
 
     def _flash_copied(self, button: QPushButton) -> None:
         """Transient on-button confirmation (§11 amendment 2026-12-26).
@@ -1096,7 +1103,7 @@ class MainWindow(QMainWindow):
             # One row per word: picking another label moves it (no duplicates).
             if existing.label_id != label_id:
                 self._worker.set_favourite_label(existing.id, label_id)
-                self._fav_log.append(f"Bookmark {result.headword!r} moved to {path}")
+                self._fav_log.append(log_line("Moved", f"bookmark '{result.headword}'", path))
             return
         self._worker.add_favourite(
             result.headword,
@@ -1106,7 +1113,7 @@ class MainWindow(QMainWindow):
             # favourite row can show its detail offline forever after.
             result_json=result.model_dump_json(),
         )
-        self._fav_log.append(f"Bookmark {result.headword!r} added under {path}")
+        self._fav_log.append(log_line("Added", f"bookmark '{result.headword}'", f"under {path}"))
 
     def _label_path(self, label_id: int | None) -> str:
         if label_id is None:
@@ -1162,12 +1169,15 @@ class MainWindow(QMainWindow):
         resolved = resolve_direction(text, pair)
         if resolved != pair:
             self._dictionary_log.append(
-                f"Direction auto-adjusted from input script ({pair[0]}→{pair[1]} "
-                f"becomes {resolved[0]}→{resolved[1]})"
+                log_line(
+                    "Adjusted",
+                    "translation direction",
+                    f"{pair[0]}→{pair[1]} becomes {resolved[0]}→{resolved[1]}",
+                )
             )
         source_language, target_language = resolved
         self._status_label.setText("Translating…")
-        self._dictionary_log.append(f"Translation requested for {len(text)} chars")
+        self._dictionary_log.append(log_line("Submitted", "translation", f"{len(text)} chars"))
         self._worker.submit_translation(
             TranslateRequest(
                 request_id=self._current_translation_request_id,
@@ -1181,7 +1191,7 @@ class MainWindow(QMainWindow):
         self._worker.cancel_translation()
         self._current_translation_request_id = -1  # discard any late result
         self._status_label.setText("Cancelled")
-        self._dictionary_log.append("Translation cancelled")
+        self._dictionary_log.append(log_line("Cancelled", "translation"))
 
     def _on_translation_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_translation_request_id:
@@ -1199,7 +1209,7 @@ class MainWindow(QMainWindow):
         self._favourite_button.setEnabled(False)
         # Keep the translation history panel current without manual refresh.
         self._worker.refresh_app_state()
-        self._dictionary_log.append(f"Translation result: {label}")
+        self._dictionary_log.append(log_line("Completed", "translation", label))
 
     def _clear_audio_row(self) -> None:
         while self._audio_row.count():
@@ -1272,10 +1282,10 @@ class MainWindow(QMainWindow):
 
     def _on_audio_state(self, state: QMediaPlayer.PlaybackState) -> None:
         if state == QMediaPlayer.PlaybackState.PlayingState:
-            self._dictionary_log.append("Audio playback started")
+            self._dictionary_log.append(log_line("Started", "audio playback"))
 
     def _on_audio_error(self, err: QMediaPlayer.Error, msg: str) -> None:
-        self._dictionary_log.append(f"Audio error ({err}): {msg}")
+        self._dictionary_log.append(log_line("Failed", "audio playback", f"{err}: {msg}"))
 
     def _play_audio(self, local_path: str) -> None:
         # Rebind to the CURRENT system default on every click. Qt caches the
@@ -1353,7 +1363,7 @@ class MainWindow(QMainWindow):
         for example in cast("tuple[Example, ...]", payload):
             lines.append(f"• {example.english} — {example.chinese}")
         self._result_view.append("\n".join(lines))
-        self._dictionary_log.append(f"Usage examples ready for {headword!r}")
+        self._dictionary_log.append(log_line("Ready", f"usage examples for '{headword}'"))
 
     # -- Compose slots (§11 amendment 2026-12-27b: chat-style rewrite view) ----------
 
@@ -1370,7 +1380,7 @@ class MainWindow(QMainWindow):
         self._worker.submit_rewrite(
             RewriteRequest(request_id=self._current_rewrite_request_id, text=text, tone=tone)
         )
-        self._compose_log.append(f"Rewrite submitted (tone={tone})")
+        self._compose_log.append(log_line("Submitted", "compose request", f"tone={tone}"))
         self._start_live_thinking()
 
     def _on_cancel_rewrite(self) -> None:
@@ -1378,7 +1388,7 @@ class MainWindow(QMainWindow):
         self._current_rewrite_request_id = -1  # discard any late result
         self._end_live_thinking()
         self._compose_status.setText("Cancelled")
-        self._compose_log.append("Rewrite cancelled")
+        self._compose_log.append(log_line("Cancelled", "compose request"))
 
     def _on_rewrite_result(self, request_id: int, payload: object) -> None:
         if request_id != self._current_rewrite_request_id:
@@ -1387,7 +1397,13 @@ class MainWindow(QMainWindow):
         result = cast(RewriteResult, payload)
         if result.status is not LookupStatus.FOUND or not result.rewritten:
             self._compose_status.setText(result.caveat or "No result")
-            self._compose_log.append(f"Rewrite unavailable: {result.caveat or 'no result'}")
+            self._compose_log.append(
+                log_line(
+                    "Unavailable",
+                    "compose result",
+                    str(result.caveat) if result.caveat else "no result",
+                )
+            )
             return
         now_label = _format_timestamp(datetime.now())
         self._add_compose_bubble(
@@ -1406,10 +1422,10 @@ class MainWindow(QMainWindow):
         )
         self._compose_live_keys.add((result.original_text, result.rewritten))
         self._compose_status.setText("")
-        suffix = " (cached replay)" if result.cached else ""
-        self._compose_log.append(f"Rewrite complete{suffix}")
+        detail = "cached replay" if result.cached else ""
+        self._compose_log.append(log_line("Completed", "compose request", detail))
         if result.note:
-            self._compose_log.append(f"Note: {result.note}")
+            self._compose_log.append(log_line("Added", "compose note", result.note))
         # Compose history seeds the chat view; refresh keeps it current.
         self._worker.refresh_app_state()
 
@@ -1836,7 +1852,7 @@ class MainWindow(QMainWindow):
         # model_operation_result / model_operation_failed (field feedback).
         self._model_status_label.setText("Verifying integrity (SHA-256) …")
         self._model_verify_button.setEnabled(False)
-        self._settings_log.append("Integrity verification started (SHA-256)")
+        self._settings_log.append(log_line("Started", "integrity verification", "SHA-256"))
         self._worker.verify_model()
 
     def _on_download_model(self) -> None:
@@ -1844,7 +1860,9 @@ class MainWindow(QMainWindow):
             "Downloading model — progress below; verified before activation."
         )
         self._model_download_button.setEnabled(False)
-        self._settings_log.append("Model download started (verified before activation)")
+        self._settings_log.append(
+            log_line("Started", "model download", "verified before activation")
+        )
         self._worker.download_model()
 
     def _apply_model_status(self, status: ArtifactStatus) -> None:
@@ -1887,12 +1905,12 @@ class MainWindow(QMainWindow):
     def _apply_model_operation_result(self, message: str) -> None:
         """Explicit terminal success feedback (verify passed / download done)."""
         self._model_status_label.setText(message)
-        self._settings_log.append(f"Model operation complete: {message}")
+        self._settings_log.append(log_line("Completed", "model operation", message))
         self._model_download_button.setEnabled(True)
 
     def _on_model_operation_failed(self, message: str) -> None:
         self._model_status_label.setText(f"Error: {message}")
-        self._settings_log.append(f"Model operation failed: {message}")
+        self._settings_log.append(log_line("Failed", "model operation", message))
         # Operations ended — restore the download affordance (verify button is
         # re-enabled by the status emission that precedes every terminal message).
         self._model_download_button.setEnabled(True)
@@ -2130,7 +2148,7 @@ class MainWindow(QMainWindow):
             if item.label_id != label_id:
                 self._worker.set_favourite_label(item.id, label_id)
                 # Log names the destination — a bare "moved" was useless.
-                self._fav_log.append(f"Bookmark {item.headword!r} moved to {path}")
+                self._fav_log.append(log_line("Moved", f"bookmark '{item.headword}'", path))
                 moved += 1
         self._fav_status.setText(
             f"Moved {moved} bookmark(s) to {path}." if moved else f"Already in {path}."
@@ -2178,8 +2196,18 @@ class MainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        label_name = next(
+            (label.name for label in self._favourite_state.labels if label.id == label_id),
+            "?",
+        )
         self._worker.delete_label(label_id)
-        self._fav_log.append(f"Bookmark label deleted with {fav_count} bookmark(s)")
+        self._fav_log.append(
+            log_line(
+                "Deleted",
+                f"label '{label_name}'",
+                f"{fav_count} bookmarks, {label_count} sub-labels",
+            )
+        )
         self._fav_status.setText("Label and its bookmarks removed.")
 
     def _label_subtree_ids(self, label_id: int) -> set[int]:

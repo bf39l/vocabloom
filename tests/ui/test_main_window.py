@@ -1129,3 +1129,46 @@ def test_delete_label_repaints_tree_and_list(
     # …and the item list must not keep showing its bookmarks.
     qtbot.waitUntil(lambda: len(window._fav_items_shown) == 0, timeout=5000)
     window.close()
+
+
+def test_delete_label_log_names_what_was_deleted(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # User request 2026-12-28: the log must record WHAT was deleted — label
+    # name plus how many bookmarks/sub-labels went with it.
+    from vocabloom.ui import main_window as mw
+
+    app_state = AppStateRepository(tmp_path / "app.sqlite")
+
+    async def seed() -> None:
+        parent = await app_state.create_label("English")
+        child = await app_state.create_label("Gaming", parent)
+        for word in ("hello", "ache"):
+            await app_state.add_favourite(word, Language.EN, label_id=child)
+
+    asyncio.run(seed())
+    services = build_services(
+        lexicon=InMemoryLexiconRepository(DEMO_ENTRIES), provider=None, app_state=app_state
+    )
+    window = MainWindow(services)
+    qtbot.addWidget(window)
+    qtbot.waitUntil(lambda: len(window._favourite_state.labels) == 2, timeout=5000)
+
+    node = next(n for n in _tree_node_texts_iter(window._fav_tree) if n.text(0) == "Gaming")
+    window._fav_tree.setCurrentItem(node)
+    monkeypatch.setattr(
+        mw.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: mw.QMessageBox.StandardButton.Yes),
+    )
+    window._on_delete_label()
+    qtbot.waitUntil(
+        lambda: any(
+            line.startswith("Deleted label 'Gaming'") for line in window._fav_log.snapshot()
+        ),
+        timeout=5000,
+    )
+    line = next(entry for entry in window._fav_log.snapshot() if entry.startswith("Deleted label"))
+    assert "2 bookmarks" in line
+    assert "0 sub-labels" in line
+    window.close()
