@@ -33,3 +33,8 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Local release build outputs (scripts/build_release_macos.sh writes at repo root)
+Vocabloom-*.dmg
+Vocabloom-*.msi
+Vocabloom-*.AppImage
