@@ -294,7 +294,9 @@ def test_default_profile_points_at_bundle_manifest() -> None:
     assert profile.profile_id == BUNDLE_PROFILE_ID
     assert profile.chat_template_kwargs == {"enable_thinking": False}
     assert profile.model_path.name == "Qwen3-4B-UD-Q3_K_XL.gguf"
-    assert profile.binary_path.name == "llama-server"
+    # Platform-aware: the sidecar binary carries .exe on Windows.
+    expected_exe = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+    assert profile.binary_path.name == expected_exe
 
 
 def test_legacy_user_data_migrates_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
