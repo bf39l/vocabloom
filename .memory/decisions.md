@@ -915,3 +915,18 @@ QSplitter whose handle was stuck because the button row forced a huge minimum wi
 buttons split into two rows, pane minimumWidth(0), handleWidth(6) + tooltip.
 
 Related: ADR-0003 (superseded on deletion semantics), bookmark interchange entries
+
+## Commit attribution trailers (user-approved 2026-12-28)
+
+**Why:** User asked how pi/qwen agents name co-authors on GitHub, then approved the
+convention for this repo: `Co-authored-by: pi <noreply@pi.dev>` plus
+`Agent-Model: local/qwen4-35b-a3b`. Survey evidence: qwen-code uses a fixed product
+identity (`Qwen-Coder <qwen-coder@alibabacloud.com>`, no model trailer); pi community
+extensions use `pi <noreply@pi.dev>` + optional `Agent-Model: provider/id`.
+
+**How to apply:** Append both trailers as the final block of every agent-created commit
+message in this repo (documented in AGENTS.md). Do not rewrite existing history; do not
+add trailers to human-only commits. If the backing model changes, update the Agent-Model
+value only for new commits.
+
+Related: [[m3-status]], AGENTS.md "Commit attribution"

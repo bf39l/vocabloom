@@ -2,6 +2,20 @@
 
 Authoritative specification: `plans/PLAN-V1.md`. Project memory: `.memory/`.
 
+## Commit attribution
+
+Commits created by the pi agent in this repository carry two trailers, appended as a
+trailer block at the end of the commit message body:
+
+```text
+Co-authored-by: pi <noreply@pi.dev>
+Agent-Model: local/qwen4-35b-a3b
+```
+
+User decision 2026-12-28 (mirrors the community convention surveyed on GitHub: fixed
+service identity for the co-author graph, exact model in a separate trailer). Human-only
+commits carry no trailers; never rewrite history to add them retroactively.
+
 ## Verification commands (run before reporting done)
 
 ```bash
