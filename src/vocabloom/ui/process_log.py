@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
