@@ -102,8 +102,10 @@ jobs:
           uv run python packaging/generate_msi_wxs.py "${VERSION#v}" build/vocabloom.wxs
           # candle's default .wixobj location is the CWD, not beside the input;
           # running it from build/ pins the output where light expects it.
-          (cd build && candle -nologo vocabloom.wxs)
-          light -nologo -out "Vocabloom-${VERSION}-windows-x64.msi" build/vocabloom.wixobj
+          # -arch x64: without it components default to 32-bit and ICE80 rejects
+          # them under the 64-bit ProgramFiles directory.
+          (cd build && candle -nologo -arch x64 vocabloom.wxs)
+          light -nologo -arch x64 -out "Vocabloom-${VERSION}-windows-x64.msi" build/vocabloom.wixobj
 
       - name: Build AppImage (Linux)
         if: matrix.kind == 'appimage'
