@@ -81,12 +81,14 @@ def build_wxs(version: str, source: Path) -> str:
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="Vocabloom">
 {tree}
-          <Components Id="AppFiles">
-{comps}
-          </Components>
         </Directory>
       </Directory>
     </Directory>
+    <!-- WiX v3 forbids Components groups inside Directory elements; they are
+         top-level siblings whose components point back via Directory=. -->
+    <Components Id="AppFiles">
+{comps}
+    </Components>
     <Feature Id="Main" Title="Vocabloom {version}" Level="1">
       <ComponentRef Id="AppFiles"/>
     </Feature>
