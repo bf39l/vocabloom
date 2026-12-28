@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import sqlite3
+import sys
 from pathlib import Path
 
 # pyright: reportPrivateUsage=false
@@ -131,6 +132,46 @@ def test_resolve_lexicon_path_user_data_beats_dev_checkout(tmp_path: Path) -> No
     (repo / "data" / "lexicon.sqlite").write_bytes(b"dev-pack")
 
     resolved = resolve_lexicon_path(None, app_paths=paths, repo_root=repo)
+    assert resolved == paths.lexicon_path
+
+
+def test_resolve_lexicon_path_frozen_bundle_beats_dev_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Installers embed the pack inside the PyInstaller bundle (user decision
+    # 2026-12-28); a frozen app must find it without any dev checkout.
+    bundle = tmp_path / "bundle" / "_internal"
+    (bundle / "data").mkdir(parents=True)
+    (bundle / "data" / "lexicon.sqlite").write_bytes(b"frozen-pack")
+
+    repo = tmp_path / "repo"
+    (repo / "data").mkdir(parents=True)
+    (repo / "data" / "lexicon.sqlite").write_bytes(b"dev-pack")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+
+    paths = AppPaths(user_data=tmp_path / "userdata")
+    resolved = resolve_lexicon_path(None, app_paths=paths, repo_root=repo)
+    assert resolved == bundle / "data" / "lexicon.sqlite"
+
+
+def test_resolve_lexicon_path_user_data_beats_frozen_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A user-installed pack in user-data still wins over the embedded one.
+    bundle = tmp_path / "_internal"
+    (bundle / "data").mkdir(parents=True)
+    (bundle / "data" / "lexicon.sqlite").write_bytes(b"frozen-pack")
+
+    paths = AppPaths(user_data=tmp_path / "userdata")
+    paths.lexicon_path.parent.mkdir(parents=True)
+    paths.lexicon_path.write_bytes(b"installed-pack")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+
+    resolved = resolve_lexicon_path(None, app_paths=paths, repo_root=tmp_path / "empty")
     assert resolved == paths.lexicon_path
 
 
