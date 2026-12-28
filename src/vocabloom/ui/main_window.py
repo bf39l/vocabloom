@@ -13,7 +13,29 @@ from __future__ import annotations
 import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+import subprocess
 from pathlib import Path
+
+
+def build_stamp() -> str:
+    """Short git hash of the checkout this process runs from (field debugging).
+
+    Packaged installs have no git; 'dev' is the honest fallback.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return "dev"
+    return result.stdout.strip() or "dev"
+
+
 from typing import Literal, cast
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -388,7 +410,9 @@ class MainWindow(QMainWindow):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(APP_DISPLAY_NAME)
+        # Build stamp in the title: field reports of stale-process bugs are
+        # undiagnosable without knowing which code a window is running.
+        self.setWindowTitle(f"{APP_DISPLAY_NAME} · {build_stamp()}")
         # Field feedback 2026-12-26: the old 640×520 default hid Settings-tab
         # content; larger default + a real minimum keep everything reachable.
         # 720 default: the expandable process log (+~130 px) must not squeeze
