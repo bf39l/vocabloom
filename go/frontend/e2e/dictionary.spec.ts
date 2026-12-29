@@ -67,6 +67,10 @@ test("process log panel toggles and receives emitted lines", async ({ page }) =>
   await page.fill("#dictionary-input", "run");
   await page.press("#dictionary-input", "Enter");
   await expect(page.locator("#process-log-lookup")).toContainText("Submitted lookup 'run'");
+  // Log text is user-selectable (WKWebView needs explicit user-select on read-only
+  // content) and the native Edit menu restores keyboard ⌘C/⌘V.
+  const select = await page.locator("#process-log-lookup").evaluate((el) => getComputedStyle(el).userSelect);
+  expect(["text", "auto"]).toContain(select);
 });
 
 test("star bookmark adds the current headword as a favourite", async ({ page }) => {

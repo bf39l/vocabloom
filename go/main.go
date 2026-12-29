@@ -172,6 +172,12 @@ func main() {
 		}
 		os.Exit(0)
 	})
+	// Custom menus replace Wails' default menu — re-add the standard Edit menu so
+	// macOS keyboard shortcuts (⌘C/⌘V/⌘X/⌘A) keep working in the webview (field
+	// report: select-and-copy by keyboard was dead in the process log). Window menu
+	// keeps Minimize/Zoom.
+	appMenu.Append(menu.EditMenu())
+	appMenu.Append(menu.WindowMenu())
 
 	err = wails.Run(&options.App{
 		// Window title parity with the Qt implementation (user report 2026-12-28):

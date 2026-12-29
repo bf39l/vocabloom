@@ -1110,6 +1110,7 @@ function buildComposePane(): HTMLElement {
       summary.textContent = details.open ? "Thinking process ▾" : "Thinking process ▸";
     });
     conversation.appendChild(details);
+    conversation.scrollTop = conversation.scrollHeight;
   }
 
   async function seedFromHistory(): Promise<void> {
@@ -1203,6 +1204,9 @@ function buildComposePane(): HTMLElement {
   onRuntimeEvent("compose-reasoning", (payload) => {
     if (thinkingTarget && typeof payload === "string") {
       thinkingTarget.textContent = (thinkingTarget.textContent ?? "") + payload;
+      // Auto-scroll: the streamed deliberation must follow the tail (field report).
+      thinkingTarget.scrollTop = thinkingTarget.scrollHeight;
+      conversation.scrollTop = conversation.scrollHeight;
     }
   });
 

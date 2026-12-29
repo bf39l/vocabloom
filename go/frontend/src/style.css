@@ -90,13 +90,20 @@ textarea { font-family: inherit; }
 /* Expandable regions render as bordered panes with limited height: the process
    log caps at 120px (Qt maximumHeight parity), history list scrolls in its pane. */
 [id^="process-log"] { min-height: 64px; max-height: 120px; overflow-y: auto; }
+/* All read-only text surfaces are selectable + copyable (users expect ⌘C anywhere). */
+pre, .compose-message-body, .fav-detail, #dictionary-results, #compose-status,
+#bookmark-status, #model-status, #key-status, #lookup-status, .popup-item,
+#history-list p, #bookmark-tree, #fav-items, .tree-row {
+  user-select: text;
+  -webkit-user-select: text;
+}
 #history-list, #bookmark-tree {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--base-bg);
   padding: 4px;
 }
-#history-list { max-height: 220px; overflow-y: auto; }
+#history-list { max-height: 220px; min-height: 96px; overflow-y: auto; }
 /* Draggable splitter handle between favourites panes (Qt QSplitter parity). */
 .fav-handle { cursor: col-resize; border-radius: 3px; background: transparent; touch-action: none; min-width: 6px; }
 .fav-handle:hover, .fav-handle:active { background: var(--accent); }

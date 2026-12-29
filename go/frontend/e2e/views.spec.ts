@@ -64,6 +64,9 @@ test("history Clear calls ClearHistory with the kind argument", async ({ page })
   await page.click("#history-page button:has-text('Clear')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "ClearHistory" && c[1] === null && c.length === 2)).toBe(true);
+  // The list box keeps a usable height even when emptied by Clear (user report).
+  const height = await page.locator("#history-list").evaluate((el) => el.getBoundingClientRect().height);
+  expect(height).toBeGreaterThanOrEqual(90);
 });
 
 test("settings view loads persisted theme and persists changes", async ({ page }) => {
