@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { appendLog, copyText, formatSenses } from "./render";
+
+describe("formatSenses", () => {
+  it("joins English gloss and Chinese meanings per sense", () => {
+    const lines = formatSenses([
+      { definition_en: "to move quickly on foot", meaning_zh: ["跑", "奔跑"] },
+      { definition_en: "", meaning_zh: [] },
+    ]);
+    expect(lines).toEqual(["1. to move quickly on foot — 跑；奔跑"]);
+  });
+
+  it("keeps honest empties as no lines", () => {
+    expect(formatSenses([])).toEqual([]);
+    expect(formatSenses([{ definition_en: null, meaning_zh: null }])).toEqual([]);
+  });
+});
+
+describe("copyText", () => {
+  it("includes headword, status and provenance label", () => {
+    const text = copyText("run", "found", ["1. to move"], "Verified local dictionary data");
+    expect(text).toContain("run  [found]");
+    expect(text).toContain("Provenance: Verified local dictionary data");
+  });
+});
+
+describe("appendLog", () => {
+  it("caps at 200 lines trimming oldest first", () => {
+    // 200 existing + 1 new exceeds the cap → oldest trimmed first.
+    const lines = appendLog(Array.from({ length: 200 }, (_, i) => `line-${i}`), "new");
+    expect(lines).toHaveLength(200);
+    expect(lines[0]).toBe("line-1");
+    expect(lines[199]).toBe("new");
+  });
+});
