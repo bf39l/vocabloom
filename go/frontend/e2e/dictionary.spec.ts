@@ -57,6 +57,10 @@ test("process log panel toggles and receives emitted lines", async ({ page }) =>
   await expect(page.locator("#process-log-global")).toBeVisible();
   await page.evaluate(() => window.__emitLog?.("dictionary: found"));
   await expect(page.locator("#process-log-global")).toContainText("dictionary: found");
+  // Lifecycle lines from view handlers land in the same panel (no Go event needed).
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#process-log-global")).toContainText("Submitted lookup 'run'");
 });
 
 test("merged input smart-routes sentence-like text to translation", async ({ page }) => {
