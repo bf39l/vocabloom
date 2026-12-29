@@ -246,6 +246,12 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   if (r.pinyin) host.appendChild(el("p", `Pinyin: ${r.pinyin}`));
   const senseLines = formatSenses(r.senses ?? []);
   for (const line of senseLines) host.appendChild(el("p", line));
+  // Pronounce sits ABOVE the async examples host: when background examples
+  // resolve they insert below the button, so the layout shift cannot move the
+  // button between mousedown and mouseup and swallow the click (user report).
+  const audioHost = el("div");
+  audioHost.id = "audio-clips";
+  host.appendChild(audioHost);
   const examplesHost = el("div");
   examplesHost.id = "lookup-examples";
   host.appendChild(examplesHost);
@@ -261,9 +267,6 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   // Pronunciation (ADR-0007) Python parity: a single 🔊 Pronounce button on every
   // verified lexical hit; the network fetch (with its one-time consent) happens on
   // click, never automatically. Variant buttons appear once clips resolve.
-  const audioHost = el("div");
-  audioHost.id = "audio-clips";
-  host.appendChild(audioHost);
   const origins = (r as unknown as { origins?: Array<{ kind?: string }> }).origins ?? [];
   if (r.status === "found" && origins.some((o) => o.kind === "lexicon")) {
     renderPronounceButton(audioHost, r.headword, r.source_language ?? "en");
