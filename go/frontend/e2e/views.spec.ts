@@ -71,12 +71,38 @@ test("history Clear calls ClearHistory with the kind argument", async ({ page })
   expect(height).toBeGreaterThanOrEqual(90);
 });
 
-test("settings view loads persisted theme and persists changes", async ({ page }) => {
+test("settings view stages theme changes until Save and reports status", async ({ page }) => {
   await openSettings(page);
   await expect(page.locator("#theme-select")).toHaveValue("dark");
+  await expect(page.locator("#settings-status")).toContainText("No unsaved changes");
   await page.selectOption("#theme-select", "light");
-  const calls = await page.evaluate(() => window.__calls);
+  // Staged, not persisted until Save.
+  let calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme")).toBe(false);
+  await expect(page.locator("#settings-status")).toContainText("Unsaved changes");
+  await page.click("#settings-save");
+  await expect(page.locator("#settings-status")).toContainText("Settings saved");
+  calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "light")).toBe(true);
+  // Cancel reverts staged changes and shows a clear indicator.
+  await page.selectOption("#theme-select", "system");
+  await expect(page.locator("#settings-status")).toContainText("Unsaved changes");
+  await page.click("#settings-cancel");
+  await expect(page.locator("#theme-select")).toHaveValue("light");
+  await expect(page.locator("#settings-status")).toContainText("Changes discarded");
+  calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "system")).toBe(false);
+});
+
+test("settings close is a cross button and discards unsaved edits", async ({ page }) => {
+  await openSettings(page);
+  await expect(page.locator("#settings-close")).toHaveText("✕");
+  await page.selectOption("#theme-select", "light");
+  await expect(page.locator("#settings-status")).toContainText("Unsaved changes");
+  await page.click("#settings-close");
+  await expect(page.locator("#settings-overlay")).toBeHidden();
+  await openSettings(page);
+  await expect(page.locator("#theme-select")).toHaveValue("dark");
 });
 
 test("settings AI backend matches the Python three-way selector", async ({ page }) => {
@@ -86,14 +112,16 @@ test("settings AI backend matches the Python three-way selector", async ({ page 
   await expect(page.locator("#key-status")).toContainText("No API key stored");
   await page.selectOption("#provider-select", "anthropic");
   await page.fill("#backend-model", "claude-x");
-  await page.click("#settings-page button:has-text('Save provider settings')");
   await page.fill("#backend-api-key", "sk-ant-test");
-  await page.click("#settings-page button:has-text('Save key')");
+  await page.click("#settings-save");
+  await expect(page.locator("#settings-status")).toContainText("Settings saved");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SaveRemoteConfig" && c[1] === "anthropic" && c[3] === "claude-x")).toBe(true);
   expect(calls.some((c) => c[0] === "SaveRemoteKey" && c[1] === "anthropic" && c[2] === "sk-ant-test")).toBe(true);
-  // Switching the mode persists through SetBackend (ai_backend setting).
+  // Switching the mode persists through SetBackend on Save (ai_backend setting).
   await page.selectOption("#backend-select", "none");
+  await expect(page.locator("#settings-status")).toContainText("Unsaved changes");
+  await page.click("#settings-save");
   const calls2 = await page.evaluate(() => window.__calls);
   expect(calls2.some((c) => c[0] === "SetBackend" && c[1] === "none")).toBe(true);
   // Remote fields disable when remote is not selected (Qt _update_backend_widgets).

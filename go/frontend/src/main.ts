@@ -1562,32 +1562,55 @@ function buildComposePane(): HTMLElement {
 
 // -- Settings dialog surface -----------------------------------------------------------
 
+let settingsReload: (() => void) | null = null;
+
 function buildSettingsOverlay(): HTMLElement {
   const overlay = el("div");
   overlay.id = "settings-overlay";
   overlay.style.display = "none";
   const dialog = el("div");
   dialog.id = "settings-dialog";
-  const closeBtn = el("button", "Close") as HTMLButtonElement;
-  closeBtn.addEventListener("click", () => {
-    overlay.style.display = "none";
-  });
+
+  // Header with title and a cross close button (user request).
+  const header = el("div");
+  header.className = "settings-header";
+  const titleWrap = el("div");
+  const title = el("h2", "Settings");
+  title.className = "settings-title";
+  const subtitle = el("p", "Appearance, AI backend, model management and privacy");
+  subtitle.className = "settings-subtitle";
+  titleWrap.appendChild(title);
+  titleWrap.appendChild(subtitle);
+  const closeBtn = el("button", "✕") as HTMLButtonElement;
+  closeBtn.id = "settings-close";
+  closeBtn.className = "dialog-close";
+  closeBtn.title = "Close settings";
+  closeBtn.setAttribute("aria-label", "Close settings");
+  header.appendChild(titleWrap);
+  header.appendChild(closeBtn);
 
   const page = el("div");
   page.id = "settings-page";
-  page.appendChild(el("h2", "Vocabloom — Settings"));
 
-  const section = (title: string): HTMLElement => {
+  const section = (titleText: string): HTMLElement => {
     const group = el("div");
     group.className = "settings-group";
-    group.appendChild(el("h3", title));
+    group.appendChild(el("h3", titleText));
     return group;
   };
+  const field = (labelText: string, control: HTMLElement, hint?: string): HTMLElement => {
+    const wrap = el("div");
+    wrap.className = "settings-field";
+    const label = el("label", labelText) as HTMLLabelElement;
+    if (control.id !== "") label.htmlFor = control.id;
+    wrap.appendChild(label);
+    wrap.appendChild(control);
+    if (hint) wrap.appendChild(el("p", hint));
+    return wrap;
+  };
 
-  // -- Appearance (§11): System/Light/Dark, applied live --------------------------
-  const appearanceRow = el("div");
-  appearanceRow.className = "row-flex";
-  const appearanceLabel = el("label", "Appearance:") as HTMLLabelElement;
+  // -- Appearance (§11): System/Light/Dark, applied on Save ------------------------
+  const appearanceGroup = section("Appearance");
   const themeSelect = el("select") as HTMLSelectElement;
   themeSelect.id = "theme-select";
   for (const [value, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
@@ -1595,23 +1618,10 @@ function buildSettingsOverlay(): HTMLElement {
     opt.value = value;
     themeSelect.appendChild(opt);
   }
-  appearanceRow.appendChild(appearanceLabel);
-  appearanceRow.appendChild(themeSelect);
-
-  async function load(): Promise<void> {
-    const get = app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined;
-    if (!get) return;
-    themeSelect.value = await get("theme", "system");
-  }
-  themeSelect.addEventListener("change", () => {
-    themeMode = themeSelect.value;
-    applyTheme(themeMode); // live application, parity with the Qt settings window
-    void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value);
-  });
+  appearanceGroup.appendChild(field("Theme", themeSelect, "Applies to the whole app when saved."));
 
   // -- AI backend (ADR-0001): none | local | remote -------------------------------
   const backendGroup = section("AI backend");
-  backendGroup.appendChild(el("p", "AI features use:"));
   const backendSelect = el("select") as HTMLSelectElement;
   backendSelect.id = "backend-select";
   for (const [value, label] of [
@@ -1623,11 +1633,12 @@ function buildSettingsOverlay(): HTMLElement {
     opt.value = value;
     backendSelect.appendChild(opt);
   }
-  backendGroup.appendChild(backendSelect);
+  backendGroup.appendChild(field("AI features use", backendSelect));
 
-  const providerRow = el("div");
-  providerRow.className = "row-flex";
-  providerRow.appendChild(el("label", "Provider:"));
+  const remoteFields = el("div");
+  remoteFields.className = "settings-subgroup";
+  remoteFields.id = "remote-fields";
+
   const providerSelect = el("select") as HTMLSelectElement;
   providerSelect.id = "provider-select";
   for (const [value, label] of [["openai_compat", "OpenAI-compatible"], ["anthropic", "Anthropic"]]) {
@@ -1635,100 +1646,45 @@ function buildSettingsOverlay(): HTMLElement {
     opt.value = value;
     providerSelect.appendChild(opt);
   }
-  providerRow.appendChild(providerSelect);
-  backendGroup.appendChild(providerRow);
+  remoteFields.appendChild(field("Provider", providerSelect));
 
   const baseUrlInput = el("input") as HTMLInputElement;
   baseUrlInput.id = "backend-base-url";
   baseUrlInput.placeholder = "Base URL (default: the provider endpoint)";
-  backendGroup.appendChild(baseUrlInput);
+  remoteFields.appendChild(field("Base URL", baseUrlInput));
+
   const modelInput = el("input") as HTMLInputElement;
   modelInput.id = "backend-model";
   modelInput.placeholder = "Model name, e.g. gpt-4o-mini";
-  backendGroup.appendChild(modelInput);
+  remoteFields.appendChild(field("Model", modelInput));
 
+  const keyField = el("div");
+  keyField.className = "settings-field";
+  const keyLabel = el("label", "API key") as HTMLLabelElement;
+  keyLabel.htmlFor = "backend-api-key";
   const keyRow = el("div");
   keyRow.className = "row-flex";
   const keyInput = el("input") as HTMLInputElement;
   keyInput.type = "password";
   keyInput.id = "backend-api-key";
-  keyInput.placeholder = "API key";
-  const saveKeyBtn = el("button", "Save key") as HTMLButtonElement;
-  const forgetKeyBtn = el("button", "Forget key") as HTMLButtonElement;
+  keyInput.placeholder = "Paste a new API key";
+  const forgetKeyBtn = el("button", "Forget stored key") as HTMLButtonElement;
   keyRow.appendChild(keyInput);
-  keyRow.appendChild(saveKeyBtn);
   keyRow.appendChild(forgetKeyBtn);
-  backendGroup.appendChild(keyRow);
-
+  keyField.appendChild(keyLabel);
+  keyField.appendChild(keyRow);
   const keyStatus = el("p");
   keyStatus.id = "key-status";
-  backendGroup.appendChild(keyStatus);
-
-  const saveRemoteBtn = el("button", "Save provider settings") as HTMLButtonElement;
-  backendGroup.appendChild(saveRemoteBtn);
+  keyStatus.className = "settings-inline-status";
+  keyField.appendChild(keyStatus);
+  remoteFields.appendChild(keyField);
+  backendGroup.appendChild(remoteFields);
   backendGroup.appendChild(
     el(
       "p",
-      "Backend and provider changes apply on the next launch. The API key is stored in an owner-only file under your user-data directory, never logged, and sent only to the configured provider (ADR-0001).",
+      "Backend and provider changes apply on the next launch. The API key is stored in an owner-only file and never logged.",
     ),
   );
-
-  let backendState: { backend: string; provider_type: string; base_url: string; model: string; has_openai_key: boolean; has_anthropic_key: boolean } | null = null;
-
-  function updateKeyStatus(): void {
-    if (!backendState) return;
-    const has = providerSelect.value === "openai_compat" ? backendState.has_openai_key : backendState.has_anthropic_key;
-    keyStatus.textContent = has ? "API key stored for this provider." : "No API key stored for this provider.";
-  }
-
-  function updateBackendWidgets(): void {
-    // Remote config widgets are only meaningful when 'remote' is selected.
-    const remoteSelected = backendSelect.value === "remote";
-    for (const widget of [providerSelect, baseUrlInput, modelInput, keyInput, saveRemoteBtn, saveKeyBtn, forgetKeyBtn]) {
-      (widget as HTMLInputElement | HTMLButtonElement | HTMLSelectElement).disabled = !remoteSelected;
-    }
-    updateKeyStatus();
-  }
-
-  async function loadBackend(): Promise<void> {
-    const get = app()?.GetBackend as (() => Promise<{ backend: string; provider_type: string; base_url: string; model: string; has_openai_key: boolean; has_anthropic_key: boolean }>) | undefined;
-    if (!get) return;
-    backendState = await get();
-    backendSelect.value = backendState.backend || "local";
-    providerSelect.value = backendState.provider_type || "openai_compat";
-    baseUrlInput.value = backendState.base_url ?? "";
-    modelInput.value = backendState.model ?? "";
-    updateBackendWidgets();
-  }
-
-  backendSelect.addEventListener("change", () => {
-    void (app()?.SetBackend as ((b: string) => Promise<void>) | undefined)?.(backendSelect.value).then(() => loadBackend());
-    updateBackendWidgets();
-  });
-  providerSelect.addEventListener("change", () => updateKeyStatus());
-
-  saveKeyBtn.addEventListener("click", () => {
-    const key = keyInput.value;
-    if (key === "") return;
-    void (app()?.SaveRemoteKey as ((t: string, k: string) => Promise<void>) | undefined)?.(providerSelect.value, key).then(() => {
-      keyInput.value = "";
-      lifecycleLog?.("settings: Saved API key");
-      return loadBackend();
-    });
-  });
-  forgetKeyBtn.addEventListener("click", () => {
-    void (app()?.ForgetRemoteKey as ((t: string) => Promise<void>) | undefined)?.(providerSelect.value).then(() => {
-      lifecycleLog?.("settings: Forgot API key");
-      return loadBackend();
-    });
-  });
-  saveRemoteBtn.addEventListener("click", () => {
-    void (app()?.SaveRemoteConfig as ((t: string, b: string, m: string) => Promise<void>) | undefined)?.(
-      providerSelect.value, baseUrlInput.value.trim(), modelInput.value.trim()).then(() => {
-      lifecycleLog?.("settings: Saved provider settings");
-      return loadBackend();
-    });
-  });
 
   // -- Bundle model (plan §13) -----------------------------------------------------
   const modelGroup = section("Bundle model");
@@ -1752,7 +1708,7 @@ function buildSettingsOverlay(): HTMLElement {
   modelGroup.appendChild(
     el(
       "p",
-      "The dictionary works fully offline without a model. AI enrichment and translation use the pinned bundle model above; downloads are verified against its published checksum before activation (plan §10).",
+      "The dictionary works fully offline without a model. AI enrichment and translation use the pinned local model only when it is installed and verified.",
     ),
   );
 
@@ -1768,13 +1724,13 @@ function buildSettingsOverlay(): HTMLElement {
       modelStatus.textContent = `Bundle model installed and verified (${sizeGb.toFixed(2)} GB).`;
       downloadBtn.textContent = "Download again (repair)";
     } else if (view.state === "unverified") {
-      modelStatus.textContent = `Bundle model installed (${sizeGb.toFixed(2)} GB) — integrity not yet verified; first run checks automatically.`;
+      modelStatus.textContent = `Bundle model installed (${sizeGb.toFixed(2)} GB) — integrity not verified yet.`;
       downloadBtn.textContent = "Download / repair";
     } else if (view.state === "corrupt") {
-      modelStatus.textContent = "Bundle model artifact is corrupt or the wrong size — download / repair required.";
+      modelStatus.textContent = "Bundle model artifact is corrupt or the wrong size — download again.";
       downloadBtn.textContent = "Download / repair";
     } else {
-      modelStatus.textContent = `Model not installed — AI features need a one-time download of about ${sizeGb.toFixed(2)} GB. The dictionary works offline without it.`;
+      modelStatus.textContent = `Model not installed — AI features need a one-time download (${sizeGb.toFixed(2)} GB).`;
       downloadBtn.textContent = "Download / repair";
     }
     verifyBtn.disabled = view.state === "missing";
@@ -1786,7 +1742,10 @@ function buildSettingsOverlay(): HTMLElement {
     modelStatus.textContent = "Verifying integrity (SHA-256) …";
     verifyBtn.disabled = true;
     lifecycleLog?.("settings: Started integrity verification (SHA-256)");
-    void (app()?.VerifyModel as ((p: string) => Promise<boolean>) | undefined)?.(MODEL_PROFILE).then(() => refreshModelStatus());
+    void (app()?.VerifyModel as ((p: string) => Promise<boolean>) | undefined)?.(MODEL_PROFILE).then((ok) => {
+      modelStatus.textContent = ok ? "Model integrity verified (SHA-256 OK)." : "Model integrity check failed.";
+      return refreshModelStatus();
+    });
   });
   downloadBtn.addEventListener("click", () => {
     modelStatus.textContent = "Downloading model — progress below; verified before activation.";
@@ -1805,7 +1764,7 @@ function buildSettingsOverlay(): HTMLElement {
       },
     );
   });
-  cancelModelBtn.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
+  cancelModelBtn.addEventListener("click", () => void (app()?.CancelModelDownload as (() => Promise<void>) | undefined)?.());
 
   onRuntimeEvent("model-progress", (payload) => {
     const p = payload as { done?: number; total?: number } | null;
@@ -1818,6 +1777,7 @@ function buildSettingsOverlay(): HTMLElement {
   // -- Sources & privacy (§8/§11): retrieval stays opt-in ---------------------------
   const privacyGroup = section("Sources & privacy");
   const retrievalWrap = el("div");
+  retrievalWrap.className = "settings-check-row";
   const retrievalCheckbox = el("input") as HTMLInputElement;
   retrievalCheckbox.id = "retrieval-toggle";
   retrievalCheckbox.type = "checkbox";
@@ -1829,19 +1789,11 @@ function buildSettingsOverlay(): HTMLElement {
   privacyGroup.appendChild(
     el(
       "p",
-      "When enabled, a term missing from the local dictionary is sent to en.wiktionary.org (MediaWiki API) to retrieve its definition. Only the searched word leaves the machine — never history or prompts. Definitions © Wiktionary contributors, CC BY-SA 4.0.",
+      "When enabled, a term missing from the local dictionary is sent to en.wiktionary.org (MediaWiki API) to retrieve its definition.",
     ),
   );
-  void (app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined)?.("retrieval_enabled", "0").then((v) => {
-    retrievalCheckbox.checked = v === "1";
-  });
-  retrievalCheckbox.addEventListener("change", () => {
-    void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.(
-      "retrieval_enabled", retrievalCheckbox.checked ? "1" : "0");
-    lifecycleLog?.(`settings: ${retrievalCheckbox.checked ? "Enabled" : "Disabled"} online lookups`);
-  });
 
-  page.appendChild(appearanceRow);
+  page.appendChild(appearanceGroup);
   page.appendChild(backendGroup);
   page.appendChild(modelGroup);
   page.appendChild(privacyGroup);
@@ -1849,17 +1801,271 @@ function buildSettingsOverlay(): HTMLElement {
   settingsLog.mount(page);
   logPanels.settings = settingsLog;
 
-  dialog.appendChild(closeBtn);
+  // -- Footer: Save / Cancel with an explicit status indicator ---------------------
+  const footer = el("div");
+  footer.className = "settings-footer";
+  const statusEl = el("span");
+  statusEl.id = "settings-status";
+  statusEl.className = "settings-status idle";
+  statusEl.textContent = "No unsaved changes";
+  const footerActions = el("div");
+  footerActions.className = "settings-actions";
+  const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
+  cancelBtn.id = "settings-cancel";
+  const saveBtn = el("button", "Save") as HTMLButtonElement;
+  saveBtn.id = "settings-save";
+  saveBtn.className = "primary";
+  footerActions.appendChild(cancelBtn);
+  footerActions.appendChild(saveBtn);
+  footer.appendChild(statusEl);
+  footer.appendChild(footerActions);
+
+  dialog.appendChild(header);
   dialog.appendChild(page);
+  dialog.appendChild(footer);
   overlay.appendChild(dialog);
+
+  // -- Staged form state ------------------------------------------------------------
+  interface BackendInfo {
+    backend: string;
+    provider_type: string;
+    base_url: string;
+    model: string;
+    has_openai_key?: boolean;
+    has_anthropic_key?: boolean;
+  }
+  interface FormSnapshot {
+    theme: string;
+    backend: string;
+    provider: string;
+    base_url: string;
+    model: string;
+    retrieval: boolean;
+  }
+  let backendState: BackendInfo | null = null;
+  let savedForm: FormSnapshot | null = null;
+
+  const takeForm = (): FormSnapshot => ({
+    theme: themeSelect.value,
+    backend: backendSelect.value,
+    provider: providerSelect.value,
+    base_url: baseUrlInput.value.trim(),
+    model: modelInput.value.trim(),
+    retrieval: retrievalCheckbox.checked,
+  });
+  const sameForm = (a: FormSnapshot, b: FormSnapshot): boolean =>
+    a.theme === b.theme &&
+    a.backend === b.backend &&
+    a.provider === b.provider &&
+    a.base_url === b.base_url &&
+    a.model === b.model &&
+    a.retrieval === b.retrieval;
+  const applyForm = (f: FormSnapshot): void => {
+    themeSelect.value = f.theme;
+    backendSelect.value = f.backend;
+    providerSelect.value = f.provider;
+    baseUrlInput.value = f.base_url;
+    modelInput.value = f.model;
+    retrievalCheckbox.checked = f.retrieval;
+    updateBackendWidgets();
+  };
+  const isDirty = (): boolean =>
+    savedForm !== null && (!sameForm(takeForm(), savedForm) || keyInput.value.trim() !== "");
+  const showStatus = (text: string, kind: string): void => {
+    statusEl.textContent = text;
+    statusEl.className = `settings-status ${kind}`;
+  };
+  const refreshDirty = (message?: { text: string; kind: string }): boolean => {
+    const dirty = isDirty();
+    saveBtn.disabled = !dirty;
+    cancelBtn.disabled = !dirty;
+    if (message) showStatus(message.text, message.kind);
+    else if (dirty) showStatus("Unsaved changes", "dirty");
+    else showStatus("No unsaved changes", "idle");
+    return dirty;
+  };
+
+  function updateKeyStatus(): void {
+    if (!backendState) return;
+    const has = providerSelect.value === "openai_compat" ? backendState.has_openai_key : backendState.has_anthropic_key;
+    keyStatus.textContent = has ? "API key stored for this provider." : "No API key stored for this provider.";
+  }
+
+  function updateBackendWidgets(): void {
+    // Remote config widgets are only meaningful when 'remote' is selected.
+    const remoteSelected = backendSelect.value === "remote";
+    for (const widget of [providerSelect, baseUrlInput, modelInput, keyInput, forgetKeyBtn]) {
+      (widget as HTMLInputElement | HTMLButtonElement | HTMLSelectElement).disabled = !remoteSelected;
+    }
+    remoteFields.classList.toggle("disabled", !remoteSelected);
+    updateKeyStatus();
+  }
+
+  async function load(): Promise<void> {
+    showStatus("Loading…", "pending");
+    const getSetting = app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined;
+    let theme = "system";
+    let retrieval = false;
+    if (getSetting) {
+      try {
+        const [tv, rv] = await Promise.all([
+          getSetting("theme", "system"),
+          getSetting("retrieval_enabled", "0"),
+        ]);
+        theme = tv;
+        retrieval = rv === "1";
+      } catch {
+        // fall back to defaults when storage is unavailable
+      }
+    }
+    themeSelect.value = theme;
+    retrievalCheckbox.checked = retrieval;
+    const getBackend = app()?.GetBackend as (() => Promise<BackendInfo>) | undefined;
+    if (getBackend) {
+      try {
+        backendState = await getBackend();
+      } catch {
+        backendState = null;
+      }
+    }
+    if (backendState) {
+      backendSelect.value = backendState.backend || "local";
+      providerSelect.value = backendState.provider_type || "openai_compat";
+      baseUrlInput.value = backendState.base_url ?? "";
+      modelInput.value = backendState.model ?? "";
+    } else {
+      backendSelect.value = backendSelect.value || "local";
+    }
+    keyInput.value = "";
+    updateBackendWidgets();
+    savedForm = takeForm();
+    refreshDirty();
+  }
+
+  // -- Field change tracking -------------------------------------------------------
+  backendSelect.addEventListener("change", () => {
+    updateBackendWidgets();
+    refreshDirty();
+  });
+  themeSelect.addEventListener("change", () => refreshDirty());
+  retrievalCheckbox.addEventListener("change", () => refreshDirty());
+  providerSelect.addEventListener("change", () => {
+    updateKeyStatus();
+    refreshDirty();
+  });
+  baseUrlInput.addEventListener("input", () => refreshDirty());
+  modelInput.addEventListener("input", () => refreshDirty());
+  keyInput.addEventListener("input", () => refreshDirty());
+
+  // Forget key is an immediate destructive action, not staged.
+  forgetKeyBtn.addEventListener("click", () => {
+    void (async () => {
+      try {
+        await (app()?.ForgetRemoteKey as ((t: string) => Promise<void>) | undefined)?.(providerSelect.value);
+        lifecycleLog?.("settings: Forgot API key");
+        if (backendState) {
+          if (providerSelect.value === "openai_compat") backendState.has_openai_key = false;
+          else backendState.has_anthropic_key = false;
+        }
+        updateKeyStatus();
+        refreshDirty({ text: "API key forgotten", kind: "warn" });
+      } catch (err) {
+        showStatus(`Forget key failed: ${String(err)}`, "error");
+      }
+    })();
+  });
+
+  // -- Save / Cancel / Close -------------------------------------------------------
+  saveBtn.addEventListener("click", () => {
+    void (async () => {
+      if (!savedForm) return;
+      const previous = savedForm;
+      const next = takeForm();
+      const pendingKey = keyInput.value.trim();
+      const remoteConfigChanged =
+        next.provider !== previous.provider ||
+        next.base_url !== previous.base_url ||
+        next.model !== previous.model ||
+        next.backend !== previous.backend;
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      showStatus("Saving…", "pending");
+      try {
+        const setSetting = app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined;
+        const setBackend = app()?.SetBackend as ((b: string) => Promise<void>) | undefined;
+        const saveRemote = app()?.SaveRemoteConfig as ((t: string, b: string, m: string) => Promise<void>) | undefined;
+        const saveKey = app()?.SaveRemoteKey as ((t: string, k: string) => Promise<void>) | undefined;
+        if (setSetting && next.theme !== previous.theme) await setSetting("theme", next.theme);
+        if (setSetting && next.retrieval !== previous.retrieval) {
+          await setSetting("retrieval_enabled", next.retrieval ? "1" : "0");
+        }
+        if (setBackend && next.backend !== previous.backend) await setBackend(next.backend);
+        if (next.backend === "remote" && remoteConfigChanged && saveRemote) {
+          await saveRemote(next.provider, next.base_url, next.model);
+        }
+        if (next.backend === "remote" && pendingKey !== "" && saveKey) {
+          await saveKey(next.provider, pendingKey);
+          keyInput.value = "";
+          lifecycleLog?.("settings: Saved API key");
+        }
+        if (next.theme !== previous.theme) {
+          themeMode = next.theme;
+          applyTheme(themeMode);
+        }
+        if (next.retrieval !== previous.retrieval) {
+          lifecycleLog?.(`settings: ${next.retrieval ? "Enabled" : "Disabled"} online lookups`);
+        }
+        if (next.backend !== previous.backend || (next.backend === "remote" && remoteConfigChanged)) {
+          lifecycleLog?.("settings: Saved provider settings");
+        }
+        const getBackend = app()?.GetBackend as (() => Promise<BackendInfo>) | undefined;
+        if (getBackend) {
+          try {
+            const fresh = await getBackend();
+            backendState = { ...(backendState ?? { ...fresh }), ...fresh };
+          } catch {
+            // key-status refresh is best effort
+          }
+        }
+        updateKeyStatus();
+        savedForm = takeForm();
+        lifecycleLog?.("settings: Saved changes");
+        refreshDirty({ text: "✓ Settings saved", kind: "saved" });
+      } catch (err) {
+        showStatus(`Save failed: ${String(err)}`, "error");
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+      }
+    })();
+  });
+
+  cancelBtn.addEventListener("click", () => {
+    if (!savedForm) return;
+    applyForm(savedForm);
+    keyInput.value = "";
+    refreshDirty({ text: "Changes discarded", kind: "warn" });
+  });
+
+  closeBtn.addEventListener("click", () => {
+    if (savedForm && isDirty()) {
+      applyForm(savedForm);
+      keyInput.value = "";
+    }
+    overlay.style.display = "none";
+  });
+
+  settingsReload = () => {
+    void load();
+    void refreshModelStatus();
+  };
   void load();
-  void loadBackend();
   void refreshModelStatus();
   return overlay;
 }
 
 function openSettings(overlay: HTMLElement): void {
   overlay.style.display = "";
+  settingsReload?.();
 }
 
 // -- process log ------------------------------------------------------------------------
