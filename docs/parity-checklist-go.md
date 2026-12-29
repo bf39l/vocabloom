@@ -72,7 +72,9 @@ Last updated 2026-12-30 at commit b94aab5+.
 | Linux AppImage / Windows exe in CI | release.yml matrix | `.github/workflows/release-go.yml` | — | **pending**: first CI run not yet executed |
 | MSI installer | PyInstaller + WiX path | deliberately absent | — | **pending**: needs Windows-runner verification; not fabricated |
 | Version string v0.2.0 everywhere | — | `app.Version`, wails.json, window title | grep-level check in script | done |
-| App launch smoke on target machine | manual | — | — | **pending**: user action (GUI focus) |
+| App launch smoke on target machine | manual | DMG-mounted app launched, alive after 6 s, clean terminate | executed 2026-12-30 with user approval | done |
+| Local sidecar backend in packaged composition root | `bootstrap.py` + ServerManager | `sidecar.ManagedProvider` lazy start + settings-driven selection | seam-injected tests (single-start, honest degradation) | done |
+| Runtime fetch step reusing pinned per-platform sha256 | release.yml fetch step | — | — | **pending**: needs first CI release run to verify; release is user-gated (hold decision 2026-12-30) |
 
 ## Known deliberate divergences
 
