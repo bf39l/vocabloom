@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -18,6 +19,7 @@ import (
 	"github.com/bf39l/vocabloom/go/internal/adapters/lexicon"
 	"github.com/bf39l/vocabloom/go/internal/adapters/modelmgmt"
 	"github.com/bf39l/vocabloom/go/internal/adapters/providers"
+	"github.com/bf39l/vocabloom/go/internal/adapters/retrieval"
 	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
 	"github.com/bf39l/vocabloom/go/internal/adapters/secrets"
 	"github.com/bf39l/vocabloom/go/internal/adapters/sidecar"
@@ -110,6 +112,22 @@ func main() {
 		nil,
 	)
 
+	// Grounded-lookup evidence (§8): bounded Wiktionary fetcher behind the user's
+	// retrieval consent (default OFF); the SQLite store carries the TTL'd evidence
+	// cache. Without consent or with a failed fetch the coordinator degrades to
+	// honest local-only results — never fabricated evidence.
+	retrievalEnabled := false
+	if v, err := store.GetSetting("retrieval_enabled", "0"); err == nil {
+		retrievalEnabled = v == "1"
+	}
+	evidenceFetcher := retrieval.NewWiktionaryFetcher(nil, retrieval.WiktionaryEN, 10*time.Second, 512*1024, 2, time.Second)
+	retrievalPolicy := &app.RetrievalPolicy{
+		Enabled:             retrievalEnabled,
+		PositiveTTLSeconds:  7 * 24 * 3600,
+		NegativeTTLSeconds:  3600,
+		WallClockBudgetSecs: 8,
+	}
+
 	// Pronunciation coordinator with no fetcher yet: honest empty until the
 	// Wiktionary audio adapter lands; consent policy gates it identically.
 	audioCoord := app.NewPronunciationCoordinator(nil, store, nil, paths.AudioDir())
@@ -121,7 +139,7 @@ func main() {
 		Models:       models,
 		ModelDir:     paths.ModelsDir(),
 		Audio:        audioCoord,
-		LookupCoord:  app.NewLookupCoordinator(repo, chosen, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
+		LookupCoord:  app.NewLookupCoordinator(repo, chosen, prompts.Engine{}, store, store, cacheCtx, evidenceFetcher, store, retrievalPolicy),
 		TranslateCo:  app.NewTranslationCoordinator(chosen, prompts.Engine{}, store, store, cacheCtx),
 		ComposeCoord: app.NewComposeCoordinator(chosen, prompts.Engine{}, store, store, cacheCtx),
 	}
