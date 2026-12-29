@@ -47,6 +47,10 @@ func NewAppStateRepository(path string) (*AppStateRepository, error) {
 // Close releases the underlying handle.
 func (r *AppStateRepository) Close() error { return r.db.Close() }
 
+// DB exposes the handle for inspection seams (tests asserting secret isolation);
+// production code paths go through the typed methods only.
+func (r *AppStateRepository) DB() *sql.DB { return r.db }
+
 func nowUTC() string { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
 
 // likePattern escapes LIKE wildcards so user search text stays literal (ADR-0003).

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bf39l/vocabloom/go/internal/adapters/secrets"
 	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/app"
 	"github.com/bf39l/vocabloom/go/internal/domain"
@@ -318,5 +319,54 @@ func TestAudioBindingsDataURLAndHonestEmpty(t *testing.T) {
 	missing := filepath.Join(dir, "absent.ogg")
 	if _, err := a.AudioDataURL(domain.AudioClip{Ext: ".ogg", LocalPath: &missing}); err == nil {
 		t.Error("missing clip file must raise, never fabricate audio")
+	}
+}
+
+func TestBackendSelectionBindingsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	store, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	keys := secrets.NewFileKeyStore(filepath.Join(dir, "credentials.json"))
+
+	a := &App{Store: store, Keys: keys}
+	view, err := a.GetBackend()
+	if err != nil || view.ProviderType != "openai_compat" || view.HasKey {
+		t.Fatalf("default backend wrong: %+v %v", view, err)
+	}
+
+	if err := a.SetBackend("anthropic", "", "claude-x"); err != nil {
+		t.Fatalf("set backend: %v", err)
+	}
+	if err := a.SaveRemoteKey("anthropic", "sk-ant-test"); err != nil {
+		t.Fatalf("save key: %v", err)
+	}
+	view, _ = a.GetBackend()
+	if view.ProviderType != "anthropic" || view.Model != "claude-x" || !view.HasKey {
+		t.Errorf("backend round trip wrong: %+v", view)
+	}
+
+	if err := a.ForgetRemoteKey("anthropic"); err != nil {
+		t.Fatalf("forget key: %v", err)
+	}
+	view, _ = a.GetBackend()
+	if view.HasKey {
+		t.Error("forgotten key must read as absent")
+	}
+
+	// The secret lives only in the keystore file, never in settings rows.
+	var count int
+	err = store.DB().QueryRow("SELECT COUNT(*) FROM settings WHERE value LIKE '%sk-ant-test%'").Scan(&count)
+	if err != nil || count != 0 {
+		t.Errorf("API key must never reach settings: %v %d", err, count)
+	}
+
+	// Nil keystore degrades honestly.
+	bare := &App{Store: store}
+	v2, _ := bare.GetBackend()
+	if v2.HasKey {
+		t.Error("nil keystore must report no key")
 	}
 }

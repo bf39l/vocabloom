@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bf39l/vocabloom/go/internal/adapters/providers"
 	"github.com/bf39l/vocabloom/go/internal/app"
 	"github.com/bf39l/vocabloom/go/internal/domain"
 )
@@ -19,6 +20,7 @@ import (
 // App is the bound service surface exposed to the frontend.
 type App struct {
 	Store        HistoryStore     // nil until the composition root wires storage
+	Keys         KeyStore         // owner-only credential store (ADR-0001)
 	Audio        AudioCoordinator // nil until the composition root wires audio
 	Favs         FavouriteStore   // nil until the composition root wires storage
 	LookupCoord  *app.LookupCoordinator
@@ -325,6 +327,82 @@ func (a *App) AudioDataURL(clip domain.AudioClip) (string, error) {
 		mime = "audio/wav"
 	}
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// KeyStore is the slice of credential storage the backend-selection surface needs.
+type KeyStore interface {
+	Store(name, secret string) error
+	Get(name string) (*string, error)
+	Delete(name string) error
+}
+
+// BackendConfigView is the persisted remote-provider selection for the settings UI.
+type BackendConfigView struct {
+	ProviderType string `json:"provider_type"`
+	BaseURL      string `json:"base_url"`
+	Model        string `json:"model"`
+	HasKey       bool   `json:"has_key"`
+}
+
+// GetBackend reads the persisted backend selection plus whether a key is stored.
+func (a *App) GetBackend() (BackendConfigView, error) {
+	view := BackendConfigView{ProviderType: "openai_compat"}
+	if a.Store == nil {
+		return view, nil
+	}
+	var err error
+	view.ProviderType, err = a.Store.GetSetting("backend_type", "openai_compat")
+	if err != nil {
+		return view, err
+	}
+	view.BaseURL, err = a.Store.GetSetting("backend_base_url", "")
+	if err != nil {
+		return view, err
+	}
+	view.Model, err = a.Store.GetSetting("backend_model", "")
+	if err != nil {
+		return view, err
+	}
+	if a.Keys != nil {
+		key, kerr := a.Keys.Get(providers.APIKeyName(view.ProviderType))
+		if kerr != nil {
+			return view, kerr // corrupt store must surface, never silently discard
+		}
+		view.HasKey = key != nil && *key != ""
+	}
+	return view, nil
+}
+
+// SetBackend persists the backend selection (applies on next launch; live swap is
+// polish backlog per ADR-0001 follow-ups).
+func (a *App) SetBackend(providerType, baseURL, model string) error {
+	if a.Store == nil {
+		return nil
+	}
+	if err := a.Store.SetSetting("backend_type", providerType); err != nil {
+		return err
+	}
+	if err := a.Store.SetSetting("backend_base_url", baseURL); err != nil {
+		return err
+	}
+	return a.Store.SetSetting("backend_model", model)
+}
+
+// SaveRemoteKey stores the API key in the owner-only keystore under the provider's
+// canonical name; the secret never travels through settings or logs.
+func (a *App) SaveRemoteKey(providerType, key string) error {
+	if a.Keys == nil || key == "" {
+		return nil
+	}
+	return a.Keys.Store(providers.APIKeyName(providerType), key)
+}
+
+// ForgetRemoteKey deletes the stored API key for a provider type.
+func (a *App) ForgetRemoteKey(providerType string) error {
+	if a.Keys == nil {
+		return nil
+	}
+	return a.Keys.Delete(providers.APIKeyName(providerType))
 }
 
 // ComposeView is the presentation DTO for one compose (rewrite) result.
