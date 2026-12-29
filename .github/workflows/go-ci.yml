@@ -31,3 +31,35 @@ jobs:
       - name: Tests (hermetic: fakes + temp SQLite only)
         working-directory: go
         run: go test ./...
+
+  frontend:
+    # Vitest unit tests + Playwright E2E over the built bundle with stubbed Wails
+    # bindings; headless chromium keeps CI hermetic (no live backend needed).
+    name: Frontend (vitest, playwright)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: go/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Unit tests (vitest)
+        run: npx vitest run
+
+      - name: Build bundle
+        run: npm run build
+
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E flows
+        run: npx playwright test
