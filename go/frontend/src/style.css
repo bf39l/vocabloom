@@ -73,12 +73,13 @@ textarea { font-family: inherit; }
 /* Controls stretch to the pane width (parity with Qt layouts filling the window),
    but row members share their line like Qt HBoxes — a lone input never spans full
    width when a combo/button sits beside it. */
-/* Window-fitting layout: tab bar and footer pinned, only #panes-host scrolls —
-   the footer must never fall below the fold (user report). */
-#app { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow: hidden; padding: 12px 16px; }
-#panes-host { flex: 1; min-height: 260px; overflow-y: auto; padding-bottom: 8px; }
-/* Footer pinned to the window bottom (user decision): History + process log always visible. */
-#app-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 8px; background: var(--window-bg); }
+/* Document-scrolling layout (user decision): the main screen scrolls when History and
+   the process log are both expanded, while the footer stays sticky at the bottom so its
+   toggles remain reachable without scrolling. */
+#app { display: flex; flex-direction: column; min-height: 100vh; height: auto; box-sizing: border-box; padding: 12px 16px; }
+#panes-host { flex: none; overflow: visible; padding-bottom: 8px; }
+/* Sticky footer: toggles pinned to the window bottom while the document scrolls. */
+#app-footer { position: sticky; bottom: 0; flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 8px; background: var(--window-bg); }
 .row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
 #compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }
