@@ -178,11 +178,22 @@ func TranslationProvenanceLabel(result *domain.TranslationResult) string {
 }
 
 // Lookup runs one dictionary lookup and shapes the view for the frontend.
-func (a *App) Lookup(ctx context.Context, query string) (*LookupView, error) {
+// Lookup runs one dictionary lookup in the requested direction; empty language
+// codes default to EN → zh-Hans (the product's primary pair). Direction parity with
+// the Qt direction combo (_DIRECTIONS) is a user-visible control.
+func (a *App) Lookup(ctx context.Context, query, srcLang, tgtLang string) (*LookupView, error) {
+	src := domain.Language(srcLang)
+	if src == "" {
+		src = domain.EN
+	}
+	tgt := domain.Language(tgtLang)
+	if tgt == "" {
+		tgt = domain.ZH_HANS
+	}
 	cctx := a.trackActive("lookup", ctx)
 	defer a.untrackActive("lookup")
 	a.logLine("dictionary: looking up " + query)
-	result, err := a.LookupCoord.Lookup(cctx, query, domain.EN, domain.ZH_HANS)
+	result, err := a.LookupCoord.Lookup(cctx, query, src, tgt)
 	if err != nil {
 		a.logLine("dictionary: failed — " + err.Error())
 		return nil, err

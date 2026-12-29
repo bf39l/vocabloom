@@ -67,7 +67,7 @@ func TestAppLookupAndTranslateThroughFakes(t *testing.T) {
 	a := &App{
 		LookupCoord: app.NewLookupCoordinator(lex, nil, nil, &fakes.RecordingHistoryStore{Enabled: true}, caches, ctx, nil, nil, nil),
 	}
-	view, err := a.Lookup(context.Background(), "run")
+	view, err := a.Lookup(context.Background(), "run", "", "")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestProcessLogEmitsLifecycleLines(t *testing.T) {
 
 	var lines []string
 	a.SetEmitter(func(line string) { lines = append(lines, line) })
-	view, err := a.Lookup(context.Background(), "run")
+	view, err := a.Lookup(context.Background(), "run", "", "")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestCancelledLookupSurfacesContextError(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.Lookup(context.Background(), "run")
+		_, err := a.Lookup(context.Background(), "run", "", "")
 		done <- err
 	}()
 	time.Sleep(20 * time.Millisecond)

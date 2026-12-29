@@ -101,6 +101,8 @@ function showTab(panes: Record<TabName, HTMLElement>, tab: TabName): void {
 
 // -- Lookup pane ------------------------------------------------------------------
 
+let lookupHeadwordSink: ((headword: string, lang: string) => void) | null = null;
+
 function renderLookup(view: LookupView | null, error: string | null, host: HTMLElement): void {
   host.textContent = "";
   if (error) {
@@ -112,6 +114,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
     return;
   }
   const r = view.result;
+  lookupHeadwordSink?.(r.headword, string(r.source_language ?? "en"));
   host.appendChild(el("h2", `${r.headword}  [${r.status}]`));
   host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));
@@ -190,12 +193,21 @@ function buildLookupPane(): HTMLElement {
   const input = el("input") as HTMLInputElement;
   input.id = "dictionary-input";
   input.placeholder = "Look up a word…";
-  const submit = el("button", "Go");
+  // Direction combo parity with _DIRECTIONS (user-visible language pair).
+  const directionSelect = el("select") as HTMLSelectElement;
+  directionSelect.id = "direction-select";
+  for (const [label, src, tgt] of [["EN → 中文", "en", "zh-Hans"], ["中文 → EN", "zh-Hans", "en"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = `${src}|${tgt}`;
+    directionSelect.appendChild(opt);
+  }
+  const submit = el("button", "Search");
   submit.addEventListener("click", () => void runLookup());
   input.addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Enter") void runLookup();
   });
   inputRow.appendChild(input);
+  inputRow.appendChild(directionSelect);
   inputRow.appendChild(submit);
 
   const results = el("div");
@@ -205,7 +217,8 @@ function buildLookupPane(): HTMLElement {
     const api = app()?.Lookup as ((ctx: unknown, q: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     try {
-      renderLookup(await api(null, input.value), null, results);
+      const [src, tgt] = directionSelect.value.split("|");
+      renderLookup(await api(null, input.value, src, tgt), null, results);
     } catch (err) {
       renderLookup(null, String(err), results);
     }
@@ -237,10 +250,31 @@ function buildLookupPane(): HTMLElement {
     }
   }
 
-  const cancelRow = el("div");
+  // Action row parity: Copy lives with the result; ☆ Bookmark and Cancel sit here.
+  const actionRow = el("div");
+  const bookmarkBtn = el("button", "☆ Bookmark") as HTMLButtonElement;
+  let currentHeadword = "";
+  let currentLang = "en";
+  bookmarkBtn.addEventListener("click", () => {
+    if (currentHeadword === "") return;
+    void (async () => {
+      const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? []);
+      const exists = saved.some((f) => f.headword === currentHeadword && f.language === currentLang);
+      if (exists) {
+        await (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(currentHeadword, currentLang);
+      } else {
+        await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(currentHeadword, currentLang, null, null, null, null);
+      }
+    })();
+  });
+  lookupHeadwordSink = (headword, lang) => {
+    currentHeadword = headword;
+    currentLang = lang;
+  };
   const cancelBtn = el("button", "Cancel");
   cancelBtn.addEventListener("click", () => void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.());
-  cancelRow.appendChild(cancelBtn);
+  actionRow.appendChild(bookmarkBtn);
+  actionRow.appendChild(cancelBtn);
 
   // History: collapsible panel with its storage toggle travelling with it (ADR-0003).
   const historyToggleWrap = el("div");
@@ -255,9 +289,9 @@ function buildLookupPane(): HTMLElement {
   const historySection = buildHistorySection();
   page.appendChild(inputRow);
   page.appendChild(results);
+  page.appendChild(actionRow);
   page.appendChild(translateRow);
   page.appendChild(translateResults);
-  page.appendChild(cancelRow);
   page.appendChild(historyToggleWrap);
   page.appendChild(historySection);
   return page;
