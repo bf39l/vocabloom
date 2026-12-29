@@ -52,8 +52,9 @@ class PronunciationCoordinator:
             return ()  # §8 opt-in gate
 
         cached_variants = await self._store.list_audio_variants(headword, language)
-        if set(_PREFERRED_VARIANTS) <= set(cached_variants):
-            # Zero-network replay: both preferred variants already on disk.
+        if cached_variants:
+            # Zero-network replay once ANY clip is on disk: stability over
+            # freshness for audio (user decision 2026-12-29).
             clips: list[AudioClip] = []
             for variant in _PREFERRED_VARIANTS:
                 stored = await self._store.get_audio_clip(headword, language, variant)
@@ -65,9 +66,9 @@ class PronunciationCoordinator:
             return tuple(clips)
 
         try:
-            fetched = await self._fetcher.fetch_clips(
-                headword, language, variants=_PREFERRED_VARIANTS
-            )
+            # No variant restriction: every English recording surfaces (ordered
+            # by preference), labelled with its derived accent.
+            fetched = await self._fetcher.fetch_clips(headword, language)
         except RetrievalUnavailableError:
             return ()  # failures are never cached and never invented
 

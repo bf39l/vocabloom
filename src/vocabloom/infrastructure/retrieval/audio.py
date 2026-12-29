@@ -40,6 +40,26 @@ _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 #: Accent variants surfaced first when present (user decision 2026-12-27).
 _PREFERRED_VARIANTS: tuple[str, ...] = ("uk", "us")
 
+#: Locale tokens recognized inside Commons filenames (En-us-word.ogg style).
+_ACCENT_TOKENS: frozenset[str] = frozenset({"us", "gb", "uk", "au", "ca", "nz", "ie", "za", "in"})
+
+
+def _derived_variant(filename: str) -> str:
+    """Accent code from the filename's locale token, else empty.
+
+    Field evidence 2026-12-29: real Wiktionary audio templates tag accents as
+    GA/CA/AU (or omit them), so the ``a=`` field alone discarded most clips —
+    'world' has En-us-world.oga tagged a=GA and came back empty. The filename
+    locale prefix is the curated signal; token-splitting avoids substring
+    false positives ('Canada-word' must not read as CA).
+    """
+    stem = filename.rsplit(".", 1)[0]
+    for token in re.split(r"[-_.]", stem):
+        low = token.lower()
+        if low in _ACCENT_TOKENS:
+            return low
+    return ""
+
 
 def parse_audio_templates(wikitext: str, language: Language) -> dict[str, str]:
     """Map accent variant → first Commons filename for one language's entries.
@@ -55,11 +75,16 @@ def parse_audio_templates(wikitext: str, language: Language) -> dict[str, str]:
         if len(fields) < 2:
             continue
         lang, filename = fields[0], fields[1]
-        if lang.lower() != language.value:
+        if lang.lower() != language.value or not filename:
             continue
-        variant = next((f[2:].strip().lower() for f in fields[2:] if f.startswith("a=")), "")
-        if not variant or not filename:
-            continue
+        # Filename locale token first; the a= field is only a hint; an English
+        # recording with neither still surfaces as plain "en" (user decision
+        # 2026-12-29: clearly state the derived accent, never drop it silently).
+        variant = (
+            _derived_variant(filename)
+            or next((f[2:].strip().lower() for f in fields[2:] if f.startswith("a=")), "")
+            or "en"
+        )
         found.setdefault(variant, filename.removeprefix("File:"))
     return found
 

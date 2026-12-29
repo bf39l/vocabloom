@@ -52,6 +52,26 @@ class TestTemplateParsing:
         wikitext = "{{audio|fr|Fr-bonjour.ogg|a=FR}}"
         assert parse_audio_templates(wikitext, EN) == {}
 
+    def test_filename_locale_wins_over_a_field_hint(self) -> None:
+        # Field evidence 2026-12-29: 'world' ships En-us-world.oga tagged a=GA;
+        # the curated filename prefix is the signal, not the a= hint.
+        wikitext = "{{audio|en|En-us-world.oga|a=GA}}"
+        assert parse_audio_templates(wikitext, EN) == {"us": "En-us-world.oga"}
+
+    def test_a_field_used_when_filename_has_no_locale_token(self) -> None:
+        wikitext = "{{audio|en|World-pronunciation.ogg|a=UK}}"
+        assert parse_audio_templates(wikitext, EN) == {"uk": "World-pronunciation.ogg"}
+
+    def test_unlabelled_english_recording_surfaces_as_en(self) -> None:
+        # Never drop a recording silently; state the derived accent plainly.
+        wikitext = "{{audio|en|Speaker-one-world.ogg}}"
+        assert parse_audio_templates(wikitext, EN) == {"en": "Speaker-one-world.ogg"}
+
+    def test_locale_token_matching_is_not_substring(self) -> None:
+        # 'Canada-word' must not read as a CA accent.
+        wikitext = "{{audio|en|Canada-word.ogg}}"
+        assert parse_audio_templates(wikitext, EN) == {"en": "Canada-word.ogg"}
+
 
 class TestFetcherMetadata:
     async def test_clips_resolve_license_and_artist(self) -> None:
