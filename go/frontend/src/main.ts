@@ -220,6 +220,8 @@ let lookupHeadwordSink: ((headword: string, lang: string) => void) | null = null
 let lastLookupResult: unknown = null;
 // Render sequence guard: background examples only append to the still-current hit.
 let lookupRenderSeq = 0;
+// Search sequence guard: Clear invalidates any in-flight lookup/translation result.
+let lookupSearchSeq = 0;
 // Action-row Copy button payload sink (Qt keeps Copy beside ☆ Bookmark/Cancel).
 let copySink: ((text: string) => void) | null = null;
 let lookupStatusSink: ((text: string) => void) | null = null;
@@ -481,12 +483,16 @@ function buildLookupPane(): HTMLElement {
 
   const submit = el("button", "Search");
   submit.addEventListener("click", () => void runSearch());
+  const clearBtn = el("button", "Clear") as HTMLButtonElement;
+  clearBtn.id = "clear-lookup";
+  clearBtn.title = "Clear the input and result";
   input.addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Enter") void runSearch();
   });
   inputRow.appendChild(input);
   inputRow.appendChild(directionSelect);
   inputRow.appendChild(submit);
+  inputRow.appendChild(clearBtn);
 
   const results = el("div");
   results.id = "dictionary-results";
@@ -497,8 +503,10 @@ function buildLookupPane(): HTMLElement {
   async function runSearch(): Promise<void> {
     const query = input.value.trim();
     if (query === "") return;
-    // Starting a new search invalidates pending background examples for the old hit.
+    // A new search invalidates pending background examples and prior in-flight
+    // responses (Clear bumps the same counters).
     lookupRenderSeq += 1;
+    const requestSeq = ++lookupSearchSeq;
     lifecycleLog?.(`dictionary: Submitted lookup '${query}'`);
     const [src, tgt] = directionSelect.value.split("|");
     if (routeInput(query) === "translate") {
@@ -509,12 +517,15 @@ function buildLookupPane(): HTMLElement {
       const [tSrc, tTgt] = hasHan(query) && src === "en" ? ["zh-Hans", "en"] : [src, tgt];
       setBusy("lookup", true);
       try {
-        renderTranslateInto(await api(query, tSrc, tTgt), results);
+        const view = await api(query, tSrc, tTgt);
+        if (requestSeq !== lookupSearchSeq) return;
+        renderTranslateInto(view, results);
         historyRefreshSink?.();
       } catch (err) {
+        if (requestSeq !== lookupSearchSeq) return;
         renderLookup(null, String(err), results);
       } finally {
-        setBusy("lookup", false);
+        if (requestSeq === lookupSearchSeq) setBusy("lookup", false);
       }
       return;
     }
@@ -524,12 +535,15 @@ function buildLookupPane(): HTMLElement {
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     setBusy("lookup", true);
     try {
-      renderLookup(await api(query, src, tgt), null, results);
+      const view = await api(query, src, tgt);
+      if (requestSeq !== lookupSearchSeq) return;
+      renderLookup(view, null, results);
       historyRefreshSink?.();
     } catch (err) {
+      if (requestSeq !== lookupSearchSeq) return;
       renderLookup(null, String(err), results);
     } finally {
-      setBusy("lookup", false);
+      if (requestSeq === lookupSearchSeq) setBusy("lookup", false);
     }
   }
 
@@ -549,6 +563,20 @@ function buildLookupPane(): HTMLElement {
     bookmarkBtn.textContent = on ? "★ Bookmarked" : "☆ Bookmark";
     bookmarkBtn.classList.toggle("bookmarked", on);
   };
+  clearBtn.addEventListener("click", () => {
+    input.value = "";
+    lookupRenderSeq += 1;
+    lookupSearchSeq += 1;
+    if (busyOps.has("lookup")) {
+      void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
+    }
+    setBusy("lookup", false);
+    results.textContent = "";
+    lookupStatusSink?.("");
+    lastLookupResult = null;
+    currentHeadword = "";
+    setBookmarked(false);
+  });
   // ☆ Bookmark opens the label picker (Qt _populate_label_menu parity): pick a label
   // (or "Bookmark (no label)") to add the word there; an existing bookmark moves and
   // the snapshot is cloned from the displayed result at pick time.

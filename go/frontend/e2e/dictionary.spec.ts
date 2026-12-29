@@ -220,6 +220,40 @@ test("merged input smart-routes sentence-like text to translation", async ({ pag
   await expect(page.locator("#dictionary-results p").filter({ hasText: "你好" })).toBeVisible();
 });
 
+test("Clear empties lookup input/output and discards in-flight results", async ({ page }) => {
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results h2")).toHaveText("run");
+  await page.click("#clear-lookup");
+  expect(await page.inputValue("#dictionary-input")).toBe("");
+  expect(await page.locator("#dictionary-results").evaluate((el) => el.textContent)).toBe("");
+  expect(await page.locator("#lookup-status").evaluate((el) => el.textContent)).toBe("");
+
+  // Clear during an in-flight lookup cancels it and ignores the late response.
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Lookup = () => new Promise((resolve) => {
+      (window as unknown as { __resolveLookup: (v: unknown) => void }).__resolveLookup = resolve;
+    });
+  });
+  await page.fill("#dictionary-input", "pending");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results")).toContainText("Looking up");
+  await page.click("#clear-lookup");
+  expect(await page.inputValue("#dictionary-input")).toBe("");
+  await expect(page.locator("#dictionary-page button:has-text('Stop')")).toBeHidden();
+  await page.evaluate(() => (window as unknown as { __resolveLookup: (v: unknown) => void }).__resolveLookup({
+    result: {
+      query: "pending", headword: "pending", status: "found",
+      senses: [{ definition_en: "late result" }], ipa: null, pinyin: null, examples: [],
+      origins: [{ kind: "lexicon" }], caveat: null, cached: false,
+    },
+    provenance_label: "Verified local dictionary data",
+  }));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(await page.locator("#dictionary-results").evaluate((el) => el.textContent)).toBe("");
+});
+
 test("resolving examples does not swallow the first Pronounce click", async ({ page }) => {
   await page.evaluate(() => {
     const a = window.go!.main!.App as Record<string, unknown>;
