@@ -67,6 +67,16 @@ class TestTemplateParsing:
         wikitext = "{{audio|en|Speaker-one-world.ogg}}"
         assert parse_audio_templates(wikitext, EN) == {"en": "Speaker-one-world.ogg"}
 
+    def test_descriptive_a_hint_maps_to_code(self) -> None:
+        # Field evidence 2026-12-29: 'yarn' ships LL-Q1860 (eng)-Vealhurl-yarn.wav
+        # with a=Southern England — 16 chars, which crashed AudioClip validation.
+        wikitext = "{{audio|en|LL-Q1860 (eng)-Vealhurl-yarn.wav|a=Southern England}}"
+        assert parse_audio_templates(wikitext, EN) == {"gb": "LL-Q1860 (eng)-Vealhurl-yarn.wav"}
+
+    def test_unmappable_hint_degrades_to_en_not_crash(self) -> None:
+        wikitext = "{{audio|en|Speaker-world.ogg|a=Transylvanian Highlands}}"
+        assert parse_audio_templates(wikitext, EN) == {"en": "Speaker-world.ogg"}
+
     def test_locale_token_matching_is_not_substring(self) -> None:
         # 'Canada-word' must not read as a CA accent.
         wikitext = "{{audio|en|Canada-word.ogg}}"

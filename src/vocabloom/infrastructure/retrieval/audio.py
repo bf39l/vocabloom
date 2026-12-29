@@ -44,6 +44,35 @@ _PREFERRED_VARIANTS: tuple[str, ...] = ("uk", "us")
 _ACCENT_TOKENS: frozenset[str] = frozenset({"us", "gb", "uk", "au", "ca", "nz", "ie", "za", "in"})
 
 
+#: Descriptive a= hints mapped to display codes. Only unambiguous names; an
+#: unmappable hint degrades to "en" rather than crashing AudioClip validation
+#: (field evidence 2026-12-29: 'yarn' ships a=Southern England, 16 chars).
+_ACCENT_ALIASES: dict[str, str] = {
+    "southern england": "gb",
+    "england": "gb",
+    "britain": "gb",
+    "united kingdom": "gb",
+    "america": "us",
+    "united states": "us",
+}
+
+
+def normalize_variant(raw: str) -> str:
+    """Coerce any accent hint to a displayable code (<=8 chars, never empty).
+
+    Known locale tokens pass through; unambiguous descriptive aliases map to
+    their code; anything else becomes "en" — the clip still surfaces, labelled
+    honestly as plain English rather than failing validation.
+    """
+    low = raw.strip().lower()
+    if low in _ACCENT_TOKENS:
+        return low
+    mapped = _ACCENT_ALIASES.get(low)
+    if mapped is not None:
+        return mapped
+    return "en"
+
+
 def _derived_variant(filename: str) -> str:
     """Accent code from the filename's locale token, else empty.
 
@@ -80,11 +109,8 @@ def parse_audio_templates(wikitext: str, language: Language) -> dict[str, str]:
         # Filename locale token first; the a= field is only a hint; an English
         # recording with neither still surfaces as plain "en" (user decision
         # 2026-12-29: clearly state the derived accent, never drop it silently).
-        variant = (
-            _derived_variant(filename)
-            or next((f[2:].strip().lower() for f in fields[2:] if f.startswith("a=")), "")
-            or "en"
-        )
+        hint = next((f[2:] for f in fields[2:] if f.startswith("a=")), "")
+        variant = normalize_variant(_derived_variant(filename) or hint)
         found.setdefault(variant, filename.removeprefix("File:"))
     return found
 
@@ -199,7 +225,8 @@ class PronunciationAudioFetcher:
         license_short = _meta_text(meta, "LicenseShortName") or "unknown"
         artist = _meta_text(meta, "Artist")
         return AudioClip(
-            variant=variant,
+            # Defense in depth: no malformed hint can ever reach the model.
+            variant=normalize_variant(variant),
             filename=filename[:256],
             url=media_url[:512],
             license_short=license_short[:64],
