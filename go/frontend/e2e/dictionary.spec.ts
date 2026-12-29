@@ -167,7 +167,19 @@ test("pronounce control follows the Python consent flow", async ({ page }) => {
   // After consent is stored, a fresh result fetches in a single click (no prompt).
   await page.fill("#dictionary-input", "yarn");
   await page.press("#dictionary-input", "Enter");
+  // Hold the fetch open to prove the button shows a disabled busy state.
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Pronunciations = () => new Promise((resolve) => {
+      (window as unknown as { __resolveAudio: (v: unknown) => void }).__resolveAudio = resolve;
+    });
+  });
   await page.locator("#audio-clips button", { hasText: "Pronounce" }).click();
-  await expect(page.locator("#audio-clips .confirm-message")).toHaveCount(0);
+  const busy = page.locator("#audio-clips button", { hasText: "Fetching…" });
+  await expect(busy).toBeVisible();
+  await expect(busy).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { __resolveAudio: (v: unknown) => void }).__resolveAudio([
+    { variant: "us", ext: ".ogg", license_short: "CC BY-SA 4.0", artist: "Speaker", local_path: "/tmp/x.ogg" },
+  ]));
   await expect(page.locator("#audio-clips button", { hasText: "🔊 US" })).toBeVisible();
 });

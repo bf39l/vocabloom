@@ -327,7 +327,24 @@ async function fetchPronunciations(host: HTMLElement, headword: string, language
   }>>) | undefined;
   const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
   if (!listApi || !urlApi) return;
-  const clips = await listApi(headword, language);
+  // Busy state in the button itself (cache or network both take time): disabled
+  // "🔊 Fetching…" blocks repeated clicks (user request).
+  host.textContent = "";
+  const busy = el("button", "🔊 Fetching…") as HTMLButtonElement;
+  busy.disabled = true;
+  host.appendChild(busy);
+  let clips: Array<{ variant: string; ext: string; license_short?: string; artist?: string | null; local_path?: string | null }>;
+  try {
+    clips = await listApi(headword, language);
+  } catch (err) {
+    host.textContent = "";
+    const retry = el("button", "🔊 Pronounce") as HTMLButtonElement;
+    retry.title = `Fetch failed: ${String(err)}`;
+    retry.addEventListener("click", () => void fetchPronunciations(host, headword, language));
+    host.appendChild(retry);
+    lifecycleLog?.(`audio: Fetch failed (${String(err)})`);
+    return;
+  }
   host.textContent = "";
   if (clips.length === 0) {
     const none = el("button", "🔊 Pronounce") as HTMLButtonElement;

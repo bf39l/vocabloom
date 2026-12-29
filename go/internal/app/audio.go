@@ -110,6 +110,10 @@ func (c *PronunciationCoordinator) Pronunciations(_ context.Context, headword st
 		if err := os.WriteFile(path, data, 0o644); err != nil { //nolint:gosec // audio clip under user-data
 			return nil, err
 		}
+		// The fetcher resolves Commons metadata only: the cache row must carry the
+		// lookup's headword + language or ListAudioVariants never matches on replay.
+		clip.Headword = headword
+		clip.Language = string(language)
 		clip.SHA256 = hex.EncodeToString(sum[:])
 		clip.Ext = filepath.Ext(path)
 		if serr := c.store.SaveAudioClip(clip); serr != nil {

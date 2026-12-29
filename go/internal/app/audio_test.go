@@ -129,3 +129,32 @@ func TestPronunciationsUnavailableWithoutWiring(t *testing.T) {
 		t.Errorf("unwired coordinator must be honest empty: %v %+v", err, got)
 	}
 }
+
+func TestPronunciationsSecondCallUsesCache(t *testing.T) {
+	// Regression: the fetcher returns clips without Headword/Language, so the
+	// cache row was stored with empty keys and every call re-fetched.
+	dir := t.TempDir()
+	store := &fakeAudioStore{variants: map[string][]string{}, clips: map[string]domain.AudioClip{}}
+	fetcher := &fakeAudioFetcher{
+		clips:     []domain.AudioClip{{Variant: "us", Filename: "run-en-us.ogg"}},
+		downloads: map[string][]byte{"us": []byte("ogg")},
+	}
+	c := NewPronunciationCoordinator(fetcher, store, &RetrievalPolicy{Enabled: true}, dir)
+	first, err := c.Pronunciations(context.Background(), "run", domain.EN)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first call: %v %+v", err, first)
+	}
+	if fetcher.fetchCalls != 1 {
+		t.Fatalf("first call must fetch once: %d", fetcher.fetchCalls)
+	}
+	second, err := c.Pronunciations(context.Background(), "run", domain.EN)
+	if err != nil || len(second) != 1 {
+		t.Fatalf("second call: %v %+v", err, second)
+	}
+	if fetcher.fetchCalls != 1 {
+		t.Errorf("second call must replay from cache (no fetch): calls=%d", fetcher.fetchCalls)
+	}
+	if second[0].Headword != "run" || second[0].Language != "en" {
+		t.Errorf("stored clip must carry headword+language: %+v", second[0])
+	}
+}
