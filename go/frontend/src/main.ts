@@ -154,6 +154,10 @@ function provenanceFromResult(r: { status?: string; origins?: Array<{ kind?: str
   return label;
 }
 
+// Set by buildHistorySection: reloads the panel when it is currently expanded, so
+// new lookups/translations appear without collapsing it (user report).
+let historyRefreshSink: (() => void) | null = null;
+
 // Set by buildLookupPane: renders a stored history row back into the result frame.
 let historyShowSink: ((row: { kind: string; result_json: string }) => void) | null = null;
 
@@ -379,6 +383,7 @@ function buildLookupPane(): HTMLElement {
       setBusy("lookup", true);
       try {
         renderTranslateInto(await api(query, tSrc, tTgt), results);
+        historyRefreshSink?.();
       } catch (err) {
         renderLookup(null, String(err), results);
       } finally {
@@ -393,6 +398,7 @@ function buildLookupPane(): HTMLElement {
     setBusy("lookup", true);
     try {
       renderLookup(await api(query, src, tgt), null, results);
+      historyRefreshSink?.();
     } catch (err) {
       renderLookup(null, String(err), results);
     } finally {
@@ -649,6 +655,12 @@ function buildHistorySection(): HTMLElement {
     toggle.textContent = hidden ? "History ▾" : "History ▸";
     if (hidden) void reload();
   });
+
+  // Auto-refresh while expanded: any new history row (lookup/translation) is shown
+  // immediately (user report: panel stayed stale until toggled).
+  historyRefreshSink = () => {
+    if (body.style.display !== "none") void reload();
+  };
 
   body.appendChild(searchRow);
   body.appendChild(list);

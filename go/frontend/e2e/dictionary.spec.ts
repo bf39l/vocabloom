@@ -18,6 +18,7 @@ window.go = { main: { App: {
   AudioDataURL: async () => "data:audio/ogg;base64,b2dn",
   CancelLookup: async () => {},
   CancelTranslate: async () => {},
+  ListHistory: async () => (window.__history ?? []),
 } } };
 window.runtime = { EventsOn: (name, cb) => { window.__emitLog = cb; return () => {}; } };
 `;
@@ -115,6 +116,21 @@ test("lookup offers a Stop control while a lookup is in flight", async ({ page }
   await page.fill("#dictionary-input", "run");
   await page.press("#dictionary-input", "Enter");
   await expect(page.locator("#dictionary-page button:has-text('Stop')")).toBeVisible();
+});
+
+test("expanded history panel auto-updates after a lookup", async ({ page }) => {
+  await page.evaluate(() => { (window as unknown as { __history: unknown[] }).__history = []; });
+  await page.click("#history-page > button:has-text('History')"); // expand (empty)
+  await expect(page.locator("#history-list p")).toHaveCount(0);
+  // The store now records the lookup; the panel must refresh without collapsing.
+  await page.evaluate(() => {
+    (window as unknown as { __history: unknown[] }).__history = [
+      { id: 1, query: "run", kind: "lookup", status: "found", created_at_utc: "2026-12-30T01:02:00Z" },
+    ];
+  });
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#history-list p")).toContainText("[lookup] run [found]");
 });
 
 test("merged input smart-routes sentence-like text to translation", async ({ page }) => {
