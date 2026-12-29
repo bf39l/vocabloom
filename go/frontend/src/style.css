@@ -1,6 +1,124 @@
-/* Minimal CSS per user decision (2026-12-29): parity-only theming, no design system. */
-body { font-family: system-ui, sans-serif; margin: 2rem; }
-#status { color: #444; }
+/* Vocabloom frontend chrome — ported from the Qt implementation's explicit
+   palettes + flat stylesheet (ADR-0002, user decision 2026-12-27): hairline
+   borders, soft radii, one accent; BOTH themes forced explicitly so an OS-level
+   appearance never leaks in. Minimal by design: parity-only theming. */
+
+:root {
+  /* Light (GitHub-style paper white, cool greys, single blue accent). */
+  --window-bg: #f6f8fa;
+  --text-fg: #1f2328;
+  --base-bg: #ffffff;
+  --button-bg: #f6f8fa;
+  --border: #d0d7de;
+  --hover: #ebeff3;
+  --press: #dde2e7;
+  --muted: #656d76;
+  --accent: #0969da;
+  --divider: #b9c0c8;
+  --card-bg: #ffffff;
+  --thinking-bg: #f0f3f6;
+}
+
+[data-theme="dark"] {
+  /* Darcula-derived (ADR-0002): slate panels, editor-black inputs, muted blue. */
+  --window-bg: #3c3f41;
+  --text-fg: #bbbbbb;
+  --base-bg: #2b2b2b;
+  --button-bg: #4c5052;
+  --border: #565a5d;
+  --hover: #565a5d;
+  --press: #404446;
+  --muted: #8b9196;
+  --accent: #4b6eaf;
+  --divider: #71767a;
+  --card-bg: #323537;
+  --thinking-bg: #33373a;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 1rem;
+  background: var(--window-bg);
+  color: var(--text-fg);
+}
+
+/* Buttons: flat chrome with hairline border and one accent on focus. */
+button {
+  background: var(--button-bg);
+  color: var(--text-fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover { background: var(--hover); }
+button:active { background: var(--press); }
+button:focus { border-color: var(--accent); outline: none; }
+
+/* Inputs share the base surface; focus is an accent border, not a native ring. */
+input, textarea, select, pre {
+  background: var(--base-bg);
+  color: var(--text-fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--accent); outline: none; }
+::selection { background: var(--accent); color: #ffffff; }
+
+/* Tab bar: transparent tabs, muted labels; selected tab gets the accent underline. */
+#tab-bar { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+#tab-bar button {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 0;
+  padding: 6px 12px;
+}
+#tab-bar button:hover { background: transparent; color: var(--text-fg); }
+#tab-bar button.active {
+  color: var(--text-fg);
+  border-bottom: 2px solid var(--accent);
+}
+
+/* Section titles read as muted group-box strips. */
+h3 { color: var(--muted); font-size: 0.85rem; text-transform: none; margin: 14px 0 6px; }
+h2 { font-size: 1.05rem; margin: 8px 0; }
+
+/* Muted metadata lines (timestamps, notes). */
+.muted, #bookmark-status, #model-status { color: var(--muted); }
+
+/* Compose conversation cards + thinking panel backgrounds are explicit per theme
+   so panels never fall back to platform-native defaults. */
+#compose-conversation > div, #compose-conversation > p {
+  background: var(--card-bg);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+details pre { background: var(--thinking-bg); border-radius: 6px; }
+
+/* Process log panel. */
+#process-log { max-height: 240px; overflow-y: auto; font-size: 0.8rem; }
+
+/* Settings dialog surface mirrors the Qt settings window proportions (760×680). */
+#settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#settings-dialog {
+  width: min(760px, 92vw);
+  max-height: min(680px, 90vh);
+  overflow-y: auto;
+  background: var(--window-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+}
 
 /* An empty <pre> has zero height; keep the collapsed-then-expanded panel measurable. */
 #process-log { min-height: 1.2em; }

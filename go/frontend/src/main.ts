@@ -49,6 +49,30 @@ async function flashCopied(button: HTMLButtonElement): Promise<void> {
   }, 1200);
 }
 
+// -- theme (parity: BOTH selections forced explicitly, ADR-0002) -------------------
+
+let themeMode = "system";
+
+function applyTheme(mode: string): void {
+  const resolved =
+    mode === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+      : mode;
+  document.documentElement.dataset.theme = resolved;
+}
+
+async function loadTheme(): Promise<void> {
+  const get = app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined;
+  if (!get) return;
+  themeMode = await get("theme", "system");
+  applyTheme(themeMode);
+}
+
+// System mode tracks the OS appearance live (parity with styleHints().colorSchemeChanged).
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (themeMode === "system") applyTheme("system");
+});
+
 // -- tab bar ---------------------------------------------------------------------
 
 const TABS = ["Lookup", "Bookmark", "Compose"] as const;
@@ -522,7 +546,11 @@ function buildSettingsOverlay(): HTMLElement {
     if (!get) return;
     themeSelect.value = await get("theme", "system");
   }
-  themeSelect.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value));
+  themeSelect.addEventListener("change", () => {
+    themeMode = themeSelect.value;
+    applyTheme(themeMode); // live application, parity with the Qt settings window
+    void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value);
+  });
 
   // AI backend section (ADR-0001).
   const backendSelect = el("select") as HTMLSelectElement;
@@ -684,6 +712,7 @@ function main(): void {
   root.appendChild(log.panel);
 
   showTab(panes, "Lookup");
+  void loadTheme();
 }
 
 main();
