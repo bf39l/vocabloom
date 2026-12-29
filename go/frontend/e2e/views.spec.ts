@@ -9,6 +9,10 @@ window.go = { main: { App: {
   ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_path: ["Games"] }],
   RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
   CreateLabel: async (n, p) => { window.__calls.push(["CreateLabel", n, p]); return 3; },
+  ModelStatus: async (pid) => { window.__calls.push(["ModelStatus", pid]); return { state: "missing" }; },
+  VerifyModel: async (c, pid) => { window.__calls.push(["VerifyModel", pid]); return false; },
+  DownloadModel: async (c, pid) => { window.__calls.push(["DownloadModel", pid]); return "/tmp/m"; },
+  CancelModelDownload: async () => { window.__calls.push(["CancelModelDownload"]); },
   GetBackend: async () => ({ provider_type: "openai_compat", base_url: "", model: "" }),
   SetBackend: async (t2, b, m) => { window.__calls.push(["SetBackend", t2, b, m]); },
   SaveRemoteKey: async (t2, k) => { window.__calls.push(["SaveRemoteKey", t2, k]); },
@@ -55,4 +59,12 @@ test("settings backend section persists selection and key separately", async ({ 
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "backend_type" && c[2] === "anthropic")).toBe(true);
   expect(calls.some((c) => c[0] === "SaveRemoteKey" && c[1] === "anthropic" && c[2] === "sk-ant-test")).toBe(true);
+});
+
+test("model management section shows status and drives verify/download", async ({ page }) => {
+  await expect(page.locator("#model-status")).toContainText("Bundle model:");
+  await page.click("#settings-page button:has-text('Verify integrity')");
+  await page.click("#settings-page button:has-text('Download / repair')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "ModelStatus")).toBe(true);
 });

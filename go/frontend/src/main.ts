@@ -376,6 +376,30 @@ function buildSettingsView(root: HTMLElement): void {
   page.appendChild(themeSelect);
   page.appendChild(historyLabel);
   page.appendChild(historyToggle);
+  // Model management section: fast status label, verify + download with progress.
+  const modelStatus = el("p");
+  modelStatus.id = "model-status";
+  const progressBar = el("progress") as HTMLProgressElement;
+  progressBar.id = "model-progress";
+  progressBar.style.display = "none";
+  const verifyBtn = el("button", "Verify integrity");
+  const downloadBtn = el("button", "Download / repair");
+  const cancelBtn2 = el("button", "Cancel download");
+
+  async function refreshModelStatus(): Promise<void> {
+    const api = app()?.ModelStatus as ((p: string) => Promise<{ state: string }>) | undefined;
+    if (!api) return;
+    const view = await api("qwen3-4b-ud-q3kxl");
+    modelStatus.textContent = `Bundle model: ${view.state}`;
+  }
+
+  verifyBtn.addEventListener("click", () => void (app()?.VerifyModel as ((c: unknown, p: string) => Promise<boolean>) | undefined)?.(null, "qwen3-4b-ud-q3kxl"));
+  downloadBtn.addEventListener("click", () => {
+    progressBar.style.display = "";
+    void (app()?.DownloadModel as ((c: unknown, p: string) => Promise<string>) | undefined)?.(null, "qwen3-4b-ud-q3kxl");
+  });
+  cancelBtn2.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
+
   page.appendChild(el("h3", "AI backend"));
   page.appendChild(backendSelect);
   page.appendChild(baseUrlInput);
@@ -383,7 +407,21 @@ function buildSettingsView(root: HTMLElement): void {
   page.appendChild(keyInput);
   page.appendChild(saveBackend);
   page.appendChild(forgetKey);
+  page.appendChild(el("h3", "Bundle model"));
+  page.appendChild(modelStatus);
+  page.appendChild(verifyBtn);
+  page.appendChild(downloadBtn);
+  page.appendChild(cancelBtn2);
+  page.appendChild(progressBar);
+  window.runtime?.EventsOn("model-progress", (payload) => {
+    const p = payload as { done?: number; total?: number } | null;
+    if (p && typeof p.total === "number" && p.total > 0) {
+      progressBar.max = p.total;
+      progressBar.value = Math.min(p.done ?? 0, p.total);
+    }
+  });
   root.appendChild(page);
+  void refreshModelStatus();
   void load();
   void loadBackend();
 }
