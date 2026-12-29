@@ -114,7 +114,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
     return;
   }
   const r = view.result;
-  lookupHeadwordSink?.(r.headword, string(r.source_language ?? "en"));
+  lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
   host.appendChild(el("h2", `${r.headword}  [${r.status}]`));
   host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));

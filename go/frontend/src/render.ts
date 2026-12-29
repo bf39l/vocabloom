@@ -8,6 +8,7 @@ export interface Sense {
 export interface LookupResultView {
   query: string;
   headword: string;
+  source_language?: string;
   status: string;
   senses: Sense[];
   ipa?: string | null;
