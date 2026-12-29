@@ -128,6 +128,18 @@ function onRuntimeEvent(name: string, cb: (payload: unknown) => void): void {
   attach();
 }
 
+// Busy state drives Cancel visibility: the button only exists while an operation is
+// in flight (user decision — a permanent Cancel with nothing to cancel is noise).
+const busyOps = new Set<string>();
+const cancelButtons: Record<string, HTMLButtonElement> = {};
+function setBusy(op: string, on: boolean): void {
+  if (on) busyOps.add(op);
+  else busyOps.delete(op);
+  for (const [name, btn] of Object.entries(cancelButtons)) {
+    btn.style.display = busyOps.has(name) ? "" : "none";
+  }
+}
+
 // Lifecycle log sink: main() installs the routed process-log writer so view
 // handlers can append Qt-grammar lines (Submitted / Found / No-result / Cancelled)
 // without threading a reference through every builder.
@@ -312,10 +324,13 @@ function buildLookupPane(): HTMLElement {
       const api = app()?.Translate as ((t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
       if (!api) return renderLookup(null, "Backend not connected — build with wails to enable translation.", results);
       const [tSrc, tTgt] = hasHan(query) && src === "en" ? ["zh-Hans", "en"] : [src, tgt];
+      setBusy("lookup", true);
       try {
         renderTranslateInto(await api(query, tSrc, tTgt), results);
       } catch (err) {
         renderLookup(null, String(err), results);
+      } finally {
+        setBusy("lookup", false);
       }
       return;
     }
@@ -323,10 +338,13 @@ function buildLookupPane(): HTMLElement {
     results.appendChild(el("p", "Looking up…")); // progress lives in the result frame
     const api = app()?.Lookup as ((q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
+    setBusy("lookup", true);
     try {
       renderLookup(await api(query, src, tgt), null, results);
     } catch (err) {
       renderLookup(null, String(err), results);
+    } finally {
+      setBusy("lookup", false);
     }
   }
 
@@ -357,7 +375,9 @@ function buildLookupPane(): HTMLElement {
     currentHeadword = headword;
     currentLang = lang;
   };
-  const cancelBtn = el("button", "Cancel");
+  const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
+  cancelButtons.lookup = cancelBtn;
+  cancelBtn.style.display = "none"; // shown only while a lookup/translate is in flight
   cancelBtn.addEventListener("click", () => {
     lifecycleLog?.("dictionary: Cancelled lookup");
     void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
@@ -629,7 +649,9 @@ function buildComposePane(): HTMLElement {
     toneSelect.appendChild(opt);
   }
   const send = el("button", "Generate"); // Qt composer button label parity
-  const cancelBtn = el("button", "Cancel");
+  const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
+  cancelButtons.compose = cancelBtn;
+  cancelBtn.style.display = "none"; // shown only while a compose is in flight
   const conversation = el("div");
   conversation.id = "compose-conversation";
 
@@ -685,7 +707,10 @@ function buildComposePane(): HTMLElement {
       bubble.appendChild(el("p", "Backend not connected — build with wails to enable compose."));
       return;
     }
-    void api(text, toneSelect.value).then(
+    setBusy("compose", true);
+    void api(text, toneSelect.value)
+      .finally(() => setBusy("compose", false))
+      .then(
       (view) => {
         thinking.style.display = "";
         summary.textContent = "Thinking process";
