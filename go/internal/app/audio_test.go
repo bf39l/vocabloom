@@ -80,6 +80,9 @@ func TestPronunciationsCachedReplayIsZeroNetwork(t *testing.T) {
 	if len(got) != 1 || got[0].LocalPath == nil || *got[0].LocalPath != path {
 		t.Errorf("cached clip with local path wrong: %+v", got)
 	}
+	if !got[0].Cached {
+		t.Error("replay clip must be marked cached so the process log can say so")
+	}
 }
 
 func TestPronunciationsConsentGateBlocksEverything(t *testing.T) {

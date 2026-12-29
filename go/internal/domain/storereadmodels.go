@@ -53,6 +53,9 @@ type AudioClip struct {
 	// LocalPath is the on-disk clip location set by the coordinator after cache
 	// resolution; never persisted (the store keeps filename + dir convention).
 	LocalPath *string `json:"local_path,omitempty"`
+	// Cached is true when the clip came from the on-disk cache (zero network);
+	// transient, never persisted — the process log surfaces it honestly.
+	Cached bool `json:"cached,omitempty"`
 }
 
 // RewriteHistoryItem is one persistent compose-history row (plan §11 amendment).

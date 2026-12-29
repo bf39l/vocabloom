@@ -79,6 +79,7 @@ func (c *PronunciationCoordinator) Pronunciations(_ context.Context, headword st
 			if isFileLocal(path) {
 				clip := *stored
 				clip.LocalPath = &path
+				clip.Cached = true
 				clips = append(clips, clip)
 			}
 		}

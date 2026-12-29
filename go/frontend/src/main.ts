@@ -278,25 +278,38 @@ function renderPronounceButton(host: HTMLElement, headword: string, language: st
   host.textContent = "";
   const button = el("button", "🔊 Pronounce") as HTMLButtonElement;
   button.title = "Play or download pronunciation recordings (Wikimedia Commons)";
-  button.addEventListener("click", () => {
-    void (async () => {
-      // Consent gate (own setting, not coupled to web retrieval): the first click
-      // opens the Python-style Yes/No prompt (window.confirm is blocked in
-      // WKWebView); once consented, later clicks fetch directly.
-      const enabled = await ((app()?.AudioEnabled as (() => Promise<boolean>) | undefined)?.() ?? false);
-      if (!enabled) {
-        const confirmed = await showConfirmPrompt(
-          host,
-          `Fetch pronunciation recordings for "${headword}" from Wikimedia Commons? Recordings are cached on this device.`,
-        );
-        if (!confirmed) return;
-        await (app()?.SetAudioEnabled as ((v: boolean) => Promise<void>) | undefined)?.(true);
-        host.textContent = "";
-      }
-      await fetchPronunciations(host, headword, language);
-    })();
-  });
+  button.addEventListener("click", () => void onPronounceClick(host, headword, language));
   host.appendChild(button);
+}
+
+// Busy state renders synchronously in the button itself on click (cache hit or
+// network fetch alike), blocking repeat clicks; the process log records the task
+// (Python _run_pronunciations grammar: Started / Completed / No-result / Failed).
+async function onPronounceClick(host: HTMLElement, headword: string, language: string): Promise<void> {
+  const showBusy = (): HTMLButtonElement => {
+    host.textContent = "";
+    const busy = el("button", "🔊 Fetching…") as HTMLButtonElement;
+    busy.disabled = true;
+    host.appendChild(busy);
+    return busy;
+  };
+  showBusy();
+  // Consent gate (own setting, not coupled to web retrieval): first click opens
+  // the Python-style Yes/No prompt (window.confirm is blocked in WKWebView).
+  const enabled = await ((app()?.AudioEnabled as (() => Promise<boolean>) | undefined)?.() ?? false);
+  if (!enabled) {
+    const confirmed = await showConfirmPrompt(
+      host,
+      `Fetch pronunciation recordings for "${headword}" from Wikimedia Commons? Recordings are cached on this device.`,
+    );
+    if (!confirmed) {
+      renderPronounceButton(host, headword, language);
+      return;
+    }
+    await (app()?.SetAudioEnabled as ((v: boolean) => Promise<void>) | undefined)?.(true);
+    showBusy();
+  }
+  await fetchPronunciations(host, headword, language);
 }
 
 // Inline Yes/No confirmation replacing the native modal (Python QMessageBox.question
@@ -323,26 +336,28 @@ function showConfirmPrompt(host: HTMLElement, message: string): Promise<boolean>
 // disabled Pronounce when no recordings were found.
 async function fetchPronunciations(host: HTMLElement, headword: string, language: string): Promise<void> {
   const listApi = app()?.Pronunciations as ((h: string, l: string) => Promise<Array<{
-    variant: string; ext: string; license_short?: string; artist?: string | null; local_path?: string | null;
+    variant: string; ext: string; license_short?: string; artist?: string | null; local_path?: string | null; cached?: boolean;
   }>>) | undefined;
   const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
   if (!listApi || !urlApi) return;
-  // Busy state in the button itself (cache or network both take time): disabled
-  // "🔊 Fetching…" blocks repeated clicks (user request).
-  host.textContent = "";
-  const busy = el("button", "🔊 Fetching…") as HTMLButtonElement;
-  busy.disabled = true;
-  host.appendChild(busy);
-  let clips: Array<{ variant: string; ext: string; license_short?: string; artist?: string | null; local_path?: string | null }>;
+  lifecycleLog?.(`dictionary: Started pronunciation fetch for '${headword}'`);
+  const showBusy = (): void => {
+    host.textContent = "";
+    const busy = el("button", "🔊 Fetching…") as HTMLButtonElement;
+    busy.disabled = true;
+    host.appendChild(busy);
+  };
+  showBusy();
+  let clips: Array<{ variant: string; ext: string; license_short?: string; artist?: string | null; local_path?: string | null; cached?: boolean }>;
   try {
     clips = await listApi(headword, language);
   } catch (err) {
     host.textContent = "";
     const retry = el("button", "🔊 Pronounce") as HTMLButtonElement;
     retry.title = `Fetch failed: ${String(err)}`;
-    retry.addEventListener("click", () => void fetchPronunciations(host, headword, language));
+    retry.addEventListener("click", () => void onPronounceClick(host, headword, language));
     host.appendChild(retry);
-    lifecycleLog?.(`audio: Fetch failed (${String(err)})`);
+    lifecycleLog?.(`dictionary: Failed pronunciation fetch for '${headword}' (${String(err)})`);
     return;
   }
   host.textContent = "";
@@ -351,8 +366,12 @@ async function fetchPronunciations(host: HTMLElement, headword: string, language
     none.disabled = true;
     none.title = "No pronunciation recordings found for this word";
     host.appendChild(none);
+    lifecycleLog?.(`dictionary: No-result recordings for '${headword}'`);
     return;
   }
+  const variants = clips.map((c) => c.variant.toUpperCase()).join(", ");
+  const fromCache = clips.every((c) => c.cached === true);
+  lifecycleLog?.(`dictionary: Completed pronunciation for '${headword}' (${variants}${fromCache ? " · cached" : ""})`);
   for (const clip of clips) {
     const button = el("button", `🔊 ${clip.variant.toUpperCase()}`) as HTMLButtonElement;
     button.title = `${clip.license_short ?? "Wikimedia Commons"} — Wikimedia Commons recording by ${clip.artist ?? "unknown speaker"}`;

@@ -164,6 +164,9 @@ test("pronounce control follows the Python consent flow", async ({ page }) => {
   await expect(page.locator("#audio-clips button", { hasText: "🔊 US" })).toBeVisible();
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetAudioEnabled" && c[1] === true)).toBe(true);
+  // The fetch task lands in the Lookup process log (Started + Completed).
+  await expect(page.locator("#process-log-lookup")).toContainText("Started pronunciation fetch for 'run'");
+  await expect(page.locator("#process-log-lookup")).toContainText("Completed pronunciation for 'run' (US");
   // After consent is stored, a fresh result fetches in a single click (no prompt).
   await page.fill("#dictionary-input", "yarn");
   await page.press("#dictionary-input", "Enter");
