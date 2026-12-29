@@ -59,6 +59,22 @@ function el(tag: string, text?: string): HTMLElement {
   return node;
 }
 
+// Transient indicator for actions that close a dialog (e.g. Settings Cancel):
+// the footer status disappears with the dialog, so surface the outcome globally.
+let toastTimer: number | undefined;
+function showToast(text: string): void {
+  let toast = document.getElementById("app-toast");
+  if (!toast) {
+    toast = el("div");
+    toast.id = "app-toast";
+    document.body.appendChild(toast);
+  }
+  toast.textContent = text;
+  toast.classList.add("show");
+  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast?.classList.remove("show"), 2000);
+}
+
 async function flashCopied(button: HTMLButtonElement): Promise<void> {
   const original = button.textContent ?? "";
   button.textContent = "Copied";
@@ -2043,15 +2059,18 @@ function buildSettingsOverlay(): HTMLElement {
     if (!savedForm) return;
     applyForm(savedForm);
     keyInput.value = "";
-    refreshDirty({ text: "Changes discarded", kind: "warn" });
+    overlay.style.display = "none";
+    showToast("Settings changes discarded");
   });
 
   closeBtn.addEventListener("click", () => {
-    if (savedForm && isDirty()) {
+    const discarding = savedForm !== null && isDirty();
+    if (discarding && savedForm) {
       applyForm(savedForm);
       keyInput.value = "";
     }
     overlay.style.display = "none";
+    if (discarding) showToast("Settings changes discarded");
   });
 
   settingsReload = () => {

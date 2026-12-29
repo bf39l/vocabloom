@@ -21,8 +21,8 @@ window.go = { main: { App: {
   SaveRemoteConfig: async (t2, b, m) => { window.__calls.push(["SaveRemoteConfig", t2, b, m]); window.__ptype = t2; window.__model = m; },
   SaveRemoteKey: async (t2, k) => { window.__calls.push(["SaveRemoteKey", t2, k]); },
   ForgetRemoteKey: async (t2) => { window.__calls.push(["ForgetRemoteKey", t2]); },
-  GetSetting: async (k, d) => ({ theme: "dark", history_enabled: "1" }[k] ?? d),
-  SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); },
+  GetSetting: async (k, d) => ((window.__settings ??= { theme: "dark", history_enabled: "1" })[k] ?? d),
+  SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); (window.__settings ??= { theme: "dark", history_enabled: "1" })[k] = v; },
 } } };
 window.runtime = { EventsOn: () => () => {} };
 `;
@@ -84,14 +84,16 @@ test("settings view stages theme changes until Save and reports status", async (
   await expect(page.locator("#settings-status")).toContainText("Settings saved");
   calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "light")).toBe(true);
-  // Cancel reverts staged changes and shows a clear indicator.
+  // Cancel reverts staged changes, closes the dialog and shows a toast indicator.
   await page.selectOption("#theme-select", "system");
   await expect(page.locator("#settings-status")).toContainText("Unsaved changes");
   await page.click("#settings-cancel");
-  await expect(page.locator("#theme-select")).toHaveValue("light");
-  await expect(page.locator("#settings-status")).toContainText("Changes discarded");
+  await expect(page.locator("#settings-overlay")).toBeHidden();
+  await expect(page.locator("#app-toast")).toContainText("Settings changes discarded");
   calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "system")).toBe(false);
+  await openSettings(page);
+  await expect(page.locator("#theme-select")).toHaveValue("light");
 });
 
 test("settings close is a cross button and discards unsaved edits", async ({ page }) => {
