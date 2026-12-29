@@ -9,6 +9,10 @@ window.go = { main: { App: {
   ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_path: ["Games"] }],
   RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
   CreateLabel: async (n, p) => { window.__calls.push(["CreateLabel", n, p]); return 3; },
+  GetBackend: async () => ({ provider_type: "openai_compat", base_url: "", model: "" }),
+  SetBackend: async (t2, b, m) => { window.__calls.push(["SetBackend", t2, b, m]); },
+  SaveRemoteKey: async (t2, k) => { window.__calls.push(["SaveRemoteKey", t2, k]); },
+  ForgetRemoteKey: async (t2) => { window.__calls.push(["ForgetRemoteKey", t2]); },
   GetSetting: async (k, d) => ({ theme: "dark", history_enabled: "1" }[k] ?? d),
   SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); },
 } } };
@@ -40,4 +44,15 @@ test("settings view loads persisted theme and persists changes", async ({ page }
   await page.selectOption("#theme-select", "light");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "light")).toBe(true);
+});
+
+test("settings backend section persists selection and key separately", async ({ page }) => {
+  await expect(page.locator("#backend-select")).toHaveValue("openai_compat");
+  await page.selectOption("#backend-select", "anthropic");
+  await page.fill("#backend-model", "claude-x");
+  await page.fill("#backend-api-key", "sk-ant-test");
+  await page.click("#settings-page button:has-text('Save backend')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "backend_type" && c[2] === "anthropic")).toBe(true);
+  expect(calls.some((c) => c[0] === "SaveRemoteKey" && c[1] === "anthropic" && c[2] === "sk-ant-test")).toBe(true);
 });

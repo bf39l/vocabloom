@@ -331,11 +331,61 @@ function buildSettingsView(root: HTMLElement): void {
   themeSelect.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value));
   historyToggle.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("history_enabled", historyToggle.checked ? "1" : "0"));
 
+  // AI backend section (ADR-0001): selection persists in settings; the API key
+  // lives only in the owner-only keystore via dedicated bindings.
+  const backendSelect = el("select") as HTMLSelectElement;
+  backendSelect.id = "backend-select";
+  for (const [value, label] of [["openai_compat", "OpenAI-compatible"], ["anthropic", "Anthropic"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
+    backendSelect.appendChild(opt);
+  }
+  const baseUrlInput = el("input") as HTMLInputElement;
+  baseUrlInput.id = "backend-base-url";
+  baseUrlInput.placeholder = "Base URL (optional override)…";
+  const modelInput = el("input") as HTMLInputElement;
+  modelInput.id = "backend-model";
+  modelInput.placeholder = "Model name…";
+  const keyInput = el("input") as HTMLInputElement;
+  keyInput.id = "backend-api-key";
+  keyInput.type = "password";
+  keyInput.placeholder = "API key (stored owner-only)…";
+  const saveBackend = el("button", "Save backend");
+  const forgetKey = el("button", "Forget API key");
+
+  async function loadBackend(): Promise<void> {
+    const get = app()?.GetBackend as (() => Promise<{ provider_type: string; base_url: string; model: string }>) | undefined;
+    if (!get) return;
+    const view = await get();
+    backendSelect.value = view.provider_type || "openai_compat";
+    baseUrlInput.value = view.base_url ?? "";
+    modelInput.value = view.model ?? "";
+  }
+
+  saveBackend.addEventListener("click", () => {
+    void (app()?.SetBackend as ((t: string, b: string, m: string) => Promise<void>) | undefined)?.(
+      backendSelect.value, baseUrlInput.value.trim(), modelInput.value.trim());
+    const key = keyInput.value;
+    if (key !== "") {
+      void (app()?.SaveRemoteKey as ((t: string, k: string) => Promise<void>) | undefined)?.(backendSelect.value, key);
+      keyInput.value = "";
+    }
+  });
+  forgetKey.addEventListener("click", () => void (app()?.ForgetRemoteKey as ((t: string) => Promise<void>) | undefined)?.(backendSelect.value));
+
   page.appendChild(themeSelect);
   page.appendChild(historyLabel);
   page.appendChild(historyToggle);
+  page.appendChild(el("h3", "AI backend"));
+  page.appendChild(backendSelect);
+  page.appendChild(baseUrlInput);
+  page.appendChild(modelInput);
+  page.appendChild(keyInput);
+  page.appendChild(saveBackend);
+  page.appendChild(forgetKey);
   root.appendChild(page);
   void load();
+  void loadBackend();
 }
 
 function main(): void {
