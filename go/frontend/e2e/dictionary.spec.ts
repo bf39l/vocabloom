@@ -254,6 +254,20 @@ test("Clear empties lookup input/output and discards in-flight results", async (
   expect(await page.locator("#dictionary-results").evaluate((el) => el.textContent)).toBe("");
 });
 
+test("Pronounce reacts on the initial pointer press, not only after focus", async ({ page }) => {
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  const pronounce = page.locator("#audio-clips button", { hasText: "Pronounce" });
+  await expect(pronounce).toBeVisible();
+  const box = await pronounce.boundingBox();
+  if (!box) throw new Error("no pronounce bounding box");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // The first press already replaces the button with the consent prompt.
+  await expect(page.locator("#audio-clips .confirm-message")).toBeVisible();
+  await page.mouse.up();
+});
+
 test("resolving examples does not swallow the first Pronounce click", async ({ page }) => {
   await page.evaluate(() => {
     const a = window.go!.main!.App as Record<string, unknown>;

@@ -313,13 +313,31 @@ function renderTranslateInto(view: TranslateView | null, host: HTMLElement): voi
   host.appendChild(footer);
 }
 
+// First physical press must start the fetch (user report: click sometimes only
+// focused the button). pointerdown fires on the initial press; click remains for
+// keyboard activation. A per-button guard prevents double starts.
+function wirePronounceButton(button: HTMLButtonElement, host: HTMLElement, headword: string, language: string): void {
+  let started = false;
+  const start = (event?: Event): void => {
+    if (event && event.type === "pointerdown") {
+      const pointer = event as PointerEvent;
+      if (pointer.button !== 0) return;
+    }
+    if (started) return;
+    started = true;
+    void onPronounceClick(host, headword, language);
+  };
+  button.addEventListener("pointerdown", start);
+  button.addEventListener("click", start);
+}
+
 // Python _render_pronounce_button: single speaker button, consent prompt on click.
 function renderPronounceButton(host: HTMLElement, headword: string, language: string): void {
   if (!app()?.Pronunciations) return; // demo/storage-less: honest nothing
   host.textContent = "";
   const button = el("button", "🔊 Pronounce") as HTMLButtonElement;
   button.title = "Play or download pronunciation recordings (Wikimedia Commons)";
-  button.addEventListener("click", () => void onPronounceClick(host, headword, language));
+  wirePronounceButton(button, host, headword, language);
   host.appendChild(button);
 }
 
@@ -396,7 +414,7 @@ async function fetchPronunciations(host: HTMLElement, headword: string, language
     host.textContent = "";
     const retry = el("button", "🔊 Pronounce") as HTMLButtonElement;
     retry.title = `Fetch failed: ${String(err)}`;
-    retry.addEventListener("click", () => void onPronounceClick(host, headword, language));
+    wirePronounceButton(retry, host, headword, language);
     host.appendChild(retry);
     lifecycleLog?.(`dictionary: Failed pronunciation fetch for '${headword}' (${String(err)})`);
     return;
