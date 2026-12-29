@@ -18,39 +18,25 @@ func newRepo(t *testing.T) *AppStateRepository {
 	return repo
 }
 
-func TestSettingsRoundTripAndHistoryToggleGate(t *testing.T) {
+func TestSettingsRoundTripAndHistoryAlwaysSaved(t *testing.T) {
 	repo := newRepo(t)
 	ctx := context.Background()
 
 	if v, _ := repo.GetSetting("missing", "fallback"); v != "fallback" {
 		t.Errorf("default not returned: %q", v)
 	}
+	// Legacy history_enabled=0 must not suppress saving (user decision 2026-12-30:
+	// we always save history; the toggle was removed).
 	if err := repo.SetSetting("history_enabled", "0"); err != nil {
 		t.Fatalf("set setting: %v", err)
 	}
-	enabled, _ := repo.HistoryEnabled()
-	if enabled {
-		t.Fatal("toggle off must disable history")
-	}
-
 	rec := domain.HistoryRecord{Query: "q", Title: "t", Kind: "lookup", Status: domain.StatusFound, ResultJSON: "{}"}
 	if err := repo.RecordHistory(ctx, rec); err != nil {
-		t.Fatalf("record while disabled: %v", err)
+		t.Fatalf("record history: %v", err)
 	}
 	items, _ := repo.ListHistory(50, nil, "")
-	if len(items) != 0 {
-		t.Fatal("disabled storage must record nothing (§12)")
-	}
-
-	if err := repo.SetSetting("history_enabled", "1"); err != nil {
-		t.Fatalf("set setting: %v", err)
-	}
-	if err := repo.RecordHistory(ctx, rec); err != nil {
-		t.Fatalf("record while enabled: %v", err)
-	}
-	items, _ = repo.ListHistory(50, nil, "")
 	if len(items) != 1 || items[0].Query != "q" {
-		t.Errorf("enabled storage must record: %+v", items)
+		t.Errorf("history must always record: %+v", items)
 	}
 }
 

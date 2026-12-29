@@ -80,7 +80,7 @@ Last updated 2026-12-30 after the Python↔Go parity audit (commit series after 
 
 | Behaviour | Python source | Go counterpart | Verification | Status |
 |---|---|---|---|---|
-| Save lookup history toggle (persists history_enabled, live store gating) | `ui/main_window._history_checkbox` | Lookup-tab checkbox + `SetSetting("history_enabled")` | E2E `Save lookup history toggle persists history_enabled`; store tests | done |
+| History always saved (no storage toggle in Go; legacy history_enabled setting ignored) | `ui/main_window._history_checkbox` (legacy) | `AppStateRepository.RecordHistory` always writes | Store test `TestSettingsRoundTripAndHistoryAlwaysSaved` | done (user decision 2026-12-30 supersedes Python checkbox) |
 | Translation script guard both directions + Adjusted log | `resolve_direction`, `_submit_translation` | `resolveDirection` + runSearch logging | E2E direction auto-swap test | done |
 | Translation Stop cancels the translation (not lookup) + Cancelled state | `_on_cancel_translation` | Stop dispatch `CancelTranslate` + search-sequence guard | E2E translation Stop test | done |
 | Translation caveat, Note-before-translation order, Copy payload | `format_translation_result`, `_on_copy_result` | `renderTranslateInto` + copy lines | E2E auto-swap/note/caveat/copy test | done |
@@ -123,6 +123,7 @@ Generate/Cancel/Clear history; settings dialog surface with ⌘, native menu act
 appearance + retrieval consent + AI backend + bundle model sections.
 
 Known remaining gaps (honest list):
+0. History has no "Save lookup history" checkbox in Go — history is always saved (user decision 2026-12-30; legacy `history_enabled=0` is ignored).
 1. Settings is an overlay dialog, not a native second window (webview constraint).
 2. Settings uses the user-requested staged Save/Cancel/Esc + cross-close flow with a
    toast/status indicator instead of Python's immediate auto-save controls.

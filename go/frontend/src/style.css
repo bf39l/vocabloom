@@ -90,7 +90,6 @@ textarea { font-family: inherit; }
 .compose-handle:hover, .compose-handle:active { background: var(--accent); }
 .compose-composer { display: flex; flex-direction: column; min-height: 96px; flex: none; padding-top: 4px; }
 #compose-input { resize: none; flex: 1 1 auto; min-height: 72px; width: 100%; box-sizing: border-box; }
-.history-toggle-row { margin: 4px 0; }
 /* Pane toggles stretch full width like Qt's layout-stretched buttons. */
 .pane-toggle { width: 100%; }
 

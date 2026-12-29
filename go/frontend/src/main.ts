@@ -881,25 +881,7 @@ function buildLookupPane(): HTMLElement {
   page.appendChild(results);
   page.appendChild(actionRow);
   page.appendChild(statusLine);
-  const historyRow = el("div");
-  historyRow.className = "settings-check-row history-toggle-row";
-  const historyToggle = el("input") as HTMLInputElement;
-  historyToggle.id = "history-toggle";
-  historyToggle.type = "checkbox";
-  historyToggle.checked = true;
-  const historyToggleLabel = el("label", "Save lookup history") as HTMLLabelElement;
-  historyToggleLabel.htmlFor = "history-toggle";
-  historyRow.appendChild(historyToggle);
-  historyRow.appendChild(historyToggleLabel);
-  page.appendChild(historyRow);
-  void (app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined)?.("history_enabled", "1").then((v) => {
-    historyToggle.checked = v !== "0";
-  });
-  historyToggle.addEventListener("change", () => {
-    void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.(
-      "history_enabled", historyToggle.checked ? "1" : "0");
-    lifecycleLog?.(`settings: ${historyToggle.checked ? "Enabled" : "Disabled"} history saving`);
-  });
+  // History is always saved (user decision 2026-12-30): no storage toggle.
   page.appendChild(buildHistorySection());
   const lookupLog = buildProcessLog("lookup");
   lookupLog.mount(page);

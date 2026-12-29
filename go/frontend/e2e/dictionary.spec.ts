@@ -21,8 +21,6 @@ window.go = { main: { App: {
   CancelLookup: async () => {},
   CancelTranslate: async () => {},
   Examples: async () => [],
-  GetSetting: async (k, d) => (k === "history_enabled" ? (window.__historyEnabled ?? "1") : d),
-  SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); if (k === "history_enabled") window.__historyEnabled = v; },
   ListHistory: async () => (window.__history ?? []),
 } } };
 window.runtime = { EventsOn: (name, cb) => { window.__emitLog = cb; return () => {}; } };
@@ -413,12 +411,4 @@ test("failed lookup logs failure and disables Bookmark; not_found also disables 
   await page.press("#dictionary-input", "Enter");
   await expect(page.locator("#dictionary-results h2")).toHaveText("zzz");
   await expect(page.locator("#dictionary-page button:has-text('Bookmark')")).toBeDisabled();
-});
-
-test("Save lookup history toggle persists history_enabled", async ({ page }) => {
-  const toggle = page.locator("#history-toggle");
-  await expect(toggle).toBeChecked();
-  await toggle.uncheck();
-  const calls = await page.evaluate(() => window.__calls);
-  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "history_enabled" && c[2] === "0")).toBe(true);
 });

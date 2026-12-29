@@ -81,23 +81,11 @@ func (r *AppStateRepository) SetSetting(key, value string) error {
 	return err
 }
 
-// HistoryEnabled is the §12 user control; enabled by default.
-func (r *AppStateRepository) HistoryEnabled() (bool, error) {
-	v, err := r.GetSetting("history_enabled", "1")
-	if err != nil {
-		return false, err
-	}
-	return v == "1", nil
-}
-
 // -- history --------------------------------------------------------------------
 
-// RecordHistory stores one COMPLETED result; no-op when history is disabled (§12).
+// RecordHistory stores one COMPLETED result. History is always saved (user
+// decision 2026-12-30); the legacy history_enabled setting is ignored.
 func (r *AppStateRepository) RecordHistory(_ context.Context, rec domain.HistoryRecord) error {
-	enabled, err := r.HistoryEnabled()
-	if err != nil || !enabled {
-		return err
-	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
