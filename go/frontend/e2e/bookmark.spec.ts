@@ -53,7 +53,7 @@ test("New label… opens the inline editor and OK creates the label", async ({ p
   expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel" && (x as unknown[])[2] === null)).toBe(true);
   await expect(page.locator("#label-editor input")).toBeHidden();
   // Label lifecycle lines land in the Bookmark process log (user request).
-  await expect(page.locator("#process-log-bookmark")).toContainText("Created label 'Words'");
+  await expect(page.locator("#process-log-bookmark")).toContainText("Created label 'Words' (Bookmark (root) - Words)");
 });
 
 test("Rename label logs to the Bookmark process log", async ({ page }) => {
@@ -61,7 +61,7 @@ test("Rename label logs to the Bookmark process log", async ({ page }) => {
   await page.click("#favourites-page button:has-text('Rename')");
   await page.fill("#label-editor input", "Board games");
   await page.click("#label-editor button:has-text('OK')");
-  await expect(page.locator("#process-log-bookmark")).toContainText("Renamed label to 'Board games'");
+  await expect(page.locator("#process-log-bookmark")).toContainText("Renamed label 'Games' to 'Board games' (Bookmark (root) - Games)");
 });
 
 test("Cancel hides the inline editor without calling anything", async ({ page }) => {
@@ -103,7 +103,7 @@ test("Delete on a selected label is two-step armed then reaches the binding", as
   await page.click("#favourites-page button:has-text('Confirm delete')");
   c = await calls(page);
   expect(c.some((x: CallLog[number]) => x[0] === "DeleteLabel" && x[1] === 1)).toBe(true);
-  await expect(page.locator("#process-log-bookmark")).toContainText("Deleted label");
+  await expect(page.locator("#process-log-bookmark")).toContainText("Deleted label 'Games' (Bookmark (root) - Games)");
 });
 
 test("Export and Import use the dialog paths and report status", async ({ page }) => {

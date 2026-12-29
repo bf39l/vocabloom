@@ -338,7 +338,6 @@ func (a *App) CreateLabel(name string, parentID *int) (int, error) {
 	if a.Favs == nil || name == "" {
 		return 0, nil
 	}
-	a.logLine("bookmark: label " + name)
 	return a.Favs.CreateLabel(name, parentID)
 }
 
@@ -348,7 +347,6 @@ func (a *App) RenameLabel(id int, name string) error {
 	if a.Favs == nil || id <= 0 {
 		return nil
 	}
-	a.logLine("bookmark: renamed " + name)
 	return a.Favs.RenameLabel(id, name)
 }
 
@@ -365,7 +363,6 @@ func (a *App) DeleteLabel(id int) error {
 	if a.Favs == nil {
 		return nil
 	}
-	a.logLine("bookmark: deleted label")
 	return a.Favs.DeleteLabel(id)
 }
 

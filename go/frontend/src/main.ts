@@ -681,6 +681,21 @@ function buildBookmarkPane(): HTMLElement {
     return api ? await api() : [];
   }
 
+  // Full label path from the root bucket ("Bookmark (root) - abc - xxx") — used
+  // in process-log lines so label lifecycle entries are traceable (user request).
+  function labelPath(labels: FavLabel[], id: number): string {
+    const byId = new Map(labels.map((l) => [l.id, l]));
+    const names: string[] = [];
+    const seen = new Set<number>();
+    let cur = byId.get(id);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      names.unshift(cur.name);
+      cur = cur.parent_id != null ? byId.get(cur.parent_id) : undefined;
+    }
+    return ["Bookmark (root)", ...names].join(" - ");
+  }
+
   async function reloadTree(): Promise<void> {
     const labels = await loadLabels();
     tree.textContent = "";
@@ -722,14 +737,23 @@ function buildBookmarkPane(): HTMLElement {
       editorBox.style.display = "none";
       status.textContent = ""; // clear the "New label under …" hint (user request)
       if (editorMode === "create") {
-        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, selectedLabelId).then(() => {
-          lifecycleLog?.(`bookmark: Created label '${name}'`);
+        const parent = selectedLabelId;
+        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, parent).then(() => {
+          void loadLabels().then((labels) => {
+            const parentPath = parent === null ? "Bookmark (root)" : labelPath(labels, parent);
+            lifecycleLog?.(`bookmark: Created label '${name}' (${parentPath} - ${name})`);
+          });
           void reloadTree();
         });
       } else if (editorMode === "rename" && selectedLabelId !== null) {
-        void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name).then(() => {
-          lifecycleLog?.(`bookmark: Renamed label to '${name}'`);
-          void reloadTree();
+        const targetId = selectedLabelId;
+        void loadLabels().then((labels) => {
+          const oldName = labels.find((l) => l.id === targetId)?.name ?? "?";
+          const path = labelPath(labels, targetId);
+          void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(targetId, name).then(() => {
+            lifecycleLog?.(`bookmark: Renamed label '${oldName}' to '${name}' (${path})`);
+            void reloadTree();
+          });
         });
       } else if (editorMode === "move" && selectedItem !== null) {
         const item = selectedItem; // narrow before the async closure
@@ -804,10 +828,15 @@ function buildBookmarkPane(): HTMLElement {
       window.clearTimeout(deleteTimer);
       deleteArmed = false;
       deleteLabelBtn.textContent = "Delete";
-      void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(selectedLabelId).then(() => {
-        lifecycleLog?.("bookmark: Deleted label");
-        selectedLabelId = null;
-        void reloadTree();
+      const targetId = selectedLabelId;
+      void loadLabels().then((labels) => {
+        const name = labels.find((l) => l.id === targetId)?.name ?? "?";
+        const path = labelPath(labels, targetId);
+        void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(targetId).then(() => {
+          lifecycleLog?.(`bookmark: Deleted label '${name}' (${path})`);
+          selectedLabelId = null;
+          void reloadTree();
+        });
       });
     });
     labelRow.appendChild(newLabelBtn);
