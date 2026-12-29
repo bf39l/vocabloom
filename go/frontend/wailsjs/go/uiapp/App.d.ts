@@ -15,6 +15,10 @@ export function CancelModelDownload():Promise<void>;
 
 export function CancelTranslate():Promise<void>;
 
+export function ChooseExportPath():Promise<string>;
+
+export function ChooseImportPath():Promise<string>;
+
 export function ClearHistory(arg1:any):Promise<void>;
 
 export function ClearRewriteHistory():Promise<void>;
@@ -72,6 +76,8 @@ export function SetBackend(arg1:string):Promise<void>;
 export function SetEmitter(arg1:any):Promise<void>;
 
 export function SetEventEmitter(arg1:any):Promise<void>;
+
+export function SetFileDialogs(arg1:any,arg2:any):Promise<void>;
 
 export function SetSetting(arg1:string,arg2:string):Promise<void>;
 

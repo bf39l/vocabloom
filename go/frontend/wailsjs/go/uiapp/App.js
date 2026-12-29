@@ -26,6 +26,14 @@ export function CancelTranslate() {
   return window['go']['uiapp']['App']['CancelTranslate']();
 }
 
+export function ChooseExportPath() {
+  return window['go']['uiapp']['App']['ChooseExportPath']();
+}
+
+export function ChooseImportPath() {
+  return window['go']['uiapp']['App']['ChooseImportPath']();
+}
+
 export function ClearHistory(arg1) {
   return window['go']['uiapp']['App']['ClearHistory'](arg1);
 }
@@ -140,6 +148,10 @@ export function SetEmitter(arg1) {
 
 export function SetEventEmitter(arg1) {
   return window['go']['uiapp']['App']['SetEventEmitter'](arg1);
+}
+
+export function SetFileDialogs(arg1, arg2) {
+  return window['go']['uiapp']['App']['SetFileDialogs'](arg1, arg2);
 }
 
 export function SetSetting(arg1, arg2) {

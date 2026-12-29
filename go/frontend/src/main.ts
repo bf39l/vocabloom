@@ -720,6 +720,7 @@ function buildBookmarkPane(): HTMLElement {
       const name = editorInput.value.trim();
       if (name === "") return;
       editorBox.style.display = "none";
+      status.textContent = ""; // clear the "New label under …" hint (user request)
       if (editorMode === "create") {
         void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, selectedLabelId).then(() => void reloadTree());
       } else if (editorMode === "rename" && selectedLabelId !== null) {
@@ -738,6 +739,7 @@ function buildBookmarkPane(): HTMLElement {
     });
     cancelBtn.addEventListener("click", () => {
       editorBox.style.display = "none";
+      status.textContent = ""; // clear the "New label under …" hint (user request)
     });
     const editorRow = el("div");
     editorRow.className = "row-flex";

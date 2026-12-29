@@ -42,8 +42,11 @@ function calls(page: import("@playwright/test").Page): Promise<CallLog> {
 test("New label… opens the inline editor and OK creates the label", async ({ page }) => {
   await page.click("#favourites-page button:has-text('New label')");
   await expect(page.locator("#label-editor input")).toBeVisible();
+  // Hint names the nested parent target; clears after the editor closes.
+  await expect(page.locator("#bookmark-status")).toContainText("New label under");
   await page.fill("#label-editor input", "Words");
   await page.click("#label-editor button:has-text('OK')");
+  await expect(page.locator("#bookmark-status")).toHaveText("");
   const c = await calls(page);
   expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel" && x[1] === "Words")).toBe(true);
   // Root bucket selected → parent null.
@@ -53,8 +56,10 @@ test("New label… opens the inline editor and OK creates the label", async ({ p
 
 test("Cancel hides the inline editor without calling anything", async ({ page }) => {
   await page.click("#favourites-page button:has-text('New label')");
+  await expect(page.locator("#bookmark-status")).toContainText("New label under");
   await page.click("#label-editor button:has-text('Cancel')");
   await expect(page.locator("#label-editor input")).toBeHidden();
+  await expect(page.locator("#bookmark-status")).toHaveText("");
   const c = await calls(page);
   expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel")).toBe(false);
 });
