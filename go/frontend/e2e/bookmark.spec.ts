@@ -42,8 +42,8 @@ function calls(page: import("@playwright/test").Page): Promise<CallLog> {
 test("New label… opens the inline editor and OK creates the label", async ({ page }) => {
   await page.click("#favourites-page button:has-text('New label')");
   await expect(page.locator("#label-editor input")).toBeVisible();
-  // Hint names the nested parent target; clears after the editor closes.
-  await expect(page.locator("#bookmark-status")).toContainText("New label under");
+  // Hint names the nested parent target ("New label under: …"); clears on close.
+  await expect(page.locator("#bookmark-status")).toHaveText("New label under: Bookmark (root)");
   await page.fill("#label-editor input", "Words");
   await page.click("#label-editor button:has-text('OK')");
   await expect(page.locator("#bookmark-status")).toHaveText("");

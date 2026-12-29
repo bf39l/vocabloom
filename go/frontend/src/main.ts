@@ -766,7 +766,16 @@ function buildBookmarkPane(): HTMLElement {
     // New label nests under the currently selected label (Python _label_edit_parent).
     newLabelBtn.addEventListener("click", () => {
       showEditor("create", "");
-      status.textContent = selectedLabelId === null ? "New label under Bookmark (root):" : "New label under the selected label:";
+      // Hint format: "New label under: <target>" (user request).
+      void (async () => {
+        if (selectedLabelId === null) {
+          status.textContent = "New label under: Bookmark (root)";
+          return;
+        }
+        const labels = await loadLabels();
+        const current = labels.find((l) => l.id === selectedLabelId);
+        status.textContent = `New label under: ${current?.name ?? "the selected label"}`;
+      })();
     });
     renameBtn.addEventListener("click", () => {
       if (selectedLabelId === null) return;
