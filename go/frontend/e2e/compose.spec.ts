@@ -10,6 +10,9 @@ window.go = { main: { App: {
     return { result: { rewritten: "polished reply for " + text, status: "found", cached: false }, provenance_label: "AI-generated — unverified" };
   },
   CancelCompose: async () => {},
+  ListRewrites: async () => [
+    { original_text: "older message", tone: "neutral", rewritten: "older reply" },
+  ],
 } } };
 window.runtime = {
   EventsOn: (name, cb) => { if (name === "compose-reasoning") window.__emitComposeReasoning = cb; return () => {}; },
@@ -27,19 +30,13 @@ test("compose streams thinking deltas then shows the result", async ({ page }) =
   await page.click("#compose-conversation >> xpath=../..//button[text()='Compose']");
   // Thinking section fills from streamed events.
   await expect(page.locator("#compose-conversation details pre")).toHaveText("step-1-2");
-  await expect(page.locator("#compose-conversation p", { hasText: "Provenance:" })).toContainText("AI-generated — unverified");
+  // .last(): the seeded history bubble also carries a provenance line.
+  await expect(page.locator("#compose-conversation p", { hasText: "Provenance:" }).last()).toContainText("AI-generated — unverified");
   await expect(page.locator("#compose-conversation p", { hasText: "polished reply" })).toBeVisible();
 });
 
 test("conversation seeds once from persistent rewrite history", async ({ page }) => {
-  await page.evaluate(() => {
-    const app = window.go!.main!.App as Record<string, unknown>;
-    app.ListRewrites = async () => [
-      { original_text: "older message", tone: "neutral", rewritten: "older reply" },
-    ];
-  });
-  // Re-navigate so the mount-time seed runs against the extended stub.
-  await page.goto("/");
+  // The seed runs at mount against the file-level stub; no re-navigation needed.
   await expect(page.locator("#compose-conversation p", { hasText: "You (neutral): older message" })).toBeVisible();
   await expect(page.locator("#compose-conversation p", { hasText: "older reply" })).toBeVisible();
   await page.click("#compose-conversation button:has-text('Refine')");

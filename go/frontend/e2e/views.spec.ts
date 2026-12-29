@@ -57,7 +57,7 @@ test("settings backend section persists selection and key separately", async ({ 
   await page.fill("#backend-api-key", "sk-ant-test");
   await page.click("#settings-page button:has-text('Save backend')");
   const calls = await page.evaluate(() => window.__calls);
-  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "backend_type" && c[2] === "anthropic")).toBe(true);
+  expect(calls.some((c) => c[0] === "SetBackend" && c[1] === "anthropic" && c[3] === "claude-x")).toBe(true);
   expect(calls.some((c) => c[0] === "SaveRemoteKey" && c[1] === "anthropic" && c[2] === "sk-ant-test")).toBe(true);
 });
 

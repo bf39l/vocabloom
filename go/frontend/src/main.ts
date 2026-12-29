@@ -442,6 +442,54 @@ function buildSettingsView(root: HTMLElement): void {
   page.appendChild(keyInput);
   page.appendChild(saveBackend);
   page.appendChild(forgetKey);
+  // Anki bookmarks section: native dialogs choose paths; the bindings do the IO.
+  const formatSelect = el("select") as HTMLSelectElement;
+  formatSelect.id = "bookmark-format";
+  for (const [value, label] of [["text", "Anki notes (.txt)"], ["json", "JSON"], ["csv", "CSV"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
+    formatSelect.appendChild(opt);
+  }
+  const exportBtn = el("button", "Export bookmarks");
+  const importBtn = el("button", "Import bookmarks");
+  const bookmarkStatus = el("p");
+  bookmarkStatus.id = "bookmark-status";
+
+  exportBtn.addEventListener("click", () => {
+    void (async () => {
+      const saveDialog = window.runtime?.SaveDialog as ((o: unknown) => Promise<string>) | undefined;
+      if (!saveDialog) return;
+      const path = await saveDialog({ filters: [{ name: "Bookmark export", pattern: ["txt", "json", "csv"] }] });
+      if (path === "") return; // user cancelled
+      const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
+      if (!api) return;
+      await api(formatSelect.value, path);
+      bookmarkStatus.textContent = `Exported to ${path}`;
+    })();
+  });
+
+  importBtn.addEventListener("click", () => {
+    void (async () => {
+      const openDialog = window.runtime?.OpenDialog as ((o: unknown) => Promise<string>) | undefined;
+      if (!openDialog) return;
+      const path = await openDialog({ filters: [{ name: "Anki notes", pattern: ["txt"] }] });
+      if (path === "") return; // user cancelled
+      const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
+      if (!api) return;
+      try {
+        const result = await api(path);
+        bookmarkStatus.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
+      } catch (err) {
+        bookmarkStatus.textContent = String(err);
+      }
+    })();
+  });
+
+  page.appendChild(el("h3", "Anki bookmarks"));
+  page.appendChild(formatSelect);
+  page.appendChild(exportBtn);
+  page.appendChild(importBtn);
+  page.appendChild(bookmarkStatus);
   page.appendChild(el("h3", "Bundle model"));
   page.appendChild(modelStatus);
   page.appendChild(verifyBtn);
