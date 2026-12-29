@@ -535,6 +535,31 @@ func (a *App) ImportBookmarks(text string) (ImportResult, error) {
 	return result, nil
 }
 
+// ExportToFile renders bookmarks in the requested format and writes them to a
+// user-chosen path (the frontend obtains it from a native save dialog).
+func (a *App) ExportToFile(format, path string) error {
+	if path == "" {
+		return &domain.ProviderError{Msg: "no destination chosen"}
+	}
+	content, err := a.ExportBookmarks(format)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), 0o644) //nolint:gosec // user-chosen export path
+}
+
+// ImportFromFile reads an Anki notes file from a user-chosen path and applies it.
+func (a *App) ImportFromFile(path string) (ImportResult, error) {
+	if path == "" {
+		return ImportResult{}, &domain.ProviderError{Msg: "no source chosen"}
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // user-chosen import path
+	if err != nil {
+		return ImportResult{}, err
+	}
+	return a.ImportBookmarks(string(raw))
+}
+
 // ComposeView is the presentation DTO for one compose (rewrite) result.
 type ComposeView struct {
 	Result          *domain.RewriteResult `json:"result"`

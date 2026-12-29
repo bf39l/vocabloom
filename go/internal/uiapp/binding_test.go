@@ -464,3 +464,43 @@ func TestBookmarkExportImportRoundTripThroughBindings(t *testing.T) {
 		t.Error("row-less import must raise, never guess")
 	}
 }
+
+func TestBookmarkFileRoundTripThroughBindings(t *testing.T) {
+	dir := t.TempDir()
+	store, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	a := &App{Favs: store}
+	if err := a.AddFavourite("run", domain.EN, nil, strPtrLocal("n"), nil, nil); err != nil {
+		t.Fatalf("add favourite: %v", err)
+	}
+
+	outPath := filepath.Join(dir, "export.txt")
+	if err := a.ExportToFile("text", outPath); err != nil {
+		t.Fatalf("export to file: %v", err)
+	}
+	raw, _ := os.ReadFile(outPath) //nolint:gosec // test path
+	if !strings.Contains(string(raw), "run") {
+		t.Errorf("exported file missing the headword: %q", raw)
+	}
+
+	store2, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app2.sqlite"))
+	if err != nil {
+		t.Fatalf("open store2: %v", err)
+	}
+	defer store2.Close()
+	b := &App{Favs: store2}
+	result, err := b.ImportFromFile(outPath)
+	if err != nil || result.Imported != 1 {
+		t.Fatalf("import from file: %v %+v", err, result)
+	}
+
+	if err := a.ExportToFile("text", ""); err == nil {
+		t.Error("empty destination must raise")
+	}
+	if _, err := b.ImportFromFile(filepath.Join(dir, "absent.txt")); err == nil {
+		t.Error("missing source must raise honestly")
+	}
+}
