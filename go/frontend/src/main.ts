@@ -594,10 +594,19 @@ function buildHistorySection(): HTMLElement {
   async function reload(): Promise<void> {
     const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
     if (!api) return;
-    const rows = (await api(100, null, search.value)) as Array<{ id: number; query: string; kind: string; status: string; result_json?: string }>;
+    const rows = (await api(100, null, search.value)) as Array<{ id: number; query: string; kind: string; status: string; result_json?: string; created_at_utc?: string }>;
     list.textContent = "";
     for (const row of rows) {
-      const line = el("p", `[${row.kind}] ${row.query} [${row.status}]`);
+      // Stored UTC timestamp rendered as local date+time (user request: date shown).
+      let when = "";
+      if (row.created_at_utc) {
+        const d = new Date(row.created_at_utc);
+        if (!Number.isNaN(d.getTime())) {
+          const pad = (n: number): string => String(n).padStart(2, "0");
+          when = ` · ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+      }
+      const line = el("p", `[${row.kind}] ${row.query} [${row.status}]${when}`);
       line.title = "Click to show this result again";
       const copyBtn = el("button", "Copy") as HTMLButtonElement;
       copyBtn.addEventListener("click", (e) => {
@@ -1702,7 +1711,9 @@ function buildProcessLog(idSuffix: string): ProcessLog {
       // parity: "%H:%M:%S · message").
       const now = new Date();
       const pad = (n: number): string => String(n).padStart(2, "0");
-      const stamp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · `;
+      // Human-readable date+time prefix (user request: date required on every line).
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} `
+        + `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · `;
       const before = logLines.length;
       logLines = appendLog(logLines, stamp + line);
       // Incremental append keeps an in-progress selection alive; only a trim

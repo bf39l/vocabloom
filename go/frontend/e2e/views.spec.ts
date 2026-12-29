@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const STUB = `
 window.__calls = [];
 window.go = { main: { App: {
-  ListHistory: async (limit, kind, q) => { window.__calls.push(["ListHistory", limit, kind, q]); return [{ id: 7, query: "run", kind: "lookup", status: "found" }]; },
+  ListHistory: async (limit, kind, q) => { window.__calls.push(["ListHistory", limit, kind, q]); return [{ id: 7, query: "run", kind: "lookup", status: "found", created_at_utc: "2026-12-30T01:02:00Z" }]; },
   DeleteHistory: async (id) => { window.__calls.push(["DeleteHistory", id]); },
   ClearHistory: async (...args) => { window.__calls.push(["ClearHistory", ...args]); },
   ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_id: 1 }],
@@ -39,6 +39,8 @@ async function openSettings(page) {
 test("history view lists rows and delete reaches the binding", async ({ page }) => {
   await page.click("#history-page > button:has-text('History')"); // expand collapsible panel
   await expect(page.locator("#history-list p")).toContainText("[lookup] run [found]");
+  // Row carries a local date+time stamp (user request: date shown).
+  await expect(page.locator("#history-list p")).toContainText("· 20");
   await page.click("#history-list p"); // select the row (Qt acts on selection)
   await page.click("#history-page button:has-text('Delete')");
   const calls = await page.evaluate(() => window.__calls);

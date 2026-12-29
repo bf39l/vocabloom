@@ -73,7 +73,7 @@ test("process log panel toggles and receives emitted lines", async ({ page }) =>
   expect(["text", "auto"]).toContain(select);
   // Every line carries a human-readable timestamp prefix (HH:MM:SS · …).
   const logText = await page.locator("#process-log-lookup").textContent();
-  expect(logText ?? "").toMatch(/\d{2}:\d{2}:\d{2} · dictionary: Submitted lookup 'run'/);
+  expect(logText ?? "").toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} · dictionary: Submitted lookup 'run'/);
 });
 
 test("star bookmark adds the current headword as a favourite", async ({ page }) => {
