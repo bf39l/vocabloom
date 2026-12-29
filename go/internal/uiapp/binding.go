@@ -237,6 +237,16 @@ func (a *App) Lookup(query, srcLang, tgtLang string) (*LookupView, error) {
 	return &LookupView{Result: result, ProvenanceLabel: ProvenanceLabel(result)}, nil
 }
 
+// Examples generates background AI usage examples for a verified headword
+// (ADR-0005): honest empty slice on any failure mode, never invented examples
+// and never cached failures. Binding parity with Python's request_examples.
+func (a *App) Examples(headword string) ([]domain.Example, error) {
+	if a.LookupCoord == nil {
+		return nil, nil
+	}
+	return a.LookupCoord.GenerateExamples(context.Background(), headword)
+}
+
 // HistoryStore is the slice of storage the history/settings views need.
 type HistoryStore interface {
 	ListHistory(limit int, kind *string, queryContains string) ([]domain.HistoryItem, error)

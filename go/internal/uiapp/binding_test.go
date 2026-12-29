@@ -14,6 +14,7 @@ import (
 	"github.com/bf39l/vocabloom/go/internal/adapters/secrets"
 	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/app"
+	"github.com/bf39l/vocabloom/go/internal/app/prompts"
 	"github.com/bf39l/vocabloom/go/internal/domain"
 	"github.com/bf39l/vocabloom/go/internal/testing/fakes"
 )
@@ -514,5 +515,27 @@ func TestBookmarkFileRoundTripThroughBindings(t *testing.T) {
 	}
 	if _, err := b.ImportFromFile(filepath.Join(dir, "absent.txt")); err == nil {
 		t.Error("missing source must raise honestly")
+	}
+}
+
+func TestAppExamplesReturnsGeneratedSentences(t *testing.T) {
+	draft := domain.ModelExamplesDraft{Examples: []domain.ModelExampleDraft{
+		{English: "He said hello at the door.", Chinese: "他在门口说了声你好。"},
+	}}
+	prov := &fakes.FakeLLMProvider{Responses: []any{draft}}
+	ctx := &app.CacheContext{ModelFingerprint: "test", PromptVersion: "v4", SchemaVersion: 1, DatasetVersion: "dev"}
+	a := &App{LookupCoord: app.NewLookupCoordinator(
+		&fakes.FakeLexiconRepository{}, prov, prompts.Engine{}, nil, fakes.NewInMemoryCaches(), ctx, nil, nil, nil,
+	)}
+	got, err := a.Examples("hello")
+	if err != nil {
+		t.Fatalf("examples: %v", err)
+	}
+	if len(got) != 1 || got[0].English != "He said hello at the door." || !got[0].Generated {
+		t.Fatalf("unexpected examples: %+v", got)
+	}
+	var unwired App
+	if out, err := unwired.Examples("hello"); err != nil || len(out) != 0 {
+		t.Fatalf("unwired app must return honest empty: %+v %v", out, err)
 	}
 }

@@ -5,7 +5,14 @@
 // Presentation only — every value comes from the bound Go services.
 
 import "./style.css";
-import { appendLog, copyText, formatSenses, type LookupResultView } from "./render";
+import {
+  appendLog,
+  copyText,
+  formatExamples,
+  formatSenses,
+  type LookupExample,
+  type LookupResultView,
+} from "./render";
 
 interface LookupView {
   result: LookupResultView | null;
@@ -211,11 +218,15 @@ function showTab(panes: Record<TabName, HTMLElement>, tab: TabName): void {
 let lookupHeadwordSink: ((headword: string, lang: string) => void) | null = null;
 // Last rendered result, cloned into the favourite snapshot at star time (Qt parity).
 let lastLookupResult: unknown = null;
+// Render sequence guard: background examples only append to the still-current hit.
+let lookupRenderSeq = 0;
 // Action-row Copy button payload sink (Qt keeps Copy beside ☆ Bookmark/Cancel).
 let copySink: ((text: string) => void) | null = null;
 let lookupStatusSink: ((text: string) => void) | null = null;
 
 function renderLookup(view: LookupView | null, error: string | null, host: HTMLElement): void {
+  lookupRenderSeq += 1;
+  const renderSeq = lookupRenderSeq;
   host.textContent = "";
   if (error) {
     host.appendChild(el("p", error));
@@ -235,7 +246,14 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   if (r.pinyin) host.appendChild(el("p", `Pinyin: ${r.pinyin}`));
   const senseLines = formatSenses(r.senses ?? []);
   for (const line of senseLines) host.appendChild(el("p", line));
-  for (const example of r.examples ?? []) host.appendChild(el("p", `e.g. ${example.text}`));
+  const examplesHost = el("div");
+  examplesHost.id = "lookup-examples";
+  host.appendChild(examplesHost);
+  const inlineExamples = r.examples ?? [];
+  if (inlineExamples.length > 0) {
+    const block = formatExamples(inlineExamples);
+    if (block) examplesHost.appendChild(el("p", block));
+  }
   if (r.caveat) host.appendChild(el("p", `Caveat: ${r.caveat}`));
 
   copySink?.(copyText(r.headword, r.status, senseLines, view.provenance_label));
@@ -249,6 +267,24 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const origins = (r as unknown as { origins?: Array<{ kind?: string }> }).origins ?? [];
   if (r.status === "found" && origins.some((o) => o.kind === "lexicon")) {
     renderPronounceButton(audioHost, r.headword, r.source_language ?? "en");
+    // ADR-0005 background usage examples (Python request_examples parity);
+    // only lexicon hits fetch them, and a stale response is discarded.
+    const examplesApi = app()?.Examples as
+      | ((headword: string) => Promise<LookupExample[] | null>)
+      | undefined;
+    if (examplesApi) {
+      void examplesApi(r.headword)
+        .then((examples) => {
+          if (renderSeq !== lookupRenderSeq || !examples || examples.length === 0) return;
+          const block = formatExamples(examples);
+          if (!block) return;
+          examplesHost.appendChild(el("p", block));
+          lifecycleLog?.(`dictionary: Ready usage examples for '${r.headword}'`);
+        })
+        .catch(() => {
+          // Honest silent degrade: the verified lexical result stands alone.
+        });
+    }
   }
 
   // Status and provenance together at the bottom of the output (user request).
@@ -458,6 +494,8 @@ function buildLookupPane(): HTMLElement {
   async function runSearch(): Promise<void> {
     const query = input.value.trim();
     if (query === "") return;
+    // Starting a new search invalidates pending background examples for the old hit.
+    lookupRenderSeq += 1;
     lifecycleLog?.(`dictionary: Submitted lookup '${query}'`);
     const [src, tgt] = directionSelect.value.split("|");
     if (routeInput(query) === "translate") {

@@ -1,30 +1,83 @@
 import { describe, expect, it } from "vitest";
-import { appendLog, copyText, formatSenses } from "./render";
+import { appendLog, copyText, formatExamples, formatSenses } from "./render";
 
 describe("formatSenses", () => {
-  it("joins English gloss and Chinese meanings per sense", () => {
-    const lines = formatSenses([
-      { definition_en: "to move quickly on foot", meaning_zh: ["跑", "奔跑"] },
-      { definition_en: "", meaning_zh: [] },
+  it("renders the real ECDICT entry for hello as a sectioned card", () => {
+    const blocks = formatSenses([
+      { definition_en: "n. an expression of greeting", meaning_zh: ["interj. 喂, 嘿"] },
     ]);
-    expect(lines).toEqual(["1. to move quickly on foot — 跑；奔跑"]);
+    expect(blocks).toEqual([
+      ["Definitions", "  n. an expression of greeting", "", "中文", "  interj. 喂, 嘿"].join("\n"),
+    ]);
   });
 
-  it("preserves embedded newlines in multi-line definitions", () => {
-    const lines = formatSenses([
+  it("renders the real ECDICT entry for one as a sectioned card", () => {
+    const blocks = formatSenses([
       {
-        definition_en: "n. the smallest whole number\nn. a single person or thing\ns. used of a single unit",
-        meaning_zh: ["n. 一(个)", "pron. 一, 任何人"],
+        definition_en:
+          "n. the smallest whole number or a numeral representing this number\n" +
+          "n. a single person or thing\n" +
+          "s. used of a single unit or thing; not two or more\n" +
+          "s. having the indivisible character of a unit",
+        meaning_zh: ["n. 一(个)", "pron. 一, 任何人", "num. 一, 一个", "a. 一致的, 完整的"],
       },
     ]);
-    expect(lines).toEqual([
-      "1. n. the smallest whole number\nn. a single person or thing\ns. used of a single unit — n. 一(个)；pron. 一, 任何人",
+    expect(blocks).toEqual([
+      [
+        "Definitions",
+        "  n. the smallest whole number or a numeral representing this number",
+        "  n. a single person or thing",
+        "  s. used of a single unit or thing; not two or more",
+        "  s. having the indivisible character of a unit",
+        "",
+        "中文",
+        "  n. 一(个)",
+        "  pron. 一, 任何人",
+        "  num. 一, 一个",
+        "  a. 一致的, 完整的",
+      ].join("\n"),
+    ]);
+  });
+
+  it("numbers blocks only when multiple senses are present", () => {
+    const blocks = formatSenses([
+      { part_of_speech: "n.", definition_en: "to move quickly on foot", meaning_zh: ["跑"] },
+      { definition_en: "a run in a stocking", meaning_zh: ["抽丝"] },
+    ]);
+    expect(blocks).toEqual([
+      "Sense 1\nDefinitions\n  n. to move quickly on foot\n\n中文\n  跑",
+      "Sense 2\nDefinitions\n  a run in a stocking\n\n中文\n  抽丝",
+    ]);
+  });
+
+  it("handles Chinese-only and English-only senses honestly", () => {
+    expect(formatSenses([{ meaning_zh: ["一", "唯一"] }])).toEqual(["中文\n  一\n  唯一"]);
+    expect(formatSenses([{ definition_en: "an expression of greeting" }])).toEqual([
+      "Definitions\n  an expression of greeting",
     ]);
   });
 
   it("keeps honest empties as no lines", () => {
     expect(formatSenses([])).toEqual([]);
     expect(formatSenses([{ definition_en: null, meaning_zh: null }])).toEqual([]);
+  });
+});
+
+describe("formatExamples", () => {
+  it("renders an AI-generated example sentence with explicit provenance", () => {
+    expect(
+      formatExamples([
+        { english: "She greeted me with a cheerful hello.", chinese: "她用愉快的问候和我打招呼。", generated: true },
+      ]),
+    ).toBe("Examples (AI-generated — unverified)\n  • She greeted me with a cheerful hello. — 她用愉快的问候和我打招呼。");
+  });
+
+  it("labels non-generated examples plainly and skips honest empties", () => {
+    expect(formatExamples([{ english: "One of the books", chinese: "其中一本书" }])).toBe(
+      "Examples\n  • One of the books — 其中一本书",
+    );
+    expect(formatExamples([])).toBeNull();
+    expect(formatExamples([{ english: "", chinese: "" }])).toBeNull();
   });
 });
 

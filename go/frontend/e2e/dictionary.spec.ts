@@ -20,6 +20,7 @@ window.go = { main: { App: {
   SetAudioEnabled: async (v) => { window.__audioEnabled = v; window.__calls.push(["SetAudioEnabled", v]); },
   CancelLookup: async () => {},
   CancelTranslate: async () => {},
+  Examples: async () => [],
   ListHistory: async () => (window.__history ?? []),
 } } };
 window.runtime = { EventsOn: (name, cb) => { window.__emitLog = cb; return () => {}; } };
@@ -43,7 +44,11 @@ test("dictionary view renders senses and provenance label", async ({ page }) => 
     return last?.classList.contains("result-footer") ?? false;
   });
   expect(isLast).toBe(true);
-  await expect(page.locator("#dictionary-results p", { hasText: "to move quickly on foot — 跑；奔跑" })).toBeVisible();
+  const sense = page.locator("#dictionary-results p", { hasText: "to move quickly on foot" });
+  await expect(sense).toBeVisible();
+  expect((await sense.innerText()).trim()).toBe(
+    "Definitions\n  to move quickly on foot\n\n中文\n  跑\n  奔跑",
+  );
 });
 
 test("copy button flashes Copied and writes clipboard", async ({ page, context }) => {
@@ -128,25 +133,69 @@ test("lookup offers a Stop control while a lookup is in flight", async ({ page }
   await expect(page.locator("#dictionary-page button:has-text('Stop')")).toBeVisible();
 });
 
-test("multi-line definitions keep their line breaks (ECDICT glosses)", async ({ page }) => {
+test("hello and one render as sectioned cards (real ECDICT data)", async ({ page }) => {
   await page.evaluate(() => {
     const a = window.go!.main!.App as Record<string, unknown>;
-    a.Lookup = async () => ({
-      result: { query: "one", headword: "one", status: "found",
-        senses: [{ definition_en: "n. the smallest whole number\nn. a single person or thing", meaning_zh: ["n. 一(个)"] }],
-        ipa: null, pinyin: null, examples: [], origins: [{ kind: "lexicon" }], caveat: null, cached: false },
-      provenance_label: "Verified local dictionary data",
-    });
+    const views: Record<string, unknown> = {
+      hello: {
+        result: { query: "hello", headword: "hello", status: "found",
+          senses: [{ definition_en: "n. an expression of greeting", meaning_zh: ["interj. 喂, 嘿"] }],
+          ipa: "hә'lәu", pinyin: null, examples: [], origins: [{ kind: "lexicon" }], caveat: null, cached: false },
+        provenance_label: "Verified local dictionary data",
+      },
+      one: {
+        result: { query: "one", headword: "one", status: "found",
+          senses: [{
+            definition_en: "n. the smallest whole number or a numeral representing this number\n" +
+              "n. a single person or thing\n" +
+              "s. used of a single unit or thing; not two or more\n" +
+              "s. having the indivisible character of a unit",
+            meaning_zh: ["n. 一(个)", "pron. 一, 任何人", "num. 一, 一个", "a. 一致的, 完整的"],
+          }],
+          ipa: "wʌn", pinyin: null, examples: [], origins: [{ kind: "lexicon" }], caveat: null, cached: false },
+        provenance_label: "Verified local dictionary data",
+      },
+    };
+    a.Lookup = async (query: string) => views[query] ?? views.hello;
+    a.Examples = async (headword: string) =>
+      headword === "hello"
+        ? [{ english: "She greeted me with a cheerful hello.", chinese: "她用愉快的问候和我打招呼。", generated: true }]
+        : [];
   });
+
+  await page.fill("#dictionary-input", "hello");
+  await page.press("#dictionary-input", "Enter");
+  const hello = page.locator("#dictionary-results p", { hasText: "expression of greeting" });
+  await expect(hello).toBeVisible();
+  expect((await hello.innerText()).trim()).toBe(
+    "Definitions\n  n. an expression of greeting\n\n中文\n  interj. 喂, 嘿",
+  );
+  const helloExamples = page.locator("#lookup-examples p");
+  await expect(helloExamples).toBeVisible();
+  expect((await helloExamples.innerText()).trim()).toBe(
+    "Examples (AI-generated — unverified)\n" +
+      "  • She greeted me with a cheerful hello. — 她用愉快的问候和我打招呼。",
+  );
+
   await page.fill("#dictionary-input", "one");
   await page.press("#dictionary-input", "Enter");
-  const p = page.locator("#dictionary-results p", { hasText: "smallest whole number" });
-  await expect(p).toBeVisible();
-  const whiteSpace = await p.evaluate((el) => getComputedStyle(el).whiteSpace);
-  expect(whiteSpace).toBe("pre-wrap");
-  // innerText reflects the two visual lines.
-  const inner = await p.evaluate((el) => (el as HTMLElement).innerText);
-  expect(inner.split("\n").length).toBeGreaterThanOrEqual(2);
+  const one = page.locator("#dictionary-results p", { hasText: "smallest whole number" });
+  await expect(one).toBeVisible();
+  expect((await one.innerText()).trim()).toBe(
+    "Definitions\n" +
+      "  n. the smallest whole number or a numeral representing this number\n" +
+      "  n. a single person or thing\n" +
+      "  s. used of a single unit or thing; not two or more\n" +
+      "  s. having the indivisible character of a unit\n" +
+      "\n" +
+      "中文\n" +
+      "  n. 一(个)\n" +
+      "  pron. 一, 任何人\n" +
+      "  num. 一, 一个\n" +
+      "  a. 一致的, 完整的",
+  );
+  // Empty background examples produce no section (honest degrade).
+  await expect(page.locator("#lookup-examples p")).toHaveCount(0);
 });
 
 test("expanded history panel auto-updates after a lookup", async ({ page }) => {

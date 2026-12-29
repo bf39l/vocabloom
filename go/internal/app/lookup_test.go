@@ -179,3 +179,40 @@ func (fakeFetcher) Fetch(_ context.Context, req domain.FetchDictionaryEvidenceRe
 		LicenseID: "cc-by-sa", DefinitionExcerpt: "the earth.",
 	}}, nil
 }
+
+func TestGenerateExamplesCachesAndMarksGenerated(t *testing.T) {
+	draft := domain.ModelExamplesDraft{Examples: []domain.ModelExampleDraft{
+		{English: "She said hello to everyone.", Chinese: "她向每个人问好。"},
+	}}
+	prov := &fakes.FakeLLMProvider{Responses: []any{draft}}
+	caches := fakes.NewInMemoryCaches()
+	c := NewLookupCoordinator(&fakes.FakeLexiconRepository{}, prov, lookupPrompts{}, nil, caches, testCtx(), nil, nil, nil)
+
+	got, err := c.GenerateExamples(context.Background(), "hello")
+	if err != nil {
+		t.Fatalf("examples: %v", err)
+	}
+	if len(got) != 1 || got[0].English != "She said hello to everyone." || got[0].Chinese != "她向每个人问好。" || !got[0].Generated {
+		t.Fatalf("unexpected examples: %+v", got)
+	}
+	again, err := c.GenerateExamples(context.Background(), "hello")
+	if err != nil || len(again) != 1 {
+		t.Fatalf("cached replay failed: %+v %v", again, err)
+	}
+	if prov.Calls != 1 {
+		t.Errorf("cached examples must not re-call the provider, calls=%d", prov.Calls)
+	}
+}
+
+func TestGenerateExamplesDegradesHonestly(t *testing.T) {
+	prov := &fakes.FakeLLMProvider{Err: domain.ErrInvalidModelOutput}
+	c := NewLookupCoordinator(&fakes.FakeLexiconRepository{}, prov, lookupPrompts{}, nil, nil, testCtx(), nil, nil, nil)
+	got, err := c.GenerateExamples(context.Background(), "one")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("invalid model output must degrade to honest empty, got %+v err %v", got, err)
+	}
+	nilProvider := NewLookupCoordinator(&fakes.FakeLexiconRepository{}, nil, lookupPrompts{}, nil, nil, testCtx(), nil, nil, nil)
+	if out, err := nilProvider.GenerateExamples(context.Background(), "one"); err != nil || len(out) != 0 {
+		t.Fatalf("no provider must return empty, got %+v err %v", out, err)
+	}
+}
