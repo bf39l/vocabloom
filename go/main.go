@@ -7,6 +7,7 @@ import (
 	"context"
 	"embed"
 	"log"
+	"os"
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/bf39l/vocabloom/go/internal/adapters/providers"
 	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
 	"github.com/bf39l/vocabloom/go/internal/adapters/secrets"
+	"github.com/bf39l/vocabloom/go/internal/adapters/sidecar"
 	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/app"
 	"github.com/bf39l/vocabloom/go/internal/app/prompts"
@@ -53,16 +55,46 @@ func main() {
 	// the provider at launch; incomplete config degrades to dictionary-only with an
 	// actionable warning instead of fabricating a provider. Backend changes apply on
 	// next launch (live swap is polish backlog).
+	// Backend resolution order: persisted settings decide; the local profile owns a
+	// lazily-started sidecar when both pinned artifacts resolve, remote providers go
+	// through the factory, and anything incomplete degrades to honest nil.
 	keys := secrets.NewFileKeyStore(filepath.Join(paths.UserData, "credentials.json"))
 	bindingsKeys := keys
 	backendView, backendErr := resolveBackend(store)
+
 	var remoteProvider ports.LLMProvider
-	if backendErr == nil {
+	if backendErr == nil && backendView.ProviderType != "local" {
 		key, _ := keys.Get(providers.APIKeyName(backendView.ProviderType))
 		remoteProvider, _ = providers.BuildRemoteProvider(
 			providers.RemoteProviderConfig{ProviderType: backendView.ProviderType, BaseURL: backendView.BaseURL, Model: backendView.Model},
 			key,
 		)
+	}
+
+	var localProvider ports.LLMProvider
+	if backendErr == nil && backendView.ProviderType == "local" {
+		profile := runtime.BundleProfile()
+		binary := app.ResolveRuntimeBinary("")
+		modelPath := app.ResolveModelFile(profile.Filename, profile.ProfileID, &paths, "")
+		if binary != "" && isExistingFile(modelPath) {
+			socketPath, serr := sidecar.DefaultSocketPath(profile.ProfileID)
+			if serr == nil {
+				mgr := sidecar.NewManager(sidecar.Profile{
+					ProfileID:          profile.ProfileID,
+					BinaryPath:         binary,
+					ModelPath:          modelPath,
+					CtxSize:            4096,
+					NGLLayers:          -1,
+					ChatTemplateKwargs: map[string]bool{"enable_thinking": false},
+				}, socketPath)
+				localProvider = sidecar.NewManagedProvider(mgr, socketPath, 60)
+			}
+		}
+	}
+
+	chosen := remoteProvider
+	if localProvider != nil {
+		chosen = localProvider
 	}
 
 	// Model management over the pinned manifest; path resolution injected here so
@@ -89,9 +121,9 @@ func main() {
 		Models:       models,
 		ModelDir:     paths.ModelsDir(),
 		Audio:        audioCoord,
-		LookupCoord:  app.NewLookupCoordinator(repo, remoteProvider, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
-		TranslateCo:  app.NewTranslationCoordinator(remoteProvider, prompts.Engine{}, store, store, cacheCtx),
-		ComposeCoord: app.NewComposeCoordinator(remoteProvider, prompts.Engine{}, store, store, cacheCtx),
+		LookupCoord:  app.NewLookupCoordinator(repo, chosen, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
+		TranslateCo:  app.NewTranslationCoordinator(chosen, prompts.Engine{}, store, store, cacheCtx),
+		ComposeCoord: app.NewComposeCoordinator(chosen, prompts.Engine{}, store, store, cacheCtx),
 	}
 
 	var startupCtx context.Context
@@ -137,4 +169,9 @@ func defaultDatasetVersion(repo *lexicon.Repository) string {
 		return "unstamped-dev" // honest placeholder; never invent provenance (§7)
 	}
 	return *v
+}
+
+func isExistingFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
