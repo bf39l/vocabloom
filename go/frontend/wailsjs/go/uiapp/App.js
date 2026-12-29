@@ -78,6 +78,10 @@ export function ExportToFile(arg1, arg2) {
   return window['go']['uiapp']['App']['ExportToFile'](arg1, arg2);
 }
 
+export function FavouriteDetail(arg1, arg2) {
+  return window['go']['uiapp']['App']['FavouriteDetail'](arg1, arg2);
+}
+
 export function ForgetRemoteKey(arg1) {
   return window['go']['uiapp']['App']['ForgetRemoteKey'](arg1);
 }
@@ -164,6 +168,10 @@ export function SetEventEmitter(arg1) {
 
 export function SetFileDialogs(arg1, arg2) {
   return window['go']['uiapp']['App']['SetFileDialogs'](arg1, arg2);
+}
+
+export function SetRetrievalEnabled(arg1) {
+  return window['go']['uiapp']['App']['SetRetrievalEnabled'](arg1);
 }
 
 export function SetSetting(arg1, arg2) {

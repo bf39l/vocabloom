@@ -3,6 +3,7 @@ module github.com/bf39l/vocabloom/go
 go 1.27
 
 require (
+	github.com/klauspost/compress v1.17.6
 	github.com/wailsapp/wails/v2 v2.17.6
 	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0

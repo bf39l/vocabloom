@@ -23,6 +23,7 @@ window.go = { main: { App: {
   ForgetRemoteKey: async (t2) => { window.__calls.push(["ForgetRemoteKey", t2]); },
   GetSetting: async (k, d) => ((window.__settings ??= { theme: "dark", history_enabled: "1" })[k] ?? d),
   SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); (window.__settings ??= { theme: "dark", history_enabled: "1" })[k] = v; },
+  SetRetrievalEnabled: async (v) => { window.__calls.push(["SetRetrievalEnabled", v]); (window.__settings ??= { theme: "dark", history_enabled: "1" }).retrieval_enabled = v ? "1" : "0"; },
 } } };
 window.runtime = { EventsOn: () => () => {} };
 `;
@@ -191,4 +192,14 @@ test("anki section exports through the save dialog and reports status", async ({
   await expect(page.locator("#bookmark-status")).toContainText("Exported to");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "ExportToFile" && c[1] === "text" && c[2] === "/tmp/bookmarks.txt")).toBe(true);
+});
+
+test("settings online-lookup consent saves live via SetRetrievalEnabled", async ({ page }) => {
+  await openSettings(page);
+  await expect(page.locator("#settings-page")).toContainText("CC BY-SA 4.0");
+  await expect(page.locator("#retrieval-toggle")).not.toBeChecked();
+  await page.check("#retrieval-toggle");
+  await page.click("#settings-save");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetRetrievalEnabled" && c[1] === true)).toBe(true);
 });

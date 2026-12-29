@@ -46,15 +46,15 @@ func (r GenerationRequest) Validate() error {
 // SourceID identifies the licensed dataset and is assigned at import time, never
 // by a model; absent IPA/pinyin stays nil rather than guessed (plan §7).
 type LexicalEntry struct {
-	EntryID      string
-	Headword     string
-	Language     Language
-	SourceID     string
-	PartOfSpeech *string
-	DefinitionEn *string
-	MeaningZh    []string
-	IPA          *string
-	Pinyin       *string
+	EntryID      string   `json:"entry_id"`
+	Headword     string   `json:"headword"`
+	Language     Language `json:"language"`
+	SourceID     string   `json:"source_id"`
+	PartOfSpeech *string  `json:"part_of_speech"`
+	DefinitionEn *string  `json:"definition_en"`
+	MeaningZh    []string `json:"meaning_zh"`
+	IPA          *string  `json:"ipa"`
+	Pinyin       *string  `json:"pinyin"`
 }
 
 // Origin is the provenance of a sense or example, assigned by the application

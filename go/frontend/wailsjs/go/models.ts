@@ -124,6 +124,34 @@ export namespace domain {
 	        this.created_at_utc = source["created_at_utc"];
 	    }
 	}
+	export class LexicalEntry {
+	    entry_id: string;
+	    headword: string;
+	    language: string;
+	    source_id: string;
+	    part_of_speech?: string;
+	    definition_en?: string;
+	    meaning_zh: string[];
+	    ipa?: string;
+	    pinyin?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LexicalEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entry_id = source["entry_id"];
+	        this.headword = source["headword"];
+	        this.language = source["language"];
+	        this.source_id = source["source_id"];
+	        this.part_of_speech = source["part_of_speech"];
+	        this.definition_en = source["definition_en"];
+	        this.meaning_zh = source["meaning_zh"];
+	        this.ipa = source["ipa"];
+	        this.pinyin = source["pinyin"];
+	    }
+	}
 	export class Origin {
 	    kind: string;
 	    source_id: string;
@@ -362,6 +390,7 @@ export namespace uiapp {
 	export class ImportResult {
 	    imported: number;
 	    skipped: number;
+	    no_deck_info?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ImportResult(source);
@@ -371,6 +400,7 @@ export namespace uiapp {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.imported = source["imported"];
 	        this.skipped = source["skipped"];
+	        this.no_deck_info = source["no_deck_info"];
 	    }
 	}
 	export class LookupView {

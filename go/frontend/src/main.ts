@@ -7,7 +7,6 @@
 import "./style.css";
 import {
   appendLog,
-  copyText,
   formatExamples,
   formatSenses,
   type LookupExample,
@@ -20,7 +19,15 @@ interface LookupView {
 }
 
 interface TranslateView {
-  result: { source_text: string; translation?: string | null; note?: string | null; status: string; cached: boolean } | null;
+  result: {
+    source_text?: string;
+    translation?: string | null;
+    note?: string | null;
+    caveat?: string | null;
+    status: string;
+    cached?: boolean;
+    evidence_kind?: string;
+  } | null;
   provenance_label: string;
 }
 
@@ -149,6 +156,15 @@ function hasHan(text: string): boolean {
   return false;
 }
 
+// Python resolve_direction: script-aware guard — Han-dominant input against an
+// EN-source pair runs ZH→EN and English input against a ZH-source pair runs EN→ZH,
+// so a stale direction combo can never make the model echo its input back.
+function resolveDirection(text: string, src: string, tgt: string): [string, string] {
+  const detected = hasHan(text) ? "zh-Hans" : "en";
+  if (detected !== src && detected === tgt) return [tgt, src];
+  return [src, tgt];
+}
+
 // Wails injects window.runtime asynchronously in some production paths; subscribing
 // before it exists would silently drop every event. Defer until it appears (bounded).
 function onRuntimeEvent(name: string, cb: (payload: unknown) => void): void {
@@ -184,7 +200,8 @@ function provenanceFromResult(r: { status?: string; origins?: Array<{ kind?: str
   if (kinds.size === 1 && kinds.has("lexicon")) label = "Verified local dictionary data";
   else if (kinds.has("web")) label = "Web-sourced — AI explanation";
   else if (kinds.has("ai_generated")) label = "AI-generated — unverified";
-  else label = `Status: ${r.status ?? "found"}`;
+  else if (r.status === undefined) label = "Stored detail";
+  else label = `Status: ${r.status}`;
   if (r.cached) label += " (cached)";
   return label;
 }
@@ -243,7 +260,9 @@ function showTab(panes: Record<TabName, HTMLElement>, tab: TabName): void {
 
 // -- Lookup pane ------------------------------------------------------------------
 
-let lookupHeadwordSink: ((headword: string, lang: string) => void) | null = null;
+let lookupHeadwordSink: ((headword: string, lang: string, bookmarkable: boolean) => void) | null = null;
+// Set by buildBookmarkPane: reloads labels + items (Python favourites_updated parity).
+let bookmarkRefreshSink: (() => void) | null = null;
 // Last rendered result, cloned into the favourite snapshot at star time (Qt parity).
 let lastLookupResult: unknown = null;
 // Render sequence guard: background examples only append to the still-current hit.
@@ -259,16 +278,22 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const renderSeq = lookupRenderSeq;
   host.textContent = "";
   if (error) {
+    lookupHeadwordSink?.("", "", false);
+    lastLookupResult = null;
+    copySink?.("");
     host.appendChild(el("p", error));
     return;
   }
   if (!view || !view.result) {
+    lookupHeadwordSink?.("", "", false);
+    lastLookupResult = null;
+    copySink?.("");
     host.appendChild(el("p", "No result yet."));
     return;
   }
   const r = view.result;
   lastLookupResult = r;
-  lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
+  lookupHeadwordSink?.(r.headword, r.source_language ?? "en", r.status !== "not_found");
   lookupStatusSink?.("");
   lifecycleLog?.(`dictionary: ${r.status === "found" ? "Found" : "No-result"} '${r.headword}' (${view.provenance_label})`);
   host.appendChild(el("h2", r.headword));
@@ -285,14 +310,25 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const examplesHost = el("div");
   examplesHost.id = "lookup-examples";
   host.appendChild(examplesHost);
+  // Copy payload mirrors Python format_lookup_result (everything visible in the
+  // result: headword/status, provenance, IPA, senses, examples, caveat).
+  const copyLines: string[] = [`${r.headword}  [${r.status}]`, `Provenance: ${view.provenance_label}`];
+  if (r.ipa) copyLines.push(`IPA: ${r.ipa}`);
+  if (r.pinyin) copyLines.push(`Pinyin: ${r.pinyin}`);
+  copyLines.push(...senseLines);
   const inlineExamples = r.examples ?? [];
   if (inlineExamples.length > 0) {
     const block = formatExamples(inlineExamples);
-    if (block) examplesHost.appendChild(el("p", block));
+    if (block) {
+      examplesHost.appendChild(el("p", block));
+      copyLines.push(block);
+    }
   }
-  if (r.caveat) host.appendChild(el("p", `Caveat: ${r.caveat}`));
-
-  copySink?.(copyText(r.headword, r.status, senseLines, view.provenance_label));
+  if (r.caveat) {
+    host.appendChild(el("p", `Caveat: ${r.caveat}`));
+    copyLines.push(`Caveat: ${r.caveat}`);
+  }
+  copySink?.(copyLines.join("\n"));
 
   // Pronunciation (ADR-0007) Python parity: a single 🔊 Pronounce button on every
   // verified lexical hit; the network fetch (with its one-time consent) happens on
@@ -312,6 +348,8 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
           const block = formatExamples(examples);
           if (!block) return;
           examplesHost.appendChild(el("p", block));
+          copyLines.push(block);
+          copySink?.(copyLines.join("\n"));
           lifecycleLog?.(`dictionary: Ready usage examples for '${r.headword}'`);
         })
         .catch(() => {
@@ -327,18 +365,41 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   host.appendChild(footer);
 }
 
+// Translation provenance label from a stored result (Python format_translation_result):
+// evidence_kind decides the label, cached suffix preserved.
+function translationProvenanceLabel(r: { evidence_kind?: string; cached?: boolean }): string {
+  let label = r.evidence_kind === "ai_generated" || r.evidence_kind === undefined ? "AI-generated — unverified" : String(r.evidence_kind);
+  if (r.cached) label += " (cached)";
+  return label;
+}
+
 function renderTranslateInto(view: TranslateView | null, host: HTMLElement): void {
   host.textContent = "";
+  lookupHeadwordSink?.("", "", false);
   if (!view || !view.result) return;
   const r = view.result;
   lookupStatusSink?.("");
   lifecycleLog?.(`translate: ${r.status === "found" ? "Found" : "No-result"} (${view.provenance_label})`);
-  if (r.translation) host.appendChild(el("p", r.translation));
-  if (r.note) host.appendChild(el("p", `Note: ${r.note}`));
+  // Disclosure first (user decision 2026-12-27 / Python format_translation_result):
+  // a typo correction must be read BEFORE the translation it produced.
+  const copyLines: string[] = [`[${r.status}]  Provenance: ${view.provenance_label}`];
+  if (r.note) {
+    host.appendChild(el("p", `Note: ${r.note}`));
+    copyLines.push(`Note: ${r.note}`);
+  }
+  if (r.translation) {
+    host.appendChild(el("p", r.translation));
+    copyLines.push(r.translation);
+  }
+  if (r.caveat) {
+    host.appendChild(el("p", `Caveat: ${r.caveat}`));
+    copyLines.push(`Caveat: ${r.caveat}`);
+  }
   const footer = el("p");
   footer.className = "result-footer";
   footer.textContent = `[${r.status}] · Provenance: ${view.provenance_label}`;
   host.appendChild(footer);
+  copySink?.(copyLines.join("\n"));
 }
 
 // First physical press must start the fetch (user report: click sometimes only
@@ -508,17 +569,27 @@ function buildLookupPane(): HTMLElement {
     try {
       const parsed = JSON.parse(row.result_json) as Record<string, unknown>;
       if (row.kind === "translation") {
-        const r = parsed as { status?: string; translation?: string | null; note?: string | null; caveat?: string | null; cached?: boolean };
-        const label = "AI-generated — unverified" + (r.cached ? " (cached)" : "");
-        results.textContent = "";
-        if (r.note) results.appendChild(el("p", `Note: ${r.note}`));
-        if (r.translation) results.appendChild(el("p", r.translation));
-        if (r.caveat) results.appendChild(el("p", `Caveat: ${r.caveat}`));
-        const footer = el("p");
-        footer.className = "result-footer";
-        footer.textContent = `[${r.status ?? "found"}] · Provenance: ${label}`;
-        results.appendChild(footer);
-        lookupStatusSink?.("");
+        const r = parsed as {
+          status?: string;
+          translation?: string | null;
+          note?: string | null;
+          caveat?: string | null;
+          cached?: boolean;
+          evidence_kind?: string;
+        };
+        const view: TranslateView = {
+          result: {
+            status: r.status ?? "found",
+            translation: r.translation ?? null,
+            note: r.note ?? null,
+            caveat: r.caveat ?? null,
+            cached: r.cached === true,
+            evidence_kind: r.evidence_kind,
+          },
+          provenance_label: translationProvenanceLabel(r),
+        };
+        lookupRenderSeq += 1;
+        renderTranslateInto(view, results);
         return;
       }
       renderLookup({ result: parsed as never, provenance_label: provenanceFromResult(parsed as never) }, null, results);
@@ -546,6 +617,9 @@ function buildLookupPane(): HTMLElement {
   // ADR-0005: one input, smart-routed — word-shaped → dictionary with the chosen
   // direction; sentence-like/Han → translation with script auto-swap (Han-dominant
   // input against an EN-source pair runs ZH→EN so a CJK paste never mistranslates).
+  // Which operation the shared Stop button must cancel (lookup vs translation).
+  let activeSearchKind: "lookup" | "translate" | null = null;
+
   async function runSearch(): Promise<void> {
     const query = input.value.trim();
     if (query === "") return;
@@ -553,14 +627,20 @@ function buildLookupPane(): HTMLElement {
     // responses (Clear bumps the same counters).
     lookupRenderSeq += 1;
     const requestSeq = ++lookupSearchSeq;
-    lifecycleLog?.(`dictionary: Submitted lookup '${query}'`);
-    const [src, tgt] = directionSelect.value.split("|");
+    const [selSrc, selTgt] = directionSelect.value.split("|");
     if (routeInput(query) === "translate") {
+      let [tSrc, tTgt] = resolveDirection(query, selSrc, selTgt);
+      if (tSrc !== selSrc || tTgt !== selTgt) {
+        lifecycleLog?.(
+          `dictionary: Adjusted translation direction (${selSrc}→${selTgt} becomes ${tSrc}→${tTgt})`,
+        );
+      }
+      activeSearchKind = "translate";
+      lifecycleLog?.(`dictionary: Submitted translation (${query.length} chars)`);
       results.textContent = "";
       results.appendChild(el("p", "Translating…")); // progress lives in the result frame
       const api = app()?.Translate as ((t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
       if (!api) return renderLookup(null, "Backend not connected — build with wails to enable translation.", results);
-      const [tSrc, tTgt] = hasHan(query) && src === "en" ? ["zh-Hans", "en"] : [src, tgt];
       setBusy("lookup", true);
       try {
         const view = await api(query, tSrc, tTgt);
@@ -569,27 +649,39 @@ function buildLookupPane(): HTMLElement {
         historyRefreshSink?.();
       } catch (err) {
         if (requestSeq !== lookupSearchSeq) return;
+        lifecycleLog?.(`dictionary: Failed translation (${String(err)})`);
+        lookupStatusSink?.(`Translation failed: ${String(err)}`);
         renderLookup(null, String(err), results);
       } finally {
-        if (requestSeq === lookupSearchSeq) setBusy("lookup", false);
+        if (requestSeq === lookupSearchSeq) {
+          activeSearchKind = null;
+          setBusy("lookup", false);
+        }
       }
       return;
     }
+    activeSearchKind = "lookup";
+    lifecycleLog?.(`dictionary: Submitted lookup '${query}'`);
     results.textContent = "";
     results.appendChild(el("p", "Looking up…")); // progress lives in the result frame
     const api = app()?.Lookup as ((q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     setBusy("lookup", true);
     try {
-      const view = await api(query, src, tgt);
+      const view = await api(query, selSrc, selTgt);
       if (requestSeq !== lookupSearchSeq) return;
       renderLookup(view, null, results);
       historyRefreshSink?.();
     } catch (err) {
       if (requestSeq !== lookupSearchSeq) return;
+      lifecycleLog?.(`dictionary: Failed lookup (${String(err)})`);
+      lookupStatusSink?.(`Lookup failed: ${String(err)}`);
       renderLookup(null, String(err), results);
     } finally {
-      if (requestSeq === lookupSearchSeq) setBusy("lookup", false);
+      if (requestSeq === lookupSearchSeq) {
+        activeSearchKind = null;
+        setBusy("lookup", false);
+      }
     }
   }
 
@@ -602,6 +694,7 @@ function buildLookupPane(): HTMLElement {
   // Action row parity: Copy lives with the result; ☆ Bookmark and Cancel sit here.
   const actionRow = el("div");
   const bookmarkBtn = el("button", "☆ Bookmark") as HTMLButtonElement;
+  bookmarkBtn.disabled = true; // Python parity: enabled only for a non-NOT_FOUND result
   let currentHeadword = "";
   let currentLang = "en";
   // Yellow ★ once the entry is bookmarked (user request); toggled on/off here.
@@ -613,14 +706,22 @@ function buildLookupPane(): HTMLElement {
     input.value = "";
     lookupRenderSeq += 1;
     lookupSearchSeq += 1;
+    const kind = activeSearchKind;
+    activeSearchKind = null;
     if (busyOps.has("lookup")) {
-      void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
+      if (kind === "translate") {
+        void (app()?.CancelTranslate as (() => Promise<void>) | undefined)?.();
+      } else {
+        void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
+      }
     }
     setBusy("lookup", false);
     results.textContent = "";
     lookupStatusSink?.("");
+    copySink?.("");
     lastLookupResult = null;
     currentHeadword = "";
+    bookmarkBtn.disabled = true;
     setBookmarked(false);
   });
   // ☆ Bookmark opens the label picker (Qt _populate_label_menu parity): pick a label
@@ -658,6 +759,7 @@ function buildLookupPane(): HTMLElement {
             void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(currentHeadword, currentLang).then(() => {
               lifecycleLog?.(`bookmark: Removed '${currentHeadword}'`);
               setBookmarked(false);
+              bookmarkRefreshSink?.();
             });
           });
           menu.appendChild(removeRow);
@@ -676,6 +778,7 @@ function buildLookupPane(): HTMLElement {
               lifecycleLog?.(`bookmark: Added '${currentHeadword}' (${labelName})`);
             }
             setBookmarked(true);
+            bookmarkRefreshSink?.();
           } catch (err) {
             lifecycleLog?.(`bookmark: Failed (${String(err)})`);
             lookupStatusSink?.(`Bookmark failed: ${String(err)}`);
@@ -721,13 +824,15 @@ function buildLookupPane(): HTMLElement {
       }
     })();
   });
-  lookupHeadwordSink = (headword, lang) => {
-    currentHeadword = headword;
+  lookupHeadwordSink = (headword, lang, bookmarkable) => {
+    bookmarkBtn.disabled = !bookmarkable;
+    currentHeadword = bookmarkable ? headword : "";
     currentLang = lang;
     setBookmarked(false); // reset until the stored state is read
+    if (!bookmarkable) return;
     void (async () => {
       try {
-        const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? []);
+        const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? Promise.resolve([]));
         if (headword === currentHeadword && lang === currentLang) {
           setBookmarked(saved.some((f) => f.headword === headword && f.language === lang));
         }
@@ -753,8 +858,19 @@ function buildLookupPane(): HTMLElement {
   cancelButtons.lookup = cancelBtn;
   cancelBtn.style.display = "none"; // shown only while a lookup/translate is in flight
   cancelBtn.addEventListener("click", () => {
-    lifecycleLog?.("dictionary: Cancelled lookup");
-    void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
+    const kind = activeSearchKind;
+    lookupSearchSeq += 1; // discard any late response from the cancelled request
+    activeSearchKind = null;
+    setBusy("lookup", false);
+    results.textContent = "";
+    lookupStatusSink?.("Cancelled");
+    if (kind === "translate") {
+      lifecycleLog?.("dictionary: Cancelled translation");
+      void (app()?.CancelTranslate as (() => Promise<void>) | undefined)?.();
+    } else {
+      lifecycleLog?.("dictionary: Cancelled lookup");
+      void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
+    }
   });
   actionRow.appendChild(bookmarkBtn);
   actionRow.appendChild(cancelBtn);
@@ -765,6 +881,25 @@ function buildLookupPane(): HTMLElement {
   page.appendChild(results);
   page.appendChild(actionRow);
   page.appendChild(statusLine);
+  const historyRow = el("div");
+  historyRow.className = "settings-check-row history-toggle-row";
+  const historyToggle = el("input") as HTMLInputElement;
+  historyToggle.id = "history-toggle";
+  historyToggle.type = "checkbox";
+  historyToggle.checked = true;
+  const historyToggleLabel = el("label", "Save lookup history") as HTMLLabelElement;
+  historyToggleLabel.htmlFor = "history-toggle";
+  historyRow.appendChild(historyToggle);
+  historyRow.appendChild(historyToggleLabel);
+  page.appendChild(historyRow);
+  void (app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined)?.("history_enabled", "1").then((v) => {
+    historyToggle.checked = v !== "0";
+  });
+  historyToggle.addEventListener("change", () => {
+    void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.(
+      "history_enabled", historyToggle.checked ? "1" : "0");
+    lifecycleLog?.(`settings: ${historyToggle.checked ? "Enabled" : "Disabled"} history saving`);
+  });
   page.appendChild(buildHistorySection());
   const lookupLog = buildProcessLog("lookup");
   lookupLog.mount(page);
@@ -801,7 +936,7 @@ function buildHistorySection(): HTMLElement {
   async function reload(): Promise<void> {
     const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
     if (!api) return;
-    const rows = (await api(100, null, search.value)) as Array<{ id: number; query: string; kind: string; status: string; result_json?: string; created_at_utc?: string }>;
+    const rows = (await api(400, null, search.value)) as Array<{ id: number; query: string; title?: string; kind: string; status: string; result_json?: string; created_at_utc?: string }>;
     list.textContent = "";
     for (const row of rows) {
       // Stored UTC timestamp rendered as local date+time (user request: date shown).
@@ -813,13 +948,13 @@ function buildHistorySection(): HTMLElement {
           when = ` · ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
         }
       }
-      const line = el("p", `[${row.kind}] ${row.query} [${row.status}]${when}`);
+      const line = el("p", `[${row.kind}] ${row.title || row.query} [${row.status}]${when}`);
       line.title = "Click to show this result again";
       const copyBtn = el("button", "Copy") as HTMLButtonElement;
       copyBtn.addEventListener("click", (e) => {
         e.stopPropagation(); // don't change selection when copying
         void flashCopied(copyBtn);
-        navigator.clipboard?.writeText(row.query).catch(() => {});
+        navigator.clipboard?.writeText(row.title || row.query).catch(() => {});
       });
       line.appendChild(copyBtn);
       line.addEventListener("click", () => {
@@ -884,7 +1019,7 @@ interface FavItem {
   headword: string;
   language: string;
   label_id?: number | null;
-  result_snapshot?: string | null;
+  result_json?: string | null;
 }
 
 function buildBookmarkPane(): HTMLElement {
@@ -946,7 +1081,7 @@ function buildBookmarkPane(): HTMLElement {
     editorInput.placeholder = "Label name…";
     const okBtn = el("button", "OK");
     const cancelBtn = el("button", "Cancel");
-    let editorMode: "create" | "rename" | "move" = "create";
+    let editorMode: "create" | "rename" = "create";
     function showEditor(mode: typeof editorMode, value: string): void {
       editorMode = mode;
       editorInput.value = value;
@@ -976,16 +1111,6 @@ function buildBookmarkPane(): HTMLElement {
             lifecycleLog?.(`bookmark: Renamed label '${oldName}' to '${name}' (${path})`);
             void reloadTree();
           });
-        });
-      } else if (editorMode === "move" && selectedItem !== null) {
-        const item = selectedItem; // narrow before the async closure
-        void loadLabels().then((ls) => {
-          const target = ls.find((l: FavLabel) => l.name === name);
-          if (!target) {
-            lifecycleLog?.(`bookmark: Failed (no label named '${name}')`);
-            return;
-          }
-          void (app()?.MoveFavourite as ((id: number, labelID: number | null) => Promise<void>) | undefined)?.(item.id, target.id).then(() => void reloadItems());
         });
       }
     });
@@ -1030,17 +1155,48 @@ function buildBookmarkPane(): HTMLElement {
       })();
     });
     renameBtn.addEventListener("click", () => {
-      if (selectedLabelId === null) return;
+      if (selectedLabelId === null) {
+        status.textContent = "Select a label to rename (root bucket cannot).";
+        return;
+      }
       void loadLabels().then((ls) => showEditor("rename", ls.find((l: FavLabel) => l.id === selectedLabelId)?.name ?? ""));
     });
     // Two-step inline confirm: window.confirm never returns in WKWebView.
     let deleteArmed = false;
     let deleteTimer = 0;
     deleteLabelBtn.addEventListener("click", () => {
-      if (selectedLabelId === null) return;
+      if (selectedLabelId === null) {
+        status.textContent = "Select a label to delete (root bucket cannot).";
+        return;
+      }
       if (!deleteArmed) {
         deleteArmed = true;
         deleteLabelBtn.textContent = "Confirm delete?";
+        const targetId = selectedLabelId;
+        // Python parity: warn with the subtree size (sub-labels + bookmarks removed).
+        void Promise.all([
+          loadLabels(),
+          (app()?.ListFavourites as (() => Promise<Array<{ label_id?: number | null }>>) | undefined)?.() ??
+            Promise.resolve([] as Array<{ label_id?: number | null }>),
+        ]).then(([labels, items]) => {
+          if (!deleteArmed || selectedLabelId !== targetId) return;
+          const subtree = new Set<number>([targetId]);
+          let changed = true;
+          while (changed) {
+            changed = false;
+            for (const l of labels) {
+              if (l.parent_id != null && subtree.has(l.parent_id) && !subtree.has(l.id)) {
+                subtree.add(l.id);
+                changed = true;
+              }
+            }
+          }
+          const favCount = items.filter((it) => it.label_id != null && subtree.has(it.label_id)).length;
+          const labelCount = subtree.size - 1;
+          if (favCount > 0 || labelCount > 0) {
+            status.textContent = `Delete this label and ${labelCount} sub-label(s), removing ${favCount} bookmark(s) under it? Click Delete again to confirm.`;
+          }
+        });
         deleteTimer = window.setTimeout(() => {
           deleteArmed = false;
           deleteLabelBtn.textContent = "Delete";
@@ -1057,7 +1213,9 @@ function buildBookmarkPane(): HTMLElement {
         void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(targetId).then(() => {
           lifecycleLog?.(`bookmark: Deleted label '${name}' (${path})`);
           selectedLabelId = null;
+          status.textContent = "Label and its bookmarks removed.";
           void reloadTree();
+          void reloadItems();
         });
       });
     });
@@ -1068,10 +1226,10 @@ function buildBookmarkPane(): HTMLElement {
     // Anki interchange: the file extension picks the format (Qt tooltip parity).
     const exportBtn = el("button", "Export") as HTMLButtonElement;
     exportBtn.title =
-      "Save bookmarks as Anki-compatible plain text (tab-separated headword, note and deck path with :: separators — re-importable via Import), or JSON / CSV. The file extension picks the format.";
+      "Save bookmarks as Anki-compatible plain text (tab-separated headword, note and deck path with :: separators — re-importable via Import), JSON / CSV, or an Anki package (.apkg). The file extension picks the format.";
     const importBtn = el("button", "Import") as HTMLButtonElement;
     importBtn.title =
-      "Import Anki 'Notes in Plain Text' files (#separator/#html directives, tab-separated headword / note / deck columns). The deck column carries label paths (:: separated); files without deck info land at the top level.";
+      "Import Anki 'Notes in Plain Text' files (#separator/#html directives, tab-separated headword / note / deck columns) or Anki packages (.apkg). The deck column carries label paths (:: separated); files without deck info land at the top level.";
     const status = el("p");
     status.id = "bookmark-status";
 
@@ -1083,12 +1241,21 @@ function buildBookmarkPane(): HTMLElement {
         if (path === "") return; // user cancelled
         const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
         if (!api) return;
-        const format = path.endsWith(".json") ? "json" : path.endsWith(".csv") ? "csv" : "text";
+        const lower = path.toLowerCase();
+        const format = lower.endsWith(".json")
+          ? "json"
+          : lower.endsWith(".csv")
+            ? "csv"
+            : lower.endsWith(".apkg")
+              ? "apkg"
+              : "text";
         try {
           await api(format, path);
           status.textContent = `Exported to ${path}`;
+          lifecycleLog?.(`bookmark: Exported bookmarks to '${path.split(/[\\/]/).pop() ?? path}'`);
         } catch (err) {
           status.textContent = String(err);
+          lifecycleLog?.(`bookmark: Failed export (${String(err)})`);
         }
       })();
     });
@@ -1098,13 +1265,24 @@ function buildBookmarkPane(): HTMLElement {
         const choose = app()?.ChooseImportPath as (() => Promise<string>) | undefined;
         const path = choose ? await choose() : "";
         if (path === "") return; // user cancelled
-        const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
+        const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number; no_deck_info?: boolean }>) | undefined;
         if (!api) return;
         try {
           const result = await api(path);
-          status.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
+          const details: string[] = [];
+          if (result.no_deck_info) details.push("no deck info in file");
+          if (result.skipped) details.push(`${result.skipped} skipped as duplicates/invalid`);
+          status.textContent = `Imported ${result.imported}, skipped ${result.skipped}` +
+            (details.length ? ` (${details.join("; ")})` : "");
+          lifecycleLog?.(
+            `bookmark: Imported ${result.imported} bookmarks from '${path.split(/[\\/]/).pop() ?? path}'` +
+              (details.length ? ` (${details.join("; ")})` : ""),
+          );
+          // Importing changes both labels and items (Python worker refreshes app state).
+          bookmarkRefreshSink?.();
         } catch (err) {
           status.textContent = String(err);
+          lifecycleLog?.(`bookmark: Failed import (${String(err)})`);
         }
       })();
     });
@@ -1124,13 +1302,27 @@ function buildBookmarkPane(): HTMLElement {
     right.className = "fav-right";
     const itemsHost = el("div");
     itemsHost.id = "fav-items";
-    let selectedItem: FavItem | null = null;
+    // ExtendedSelection parity with Qt: Cmd/Ctrl toggles, Shift selects a range;
+    // Move to… / Remove operate on every selected bookmark.
+    const selectedItems = new Map<number, FavItem>();
+    let orderedItems: FavItem[] = [];
+    let lastClickedIndex = -1;
+
+    function refreshSelectionClasses(): void {
+      for (const child of Array.from(itemsHost.querySelectorAll(".tree-row.item"))) {
+        const id = Number((child as HTMLElement).dataset.favId);
+        child.classList.toggle("selected", selectedItems.has(id));
+      }
+    }
 
     // Python _render_snapshot wording: provenance line, numbered senses with
     // meaning_zh lines, pronunciation. Prefers the cloned snapshot; items without
-    // one lazily fetch detail via the Lookup binding (Python's load_favourite_detail).
+    // one lazily fetch lexical-pack detail (Python's load_favourite_detail).
     async function renderDetail(item: FavItem, detail: HTMLElement): Promise<void> {
       type Snap = {
+        status?: string;
+        origins?: Array<{ kind?: string }>;
+        cached?: boolean;
         senses?: Array<{ part_of_speech?: string | null; definition_en?: string | null; meaning_zh?: string[] | null }>;
         ipa?: string | null;
         pinyin?: string | null;
@@ -1147,29 +1339,48 @@ function buildBookmarkPane(): HTMLElement {
         return lines.join("\n");
       };
 
-      if (item.result_snapshot) {
+      if (item.result_json) {
         try {
-          detail.textContent = linesFrom(JSON.parse(item.result_snapshot) as Snap, "Stored detail");
+          const snap = JSON.parse(item.result_json) as Snap;
+          detail.textContent = linesFrom(snap, provenanceFromResult(snap));
         } catch {
           detail.textContent = "Stored detail could not be read.";
         }
         return;
       }
-      // No snapshot: fetch lexical/AI detail lazily on first expand.
-      const lookup = app()?.Lookup as ((q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
-      if (!lookup) {
-        detail.textContent = "Detail unavailable.";
+      // No snapshot: lexical-pack detail only (Python workers._load_favourite_detail;
+      // never a model/web lookup).
+      type LexEntry = {
+        source_id?: string;
+        part_of_speech?: string | null;
+        definition_en?: string | null;
+        meaning_zh?: string[] | null;
+        ipa?: string | null;
+        pinyin?: string | null;
+      };
+      const detailApi = app()?.FavouriteDetail as
+        | ((headword: string, language: string) => Promise<LexEntry[] | null>)
+        | undefined;
+      detail.textContent = "Loading detail…";
+      if (!detailApi) {
+        detail.textContent = "No lexical entry in the bundled pack.";
         return;
       }
-      detail.textContent = "Loading detail…";
       try {
-        const [src, tgt] = item.language === "en" ? ["en", "zh-Hans"] : ["zh-Hans", "en"];
-        const view = await lookup(item.headword, src, tgt);
-        if (view.result && view.result.senses.length > 0) {
-          detail.textContent = linesFrom(view.result as Snap, view.provenance_label);
-        } else {
-          detail.textContent = view.result?.caveat ?? "No detail available.";
+        const entries = (await detailApi(item.headword, item.language)) ?? [];
+        if (entries.length === 0) {
+          detail.textContent = "No lexical entry in the bundled pack.";
+          return;
         }
+        const lines: string[] = [];
+        for (const entry of entries) {
+          if (entry.ipa || entry.pinyin) lines.push(`Pronunciation: ${entry.ipa || entry.pinyin}`);
+          const parts = [entry.part_of_speech, entry.definition_en].filter(Boolean);
+          const text = parts.length ? parts.join(" — ") : "(no definition recorded)";
+          lines.push(`${text}  [${entry.source_id ?? ""}]`);
+          if (entry.meaning_zh?.length) lines.push("中文：" + entry.meaning_zh.join(" / "));
+        }
+        detail.textContent = lines.join("\n");
       } catch (err) {
         detail.textContent = `Detail unavailable: ${String(err)}`;
       }
@@ -1180,30 +1391,51 @@ function buildBookmarkPane(): HTMLElement {
       if (!api) return;
       const items = await api();
       itemsHost.textContent = "";
-      for (const item of items) {
-        // Python _refresh_fav_list: the root bucket filters to unlabelled items.
-        if (selectedLabelId === null ? item.label_id != null : item.label_id !== selectedLabelId) continue;
+      selectedItems.clear();
+      lastClickedIndex = -1;
+      // Python _refresh_fav_list: the root bucket filters to unlabelled items.
+      orderedItems = items.filter((item) =>
+        selectedLabelId === null ? item.label_id == null : item.label_id === selectedLabelId,
+      );
+      orderedItems.forEach((item, index) => {
         const row = el("div");
         row.className = "tree-row item";
+        row.dataset.favId = String(item.id);
         row.textContent = `${item.headword} (${item.language})`; // Python format
         const detail = el("pre");
         detail.className = "fav-detail";
         detail.style.display = "none";
         let loaded = false;
-        row.addEventListener("click", () => {
-          selectedItem = item;
-          for (const child of Array.from(itemsHost.children)) child.classList.remove("selected");
-          row.classList.add("selected");
-          const open = detail.style.display === "none";
-          detail.style.display = open ? "" : "none";
-          if (open && !loaded) {
-            loaded = true; // lazy + once per row (Python's _on_fav_item_expanded)
-            void renderDetail(item, detail);
+        row.addEventListener("click", (event) => {
+          const mouse = event as MouseEvent;
+          if (mouse.shiftKey && lastClickedIndex >= 0) {
+            const [from, to] = lastClickedIndex < index ? [lastClickedIndex, index] : [index, lastClickedIndex];
+            selectedItems.clear();
+            for (let i = from; i <= to; i++) {
+              const target = orderedItems[i];
+              if (target) selectedItems.set(target.id, target);
+            }
+          } else if (mouse.metaKey || mouse.ctrlKey) {
+            if (selectedItems.has(item.id)) selectedItems.delete(item.id);
+            else selectedItems.set(item.id, item);
+          } else {
+            selectedItems.clear();
+            selectedItems.set(item.id, item);
+          }
+          lastClickedIndex = index;
+          refreshSelectionClasses();
+          if (!mouse.shiftKey && !mouse.metaKey && !mouse.ctrlKey) {
+            const open = detail.style.display === "none";
+            detail.style.display = open ? "" : "none";
+            if (open && !loaded) {
+              loaded = true; // lazy + once per row (Python's _on_fav_item_expanded)
+              void renderDetail(item, detail);
+            }
           }
         });
         itemsHost.appendChild(row);
         itemsHost.appendChild(detail);
-      }
+      });
     }
 
     const moveRemoveRow = el("div");
@@ -1211,10 +1443,14 @@ function buildBookmarkPane(): HTMLElement {
     const moveBtn = el("button", "Move to…") as HTMLButtonElement;
     const removeBtn = el("button", "Remove") as HTMLButtonElement;
     // Python parity: Move to… opens the label-tree popup (label picker menu), not
-    // a typed prompt.
+    // a typed prompt; applies to every selected bookmark.
     moveBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (selectedItem === null) return;
+      if (selectedItems.size === 0) {
+        status.textContent = "Select bookmark(s) first.";
+        return;
+      }
+      const targets = Array.from(selectedItems.values());
       void (async () => {
         const labels = await loadLabels();
         const menu = el("div");
@@ -1223,10 +1459,21 @@ function buildBookmarkPane(): HTMLElement {
         menu.style.left = `${rect.left}px`;
         menu.style.top = `${rect.bottom + 2}px`;
         const pick = (labelID: number | null): void => {
-          void (app()?.MoveFavourite as ((id: number, lid: number | null) => Promise<void>) | undefined)?.(selectedItem!.id, labelID).then(() => {
-            lifecycleLog?.(`bookmark: Moved '${selectedItem?.headword}'`);
+          void (async () => {
+            const moved: FavItem[] = [];
+            for (const item of targets) {
+              if ((item.label_id ?? null) === labelID) continue;
+              await (app()?.MoveFavourite as ((id: number, lid: number | null) => Promise<void>) | undefined)?.(
+                item.id, labelID);
+              lifecycleLog?.(`bookmark: Moved '${item.headword}'`);
+              moved.push(item);
+            }
+            const path = labelID === null ? "Bookmark (root)" : labelPath(labels, labelID);
+            status.textContent = moved.length
+              ? `Moved ${moved.length} bookmark(s) to ${path}.`
+              : `Already in ${path}.`;
             void reloadItems();
-          });
+          })();
         };
         const item = (text: string, depth: number, onClick: () => void): void => {
           const row = el("div", text);
@@ -1256,11 +1503,22 @@ function buildBookmarkPane(): HTMLElement {
       })();
     });
     removeBtn.addEventListener("click", () => {
-      if (selectedItem === null) return;
-      void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(selectedItem.headword, selectedItem.language).then(() => {
-        selectedItem = null;
+      if (selectedItems.size === 0) {
+        status.textContent = "Select bookmark(s) first.";
+        return;
+      }
+      const targets = Array.from(selectedItems.values());
+      void (async () => {
+        let removed = 0;
+        for (const item of targets) {
+          await (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(
+            item.headword, item.language);
+          lifecycleLog?.(`bookmark: Removed '${item.headword}'`);
+          removed++;
+        }
+        status.textContent = `Removed ${removed} bookmark(s).`;
         void reloadItems();
-      });
+      })();
     });
     moveRemoveRow.appendChild(moveBtn);
     moveRemoveRow.appendChild(removeBtn);
@@ -1308,6 +1566,10 @@ function buildBookmarkPane(): HTMLElement {
     const bookmarkLog = buildProcessLog("bookmark");
     bookmarkLog.mount(page);
     logPanels.bookmark = bookmarkLog;
+    bookmarkRefreshSink = () => {
+      void reloadTree();
+      void reloadItems();
+    };
     void reloadTree();
     void reloadItems();
     return page;
@@ -1340,6 +1602,9 @@ function buildComposePane(): HTMLElement {
   conversation.id = "compose-conversation";
 
   let thinkingTarget: HTMLElement | null = null;
+  let liveThinkingEl: HTMLElement | null = null;
+  // Request sequence guard: Cancel discards late results (Python request_id rule).
+  let composeSeq = 0;
   // Seed conversation bubbles ONCE from persistent rewrite history (amendment
   // 2026-12-27). liveKeys guards the race where a fast live result lands before
   // the first history emission resolves — without it the just-recorded rewrite
@@ -1393,6 +1658,7 @@ function buildComposePane(): HTMLElement {
       const refine = el("button", "Refine") as HTMLButtonElement;
       refine.addEventListener("click", () => {
         input.value = opts.refineText ?? "";
+        status.textContent = "Loaded — adjust tone/text and Rewrite";
       });
       meta.appendChild(refine);
     }
@@ -1421,6 +1687,9 @@ function buildComposePane(): HTMLElement {
     const details = el("details") as HTMLDetailsElement;
     details.className = "thinking-process";
     const summary = el("summary", "Thinking process ▸");
+    details.addEventListener("toggle", () => {
+      summary.textContent = details.open ? "Thinking process ▾" : "Thinking process ▸";
+    });
     details.appendChild(summary);
     const pre = el("pre");
     pre.textContent = reasoning;
@@ -1455,9 +1724,11 @@ function buildComposePane(): HTMLElement {
     liveKeys.add(`${text}|${toneSelect.value}`);
     status.textContent = "Rewriting…";
     lifecycleLog?.("compose: Submitted");
+    const requestSeq = ++composeSeq;
 
     // Live thinking section while the model streams (Python _start_live_thinking).
     const liveThinking = el("details") as HTMLDetailsElement;
+    liveThinkingEl = liveThinking;
     liveThinking.open = true;
     liveThinking.className = "thinking-process";
     const liveSummary = el("summary", "Thinking…");
@@ -1470,15 +1741,20 @@ function buildComposePane(): HTMLElement {
     const api = app()?.Compose as ((text: string, tone: string) => Promise<ComposeView>) | undefined;
     if (!api) {
       liveThinking.remove();
+      liveThinkingEl = null;
       status.textContent = "Backend not connected — build with wails to enable compose.";
       return;
     }
     setBusy("compose", true);
     void api(text, toneSelect.value)
-      .finally(() => setBusy("compose", false))
+      .finally(() => {
+        if (requestSeq === composeSeq) setBusy("compose", false);
+      })
       .then(
       (view) => {
+        if (requestSeq !== composeSeq) return; // cancelled/superseded
         liveThinking.remove();
+        liveThinkingEl = null;
         thinkingTarget = null;
         const r = view.result;
         if (!r || r.status !== "found" || !r.rewritten) {
@@ -1489,7 +1765,9 @@ function buildComposePane(): HTMLElement {
           return;
         }
         status.textContent = "";
-        lifecycleLog?.("compose: Completed");
+        const detail = r.cached ? "cached replay" : "";
+        lifecycleLog?.(`compose: Completed${detail ? ` (${detail})` : ""}`);
+        if (r.note) lifecycleLog?.(`compose: Added note (${r.note})`);
         const stamp = formatTimestamp(new Date());
         // Slack-style rows in Python's order: user row, thinking between, answer.
         addMessageRow({
@@ -1509,7 +1787,9 @@ function buildComposePane(): HTMLElement {
         });
       },
       (err: unknown) => {
+        if (requestSeq !== composeSeq) return; // cancelled: keep "Cancelled" state
         liveThinking.remove();
+        liveThinkingEl = null;
         thinkingTarget = null;
         status.textContent = String(err);
         lifecycleLog?.(`compose: Failed (${String(err)})`);
@@ -1517,7 +1797,16 @@ function buildComposePane(): HTMLElement {
     );
   });
 
-  cancelBtn.addEventListener("click", () => void (app()?.CancelCompose as (() => Promise<void>) | undefined)?.());
+  cancelBtn.addEventListener("click", () => {
+    composeSeq += 1; // discard any late result from the cancelled request
+    liveThinkingEl?.remove();
+    liveThinkingEl = null;
+    thinkingTarget = null;
+    setBusy("compose", false);
+    status.textContent = "Cancelled";
+    lifecycleLog?.("compose: Cancelled");
+    void (app()?.CancelCompose as (() => Promise<void>) | undefined)?.();
+  });
 
   // Live thinking deltas arrive as named events while a compose is in flight.
   onRuntimeEvent("compose-reasoning", (payload) => {
@@ -1534,9 +1823,14 @@ function buildComposePane(): HTMLElement {
   hint.className = "muted";
   conversation.appendChild(hint);
 
-  page.appendChild(conversation);
-
+  const split = el("div");
+  split.className = "compose-split";
+  const splitHandle = el("div");
+  splitHandle.className = "compose-handle";
+  let composerHeight = 150;
   const composerBox = el("div");
+  composerBox.className = "compose-composer";
+  composerBox.style.height = `${composerHeight}px`;
   const row = el("div");
   row.className = "row-flex";
   const toneLabel = el("label", "Tone:");
@@ -1568,6 +1862,7 @@ function buildComposePane(): HTMLElement {
       hint.style.display = "";
       conversation.appendChild(hint);
       status.textContent = "";
+      input.value = "";
     });
   });
   row.appendChild(toneLabel);
@@ -1578,7 +1873,28 @@ function buildComposePane(): HTMLElement {
   row.appendChild(clearBtn);
   composerBox.appendChild(input);
   composerBox.appendChild(row);
-  page.appendChild(composerBox);
+  split.appendChild(conversation);
+  split.appendChild(splitHandle);
+  split.appendChild(composerBox);
+  // Vertical splitter drag (Python QSplitter parity; field feedback 2026-12-27).
+  splitHandle.addEventListener("pointerdown", (e) => {
+    const startY = e.clientY;
+    const startHeight = composerHeight;
+    splitHandle.setPointerCapture(e.pointerId);
+    const onMove = (ev: PointerEvent): void => {
+      const bounds = split.getBoundingClientRect();
+      const maxHeight = Math.max(100, bounds.height - 140);
+      composerHeight = Math.min(Math.max(startHeight - (ev.clientY - startY), 96), maxHeight);
+      composerBox.style.height = `${composerHeight}px`;
+    };
+    const onUp = (): void => {
+      splitHandle.removeEventListener("pointermove", onMove);
+      splitHandle.removeEventListener("pointerup", onUp);
+    };
+    splitHandle.addEventListener("pointermove", onMove);
+    splitHandle.addEventListener("pointerup", onUp);
+  });
+  page.appendChild(split);
   page.appendChild(status);
   const composeLog = buildProcessLog("compose");
   composeLog.mount(page);
@@ -1817,7 +2133,7 @@ function buildSettingsOverlay(): HTMLElement {
   privacyGroup.appendChild(
     el(
       "p",
-      "When enabled, a term missing from the local dictionary is sent to en.wiktionary.org (MediaWiki API) to retrieve its definition.",
+      "When enabled, a term missing from the local dictionary is sent to en.wiktionary.org (MediaWiki API) to retrieve its definition. Only the searched word leaves the machine — never history or prompts. Definitions © Wiktionary contributors, CC BY-SA 4.0.",
     ),
   );
 
@@ -2024,8 +2340,10 @@ function buildSettingsOverlay(): HTMLElement {
         const saveRemote = app()?.SaveRemoteConfig as ((t: string, b: string, m: string) => Promise<void>) | undefined;
         const saveKey = app()?.SaveRemoteKey as ((t: string, k: string) => Promise<void>) | undefined;
         if (setSetting && next.theme !== previous.theme) await setSetting("theme", next.theme);
-        if (setSetting && next.retrieval !== previous.retrieval) {
-          await setSetting("retrieval_enabled", next.retrieval ? "1" : "0");
+        if (next.retrieval !== previous.retrieval) {
+          const setRetrieval = app()?.SetRetrievalEnabled as ((enabled: boolean) => Promise<void>) | undefined;
+          if (setRetrieval) await setRetrieval(next.retrieval);
+          else if (setSetting) await setSetting("retrieval_enabled", next.retrieval ? "1" : "0");
         }
         if (setBackend && next.backend !== previous.backend) await setBackend(next.backend);
         if (next.backend === "remote" && remoteConfigChanged && saveRemote) {
@@ -2176,7 +2494,12 @@ function main(): void {
   const paneHost = el("div");
   paneHost.id = "panes-host";
 
-  const bar = buildTabBar((tab) => showTab(panes, tab));
+  const bar = buildTabBar((tab) => {
+    showTab(panes, tab);
+    // Bookmark pane refreshes on entry (Python favourites_updated parity: changes
+    // made from the Lookup star or an import are visible immediately).
+    if (tab === "Bookmark") bookmarkRefreshSink?.();
+  });
   // Gear rides the tab-bar row (right-aligned): settings is a menu action in Qt;
   // this keeps the affordance discoverable without orphaning it below the logs.
   const gearSlot = el("div");

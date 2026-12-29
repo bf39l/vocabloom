@@ -7,11 +7,14 @@ package uiapp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/bf39l/vocabloom/go/internal/adapters/anki"
 	"github.com/bf39l/vocabloom/go/internal/adapters/providers"
 	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
 	"github.com/bf39l/vocabloom/go/internal/app"
@@ -32,7 +35,15 @@ type AppStateStore interface {
 	RewriteHistoryStore
 }
 
+// LexiconReader is the read-only lexical-pack surface used by favourite-detail
+// expansion (Python workers._load_favourite_detail parity).
+type LexiconReader interface {
+	LookupExact(ctx context.Context, term string, language domain.Language) ([]domain.LexicalEntry, error)
+	LookupLemmaFor(ctx context.Context, form string, language domain.Language) (*string, error)
+}
+
 type App struct {
+	Lexicon      LexiconReader    // read-only pack for favourite detail expansion
 	Store        AppStateStore    // nil until the composition root wires storage
 	Models       ModelManager     // nil until the composition root wires runtime management
 	ModelDir     string           // canonical download destination (user-data models dir)
@@ -247,6 +258,25 @@ func (a *App) Examples(headword string) ([]domain.Example, error) {
 	return a.LookupCoord.GenerateExamples(context.Background(), headword)
 }
 
+// SetRetrievalEnabled persists the online-lookup consent and updates the live
+// coordinator policy immediately (Python worker.set_retrieval_enabled parity;
+// previously the Go policy was only seeded at launch).
+func (a *App) SetRetrievalEnabled(enabled bool) error {
+	value := "0"
+	if enabled {
+		value = "1"
+	}
+	if a.Store != nil {
+		if err := a.Store.SetSetting("retrieval_enabled", value); err != nil {
+			return err
+		}
+	}
+	if a.LookupCoord != nil {
+		a.LookupCoord.SetRetrievalEnabled(enabled)
+	}
+	return nil
+}
+
 // HistoryStore is the slice of storage the history/settings views need.
 type HistoryStore interface {
 	ListHistory(limit int, kind *string, queryContains string) ([]domain.HistoryItem, error)
@@ -325,6 +355,29 @@ func (a *App) RemoveFavourite(headword string, language domain.Language) error {
 	}
 	a.logLine("bookmark: removed " + headword)
 	return a.Favs.RemoveFavourite(headword, language)
+}
+
+// FavouriteDetail returns the lexical-pack entries for a favourite without a
+// stored snapshot (Python workers._load_favourite_detail parity: exact lookup
+// then the EN lemma fallback chain — never a model/web call).
+func (a *App) FavouriteDetail(headword string, language domain.Language) ([]domain.LexicalEntry, error) {
+	if a.Lexicon == nil || headword == "" {
+		return nil, nil
+	}
+	entries, err := a.Lexicon.LookupExact(context.Background(), headword, language)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 && language == domain.EN {
+		lemma, lerr := a.Lexicon.LookupLemmaFor(context.Background(), headword, language)
+		if lerr == nil && lemma != nil {
+			entries, err = a.Lexicon.LookupExact(context.Background(), *lemma, language)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return entries, nil
 }
 
 // ListFavourites returns saved headwords newest-first with computed label paths.
@@ -661,8 +714,9 @@ func (a *App) ExportBookmarks(format string) (string, error) {
 
 // ImportResult reports what an import applied (honest counts for the UI).
 type ImportResult struct {
-	Imported int `json:"imported"`
-	Skipped  int `json:"skipped"`
+	Imported   int  `json:"imported"`
+	Skipped    int  `json:"skipped"`
+	NoDeckInfo bool `json:"no_deck_info,omitempty"`
 }
 
 // ImportBookmarks parses an Anki notes export and applies it: deck paths become
@@ -676,8 +730,15 @@ func (a *App) ImportBookmarks(text string) (ImportResult, error) {
 	if err != nil {
 		return ImportResult{}, err
 	}
-	result := ImportResult{}
+	return a.applyImportRows(rows)
+}
+
+func (a *App) applyImportRows(rows []app.NoteRow) (ImportResult, error) {
+	result := ImportResult{NoDeckInfo: true}
 	for _, row := range rows {
+		if len(row.DeckSegments) > 0 {
+			result.NoDeckInfo = false
+		}
 		var labelID *int
 		if len(row.DeckSegments) > 0 {
 			// FavouriteStore already carries the LabelStore surface.
@@ -702,6 +763,39 @@ func (a *App) ExportToFile(format, path string) error {
 	if path == "" {
 		return &domain.ProviderError{Msg: "no destination chosen"}
 	}
+	if strings.EqualFold(format, "apkg") || strings.EqualFold(filepath.Ext(path), ".apkg") {
+		if a.Favs == nil {
+			return &domain.ProviderError{Msg: "bookmarks unavailable"}
+		}
+		favourites, err := a.Favs.ListFavourites()
+		if err != nil {
+			return err
+		}
+		labels, err := a.Favs.ListLabels()
+		if err != nil {
+			return err
+		}
+		rows := make([]anki.ApkgExportRow, 0, len(favourites))
+		for _, item := range favourites {
+			var snapshot *domain.LookupResult
+			if item.ResultSnapshot != nil && *item.ResultSnapshot != "" {
+				var parsed domain.LookupResult
+				if uerr := json.Unmarshal([]byte(*item.ResultSnapshot), &parsed); uerr == nil {
+					snapshot = &parsed
+				}
+			}
+			rows = append(rows, anki.ApkgExportRow{
+				Headword:     item.Headword,
+				BackHTML:     app.RenderNoteBack(snapshot, item.Note),
+				DeckSegments: app.LabelChain(labels, item.LabelID),
+			})
+		}
+		payload, werr := anki.WriteApkg(rows)
+		if werr != nil {
+			return werr
+		}
+		return os.WriteFile(path, payload, 0o644) //nolint:gosec // user-chosen export path
+	}
 	content, err := a.ExportBookmarks(format)
 	if err != nil {
 		return err
@@ -713,6 +807,25 @@ func (a *App) ExportToFile(format, path string) error {
 func (a *App) ImportFromFile(path string) (ImportResult, error) {
 	if path == "" {
 		return ImportResult{}, &domain.ProviderError{Msg: "no source chosen"}
+	}
+	if a.Favs == nil {
+		return ImportResult{}, &domain.ProviderError{Msg: "bookmarks unavailable"}
+	}
+	if strings.EqualFold(filepath.Ext(path), ".apkg") {
+		notes, err := anki.ReadApkg(path)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		rows := make([]app.NoteRow, 0, len(notes))
+		for _, note := range notes {
+			plain := app.HTMLToPlain(note.BackHTML)
+			var notePtr *string
+			if plain != "" {
+				notePtr = &plain
+			}
+			rows = append(rows, app.NoteRow{Headword: note.Headword, Note: notePtr, DeckSegments: note.DeckSegments})
+		}
+		return a.applyImportRows(rows)
 	}
 	raw, err := os.ReadFile(path) //nolint:gosec // user-chosen import path
 	if err != nil {

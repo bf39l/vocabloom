@@ -2,7 +2,7 @@
 
 Every Python behaviour below maps to a named Go counterpart and its verification.
 Status values: **done** (ported + tested), **pending** (known gap, listed with reason).
-Last updated 2026-12-30 at commit b94aab5+.
+Last updated 2026-12-30 after the Python↔Go parity audit (commit series after 4fae396).
 
 ## Dictionary lookup (§7/§8/§11)
 
@@ -76,6 +76,29 @@ Last updated 2026-12-30 at commit b94aab5+.
 | Local sidecar backend in packaged composition root | `bootstrap.py` + ServerManager | `sidecar.ManagedProvider` lazy start + settings-driven selection | seam-injected tests (single-start, honest degradation) | done |
 | Runtime fetch step reusing pinned per-platform sha256 | release.yml fetch step | — | — | **pending**: needs first CI release run to verify; release is user-gated (hold decision 2026-12-30) |
 
+## Parity-audit additions (2026-12-30)
+
+| Behaviour | Python source | Go counterpart | Verification | Status |
+|---|---|---|---|---|
+| Save lookup history toggle (persists history_enabled, live store gating) | `ui/main_window._history_checkbox` | Lookup-tab checkbox + `SetSetting("history_enabled")` | E2E `Save lookup history toggle persists history_enabled`; store tests | done |
+| Translation script guard both directions + Adjusted log | `resolve_direction`, `_submit_translation` | `resolveDirection` + runSearch logging | E2E direction auto-swap test | done |
+| Translation Stop cancels the translation (not lookup) + Cancelled state | `_on_cancel_translation` | Stop dispatch `CancelTranslate` + search-sequence guard | E2E translation Stop test | done |
+| Translation caveat, Note-before-translation order, Copy payload | `format_translation_result`, `_on_copy_result` | `renderTranslateInto` + copy lines | E2E auto-swap/note/caveat/copy test | done |
+| Lookup/translation failure logged + status; Bookmark disabled on NOT_FOUND/translation | `_on_failed`, `_on_result` | `lookupHeadwordSink`/failure logs | E2E failed lookup / not_found test | done |
+| Full Copy payload (IPA/Pinyin/senses/examples/caveat/background examples) | `format_lookup_result` + `_on_copy_result` | renderLookup copyLines + examples update | E2E copy/example tests | done |
+| History rows render stored title, 400-row window | `HistoryPanel.set_items`/`_refresh_app_state` | `ListHistory(400)` + title||query | E2E history tests | done |
+| Favourites multi-select (Cmd/Ctrl toggle, Shift range) for Move/Remove | `_fav_item_tree` ExtendedSelection | `selectedItems` map + handlers | E2E multi-select remove test | done |
+| Favourite detail from lexical pack (lemma fallback), never model/web | `workers._load_favourite_detail` | `App.FavouriteDetail` binding + `renderDetail` | Go binding test + E2E lexical detail test | done |
+| Favourite snapshot field `result_json` + provenance label | `_render_snapshot` | `renderDetail` uses `item.result_json` | E2E stored detail test | done |
+| Bookmark pane refresh after add/remove/import/tab entry; import logs + no-deck detail | `_refresh_app_state`/bookmark_feedback | `bookmarkRefreshSink`, E2E stubs/logs | E2E import refresh test | done |
+| Anki `.apkg` export/import (legacy writer, modern zstd reader, deck chains, plain notes) | `infrastructure/anki/apkg.py` | `internal/adapters/anki` + `ExportToFile`/`ImportFromFile` | Go apkg tests (legacy+zstd) + binding round trip + E2E extension pick | done |
+| Compose vertical splitter drag; Cancel with late-result discard; Clear clears input; Refine status | `QSplitter`, `_on_cancel_rewrite`, `_load_into_composer` | `.compose-split/handle` + composeSeq guard | E2E splitter/cancel/clear/refine tests | done |
+| Live online-lookup consent toggle (no restart) + Python policy defaults (7d/24h/15s) | `_on_retrieval_toggled`, `RetrievalPolicy` defaults | `SetRetrievalEnabled` binding + coordinator setter + DefaultRetrievalPolicy | Go coordinator test + E2E settings consent test | done |
+| Settings retrieval explanation + key/model note wording | `_submit_translation` settings labels | settings overlay text | E2E text assertion | done |
+| Disable macOS suggestions on all text inputs | — (Go field request) | `el()` sets autocomplete/spellcheck/autocorrect/autocapitalize | E2E all-inputs test | done |
+| Minimum window size 720×540; sidecar closed on shutdown; fullscreen green button | Qt min size / closeEvent | Wails MinWidth/MinHeight, OnShutdown closer, `Mac: &mac.Options{}` | local app verification | done |
+| Label delete warning includes subtree + bookmark counts | `_on_delete_label` | two-step Delete status warning with counts | E2E delete-label test | done |
+
 ## Known deliberate divergences
 
 - Go sidecar socket lives in a per-user 0700 dir and is chmod 0600 after bind
@@ -101,8 +124,14 @@ appearance + retrieval consent + AI backend + bundle model sections.
 
 Known remaining gaps (honest list):
 1. Settings is an overlay dialog, not a native second window (webview constraint).
-2. History rows do not reopen on double-click (Qt `item_activated`).
-3. Favourites selection is single-select; Qt uses ExtendedSelection multi-move/remove.
-4. Compose lacks the vertical splitter height drag between conversation and composer.
-5. Per-tab process logs were merged into one footer panel by user decision (deviation
-   from Qt's four embedded panels, deliberate).
+2. Settings uses the user-requested staged Save/Cancel/Esc + cross-close flow with a
+   toast/status indicator instead of Python's immediate auto-save controls.
+3. Lookup has the user-requested Clear button and shared Stop label; history rows
+   show local date+time and reopen on single click (Python reopens on double-click,
+   HH:MM only).
+4. Lookup/Translate result cards are the user-confirmed sectioned Definitions/中文
+   layout with an Examples section, rather than Python's plain formatter text.
+5. The settings section is named "Local model" (user request) and shows a ✕ close
+   button; Python calls it "Bundle model" with a dialog close button.
+6. Packaging items still pending: CI release first-run, MSI verification and release
+   tag/push gate (user decision), plus runtime fetch pinning step.

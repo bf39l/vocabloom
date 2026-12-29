@@ -6,11 +6,14 @@ package uiapp
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/domain"
+	"github.com/bf39l/vocabloom/go/internal/testing/fakes"
 )
 
 func newBookmarkApp(t *testing.T) *App {
@@ -153,5 +156,75 @@ func TestBindingSetAudioEnabledFlipsCoordinator(t *testing.T) {
 	}
 	if !coord.enabled {
 		t.Error("in-memory coordinator gate must flip")
+	}
+}
+
+func TestBindingExportImportApkgRoundTrip(t *testing.T) {
+	a := newBookmarkApp(t)
+	labelID, err := a.CreateLabel("English", nil)
+	if err != nil {
+		t.Fatalf("CreateLabel: %v", err)
+	}
+	snapshot := `{"headword":"hello","senses":[{"part_of_speech":null,"definition_en":"an expression of greeting","meaning_zh":["interj. 喂, 嘿"],"usage_note":null,"evidence_ids":[]}],"ipa":"hә'lәu","examples":[]}`
+	if err := a.AddFavourite("hello", domain.EN, nil, nil, &labelID, &snapshot); err != nil {
+		t.Fatalf("AddFavourite: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "bookmarks.apkg")
+	if err := a.ExportToFile("apkg", path); err != nil {
+		t.Fatalf("ExportToFile(apkg): %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) < 4 || string(raw[:2]) != "PK" {
+		t.Fatalf("apkg not written as zip: %v len=%d", err, len(raw))
+	}
+	// Import into a fresh store: deck path becomes a label chain, note is plain
+	// text from the snapshot HTML, and the favourite is restored.
+	b := newBookmarkApp(t)
+	res, err := b.ImportFromFile(path)
+	if err != nil {
+		t.Fatalf("ImportFromFile(apkg): %v", err)
+	}
+	if res.Imported != 1 || res.Skipped != 0 || res.NoDeckInfo {
+		t.Fatalf("unexpected import result: %+v", res)
+	}
+	items, err := b.ListFavourites()
+	if err != nil || len(items) != 1 || items[0].Headword != "hello" {
+		t.Fatalf("imported favourites wrong: %+v %v", items, err)
+	}
+	if items[0].LabelID == nil {
+		t.Fatalf("deck chain should create a label: %+v", items[0])
+	}
+	if items[0].Note == nil || !strings.Contains(*items[0].Note, "an expression of greeting") {
+		t.Fatalf("expected plain note back from snapshot, got %+v", items[0].Note)
+	}
+	labels, _ := b.ListLabels()
+	if len(labels) != 1 || labels[0].Name != "English" {
+		t.Fatalf("label chain not restored: %+v", labels)
+	}
+}
+
+func TestBindingFavouriteDetailUsesLexiconAndLemmaFallback(t *testing.T) {
+	def := "to move quickly on foot"
+	lex := &fakes.FakeLexiconRepository{
+		Entries: map[string][]domain.LexicalEntry{
+			"en/run": {{EntryID: "ecdict:1", Headword: "run", Language: domain.EN, SourceID: "ecdict", DefinitionEn: &def}},
+		},
+		Lemmas: map[string]string{"en/ran": "run"},
+	}
+	a := &App{Lexicon: lex}
+	got, err := a.FavouriteDetail("ran", domain.EN)
+	if err != nil {
+		t.Fatalf("FavouriteDetail: %v", err)
+	}
+	if len(got) != 1 || got[0].Headword != "run" {
+		t.Fatalf("lemma fallback failed: %+v", got)
+	}
+	none, err := a.FavouriteDetail("zzz", domain.EN)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("missing entry must be honest empty: %+v %v", none, err)
+	}
+	var unwired App
+	if out, err := unwired.FavouriteDetail("run", domain.EN); err != nil || len(out) != 0 {
+		t.Fatalf("unwired lexicon must return empty: %+v %v", out, err)
 	}
 }

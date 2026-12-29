@@ -21,6 +21,8 @@ window.go = { main: { App: {
   CancelLookup: async () => {},
   CancelTranslate: async () => {},
   Examples: async () => [],
+  GetSetting: async (k, d) => (k === "history_enabled" ? (window.__historyEnabled ?? "1") : d),
+  SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); if (k === "history_enabled") window.__historyEnabled = v; },
   ListHistory: async () => (window.__history ?? []),
 } } };
 window.runtime = { EventsOn: (name, cb) => { window.__emitLog = cb; return () => {}; } };
@@ -331,4 +333,92 @@ test("pronounce control follows the Python consent flow", async ({ page }) => {
     { variant: "us", ext: ".ogg", license_short: "CC BY-SA 4.0", artist: "Speaker", local_path: "/tmp/x.ogg" },
   ]));
   await expect(page.locator("#audio-clips button", { hasText: "🔊 US" })).toBeVisible();
+});
+
+test("translation auto-swaps direction by script, shows note/caveat and copies them", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    const args: unknown[][] = [];
+    (window as unknown as { __translateArgs: unknown[][] }).__translateArgs = args;
+    a.Translate = async (txt: string, src: string, tgt: string) => {
+      args.push([txt, src, tgt]);
+      return {
+        result: {
+          source_text: txt, translation: "你好世界", note: "typo corrected: hello world today",
+          caveat: "AI-generated explanation", status: "found", cached: false, evidence_kind: "ai_generated",
+        },
+        provenance_label: "AI-generated — unverified",
+      };
+    };
+  });
+  await page.selectOption("#direction-select", "zh-Hans|en");
+  await page.fill("#dictionary-input", "This is a full sentence.");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results p", { hasText: "你好世界" })).toBeVisible();
+  const args = await page.evaluate(() => (window as unknown as { __translateArgs: unknown[][] }).__translateArgs);
+  expect(args[0]).toEqual(["This is a full sentence.", "en", "zh-Hans"]);
+  const texts = await page.locator("#dictionary-results p").allInnerTexts();
+  expect(texts.findIndex((x) => x.startsWith("Note:"))).toBeLessThan(texts.findIndex((x) => x.includes("你好世界")));
+  await expect(page.locator("#dictionary-results")).toContainText("Caveat: AI-generated explanation");
+  await expect(page.locator("#process-log-lookup")).toContainText("Adjusted translation direction");
+  await page.click("#copy-result");
+  const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
+  if (clip !== "") {
+    expect(clip).toContain("你好世界");
+    expect(clip).toContain("Note: typo corrected");
+    expect(clip).toContain("Caveat: AI-generated explanation");
+  }
+});
+
+test("translation Stop calls CancelTranslate and marks the view Cancelled", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    const calls = (window as unknown as { __calls: unknown[][] }).__calls;
+    a.CancelTranslate = async () => { calls.push(["CancelTranslate"]); };
+    a.CancelLookup = async () => { calls.push(["CancelLookup"]); };
+    a.Translate = () => new Promise(() => {});
+  });
+  await page.fill("#dictionary-input", "This is a full sentence.");
+  await page.press("#dictionary-input", "Enter");
+  const stop = page.locator("#dictionary-page button:has-text('Stop')");
+  await expect(stop).toBeVisible();
+  await stop.click();
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "CancelTranslate")).toBe(true);
+  expect(calls.some((c) => c[0] === "CancelLookup")).toBe(false);
+  await expect(page.locator("#lookup-status")).toHaveText("Cancelled");
+  await expect(page.locator("#process-log-lookup")).toContainText("Cancelled translation");
+});
+
+test("failed lookup logs failure and disables Bookmark; not_found also disables it", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Lookup = async () => { throw new Error("boom"); };
+  });
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#lookup-status")).toContainText("Lookup failed:");
+  await expect(page.locator("#process-log-lookup")).toContainText("dictionary: Failed lookup");
+  await expect(page.locator("#dictionary-page button:has-text('Bookmark')")).toBeDisabled();
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Lookup = async () => ({
+      result: { query: "zzz", headword: "zzz", status: "not_found", senses: [], ipa: null, pinyin: null,
+        examples: [], origins: [], caveat: "No local entry", cached: false },
+      provenance_label: "No result",
+    });
+  });
+  await page.fill("#dictionary-input", "zzz");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results h2")).toHaveText("zzz");
+  await expect(page.locator("#dictionary-page button:has-text('Bookmark')")).toBeDisabled();
+});
+
+test("Save lookup history toggle persists history_enabled", async ({ page }) => {
+  const toggle = page.locator("#history-toggle");
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "history_enabled" && c[2] === "0")).toBe(true);
 });

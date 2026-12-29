@@ -216,3 +216,20 @@ func TestGenerateExamplesDegradesHonestly(t *testing.T) {
 		t.Fatalf("no provider must return empty, got %+v err %v", out, err)
 	}
 }
+
+func TestSetRetrievalEnabledUpdatesLivePolicy(t *testing.T) {
+	policy := DefaultRetrievalPolicy()
+	if policy.Enabled {
+		t.Fatal("default policy must start disabled")
+	}
+	prov := &fakes.FakeLLMProvider{Responses: []any{domain.ModelLookupDraft{}}}
+	c := NewLookupCoordinator(&fakes.FakeLexiconRepository{}, prov, lookupPrompts{}, nil, nil, testCtx(), &fakeFetcher{}, nil, &policy)
+	c.SetRetrievalEnabled(true)
+	if !policy.Enabled {
+		t.Fatal("SetRetrievalEnabled must flip the live coordinator policy")
+	}
+	c.SetRetrievalEnabled(false)
+	if policy.Enabled {
+		t.Fatal("SetRetrievalEnabled(false) must disable the live policy")
+	}
+}

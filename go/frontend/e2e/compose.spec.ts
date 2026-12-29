@@ -44,6 +44,7 @@ test("conversation seeds once from persistent rewrite history (Slack rows)", asy
   await expect(page.locator(".compose-message-body", { hasText: "older reply" })).toBeVisible();
   await page.click("#compose-conversation button:has-text('Refine')");
   await expect(page.locator("#compose-input")).toHaveValue("older message");
+  await expect(page.locator("#compose-status")).toContainText("Loaded");
 });
 
 test("unavailable result shows the caveat and removes the placeholder bubble", async ({ page }) => {
@@ -67,6 +68,7 @@ test("clear history arms in place then wipes via the binding", async ({ page }) 
   await page.evaluate(() => {
     (window.go!.main!.App as Record<string, unknown>).ClearRewriteHistory = async () => { (window as unknown as { __cleared: boolean }).__cleared = true; };
   });
+  await page.fill("#compose-input", "draft to discard");
   const clear = page.locator("#compose-page button", { hasText: "Clear history" });
   await clear.click();
   await expect(page.locator("#compose-page button", { hasText: "Confirm clear?" })).toBeVisible();
@@ -74,6 +76,8 @@ test("clear history arms in place then wipes via the binding", async ({ page }) 
   expect(await page.evaluate(() => (window as unknown as { __cleared?: boolean }).__cleared ?? false)).toBe(false);
   await page.locator("#compose-page button", { hasText: "Confirm clear?" }).click();
   expect(await page.evaluate(() => (window as unknown as { __cleared?: boolean }).__cleared ?? false)).toBe(true);
+  await expect(page.locator("#compose-input")).toHaveValue("");
+  await expect(page.locator("#compose-status")).toHaveText("");
 });
 
 test("found result renders rewritten text with provenance and Copy", async ({ page }) => {
@@ -104,4 +108,39 @@ test("thinking panel is visible and streams while generation is in flight", asyn
   }));
   await expect(page.locator("#compose-conversation details summary").last()).toContainText("Thinking process ▸");
   await expect(page.locator(".compose-message-body", { hasText: "done" })).toBeVisible();
+});
+
+test("Stop cancels compose, clears the live thinking panel and logs Cancelled", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    const w = window as unknown as { __cancelledCompose: boolean; __calls: unknown[][] };
+    w.__cancelledCompose = false;
+    a.CancelCompose = async () => { w.__cancelledCompose = true; };
+    a.Compose = () => new Promise(() => {});
+  });
+  await page.fill("#compose-input", "long email");
+  await page.locator("#compose-page button", { hasText: "Generate" }).click();
+  await expect(page.locator("#compose-conversation details").last()).toBeVisible();
+  const stop = page.locator("#compose-page button", { hasText: "Stop" });
+  await expect(stop).toBeVisible();
+  await stop.click();
+  expect(await page.evaluate(() => (window as unknown as { __cancelledCompose: boolean }).__cancelledCompose)).toBe(true);
+  await expect(page.locator("#compose-status")).toHaveText("Cancelled");
+  await expect(page.locator("#compose-conversation details")).toHaveCount(0);
+  await expect(page.locator("#compose-page button", { hasText: "Stop" })).toBeHidden();
+  await expect(page.locator("#process-log-compose")).toContainText("compose: Cancelled");
+});
+
+test("compose vertical splitter resizes the composer", async ({ page }) => {
+  const box = page.locator(".compose-composer");
+  const initial = await box.evaluate((el) => el.getBoundingClientRect().height);
+  const handle = page.locator(".compose-handle");
+  const hb = await handle.boundingBox();
+  if (!hb) throw new Error("no compose handle box");
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y - 40, { steps: 4 });
+  await page.mouse.up();
+  const after = await box.evaluate((el) => el.getBoundingClientRect().height);
+  expect(Math.abs(after - initial)).toBeGreaterThan(15);
 });

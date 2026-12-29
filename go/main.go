@@ -130,12 +130,9 @@ func main() {
 		retrievalEnabled = v == "1"
 	}
 	evidenceFetcher := retrieval.NewWiktionaryFetcher(nil, retrieval.WiktionaryEN, 10*time.Second, 512*1024, 2, time.Second)
-	retrievalPolicy := &app.RetrievalPolicy{
-		Enabled:             retrievalEnabled,
-		PositiveTTLSeconds:  7 * 24 * 3600,
-		NegativeTTLSeconds:  3600,
-		WallClockBudgetSecs: 8,
-	}
+	defaultPolicy := app.DefaultRetrievalPolicy() // Python defaults: 7d positive / 24h negative / 15s budget
+	defaultPolicy.Enabled = retrievalEnabled
+	retrievalPolicy := &defaultPolicy
 
 	// Pronunciation coordinator (ADR-0007): bounded Commons/Wiktionary fetcher
 	// behind the same retrieval consent gate; cache-first replay stays zero-network.
@@ -152,6 +149,7 @@ func main() {
 	audioCoord := app.NewPronunciationCoordinator(audioFetcher, store, audioPolicy, paths.AudioDir())
 
 	bindings := &uiapp.App{
+		Lexicon:      repo,
 		Store:        store,
 		Favs:         store,
 		Keys:         bindingsKeys,
@@ -194,6 +192,8 @@ func main() {
 		Title:       app.DisplayName + " - " + versionStamp(),
 		Width:       980,
 		Height:      720,
+		MinWidth:    720, // Python MainWindow minimum size parity
+		MinHeight:   540,
 		AssetServer: &assetserver.Options{Assets: assets},
 		Bind:        []interface{}{bindings},
 		Menu:        appMenu,
@@ -217,23 +217,35 @@ func main() {
 				func() (string, error) {
 					return wailsruntime.SaveFileDialog(ctx, wailsruntime.SaveDialogOptions{
 						Title:           "Export bookmarks",
-						DefaultFilename: "bookmarks.txt",
+						DefaultFilename: "vocabloom-bookmarks.txt",
 						Filters: []wailsruntime.FileFilter{
-							{DisplayName: "Bookmark export (*.txt;*.json;*.csv)", Pattern: "*.txt;*.json;*.csv"},
+							{DisplayName: "Text (*.txt)", Pattern: "*.txt"},
+							{DisplayName: "JSON (*.json)", Pattern: "*.json"},
+							{DisplayName: "CSV (*.csv)", Pattern: "*.csv"},
+							{DisplayName: "Anki package (*.apkg)", Pattern: "*.apkg"},
 						},
 					})
 				},
 				func() (string, error) {
 					return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{
-						Title: "Import bookmarks",
+						Title: "Import Anki notes (plain text)",
 						Filters: []wailsruntime.FileFilter{
 							{DisplayName: "Anki notes (*.txt)", Pattern: "*.txt"},
+							{DisplayName: "Anki package (*.apkg)", Pattern: "*.apkg"},
+							{DisplayName: "All files (*)", Pattern: "*"},
 						},
 					})
 				},
 			)
 		},
-		OnShutdown: func(_ context.Context) { _ = startupCtx },
+		OnShutdown: func(_ context.Context) {
+			// Close the lazy sidecar on every exit path (window close as well as
+			// the menu Quit handler) so no llama-server process is orphaned.
+			if closer, ok := localProvider.(interface{ Close() error }); ok {
+				_ = closer.Close()
+			}
+			_ = startupCtx
+		},
 	})
 	if err != nil {
 		log.Fatal(err)

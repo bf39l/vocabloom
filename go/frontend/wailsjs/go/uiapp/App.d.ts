@@ -41,6 +41,8 @@ export function ExportBookmarks(arg1:string):Promise<string>;
 
 export function ExportToFile(arg1:string,arg2:string):Promise<void>;
 
+export function FavouriteDetail(arg1:string,arg2:domain.Language):Promise<Array<domain.LexicalEntry>>;
+
 export function ForgetRemoteKey(arg1:string):Promise<void>;
 
 export function GetBackend():Promise<uiapp.BackendConfigView>;
@@ -84,6 +86,8 @@ export function SetEmitter(arg1:any):Promise<void>;
 export function SetEventEmitter(arg1:any):Promise<void>;
 
 export function SetFileDialogs(arg1:any,arg2:any):Promise<void>;
+
+export function SetRetrievalEnabled(arg1:boolean):Promise<void>;
 
 export function SetSetting(arg1:string,arg2:string):Promise<void>;
 

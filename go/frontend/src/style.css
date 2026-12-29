@@ -83,7 +83,14 @@ textarea { font-family: inherit; }
 #dictionary-page, #compose-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
-#compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }
+/* Compose vertical split (Python QSplitter parity): conversation above, composer below. */
+.compose-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.compose-split > #compose-conversation { flex: 1 1 auto; min-height: 80px; }
+.compose-handle { cursor: row-resize; min-height: 6px; border-radius: 3px; background: transparent; touch-action: none; flex: none; }
+.compose-handle:hover, .compose-handle:active { background: var(--accent); }
+.compose-composer { display: flex; flex-direction: column; min-height: 96px; flex: none; padding-top: 4px; }
+#compose-input { resize: none; flex: 1 1 auto; min-height: 72px; width: 100%; box-sizing: border-box; }
+.history-toggle-row { margin: 4px 0; }
 /* Pane toggles stretch full width like Qt's layout-stretched buttons. */
 .pane-toggle { width: 100%; }
 

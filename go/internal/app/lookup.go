@@ -63,6 +63,14 @@ func NewLookupCoordinator(
 	}
 }
 
+// SetRetrievalEnabled updates the live retrieval consent policy (Settings toggle
+// applies immediately instead of only after restart).
+func (c *LookupCoordinator) SetRetrievalEnabled(enabled bool) {
+	if c.policy != nil {
+		c.policy.Enabled = enabled
+	}
+}
+
 // GenerateExamples is the background usage-example enrichment (ADR-0005): honest
 // empty slice on every failure mode; never cached failures, never invented examples.
 func (c *LookupCoordinator) GenerateExamples(ctx context.Context, headword string) ([]domain.Example, error) {

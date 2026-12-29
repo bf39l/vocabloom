@@ -5,10 +5,10 @@ import { expect, test } from "@playwright/test";
 const STUB = `
 window.__calls = [];
 window.go = { uiapp: { App: {
-  ListLabels: async () => [{ id: 1, name: "Games", parent_id: null }],
+  ListLabels: async () => { window.__calls.push(["ListLabels"]); return [{ id: 1, name: "Games", parent_id: null }]; },
   ListFavourites: async () => [
-    { id: 1, headword: "run", language: "en", label_id: 1, result_snapshot: JSON.stringify({ headword: "run", senses: [{ definition_en: "to move quickly" }] }) },
-    { id: 2, headword: "跑", language: "zh-Hans", label_id: null, result_snapshot: null },
+    { id: 1, headword: "run", language: "en", label_id: 1, result_json: JSON.stringify({ headword: "run", senses: [{ definition_en: "to move quickly" }] }) },
+    { id: 2, headword: "跑", language: "zh-Hans", label_id: null, result_json: null },
   ],
   CreateLabel: async (...args) => { window.__calls.push(["CreateLabel", ...args]); return 2; },
   RenameLabel: async (i, n) => { window.__calls.push(["RenameLabel", i, n]); },
@@ -19,6 +19,10 @@ window.go = { uiapp: { App: {
   ImportFromFile: async (p) => { window.__calls.push(["ImportFromFile", p]); return { imported: 1, skipped: 0 }; },
   ChooseExportPath: async () => { window.__calls.push(["ChooseExportPath"]); return "/tmp/bookmarks.txt"; },
   ChooseImportPath: async () => { window.__calls.push(["ChooseImportPath"]); return "/tmp/notes.txt"; },
+  FavouriteDetail: async (h, l) => {
+    window.__calls.push(["FavouriteDetail", h, l]);
+    return [{ source_id: "cc-cedict", part_of_speech: null, definition_en: "to run", meaning_zh: ["跑", "奔跑"], ipa: null, pinyin: "pǎo" }];
+  },
 } } };
 window.runtime = {
   EventsOn: () => {},
@@ -121,4 +125,61 @@ test("item rows expand to show the stored lexical detail", async ({ page }) => {
   await page.click("#bookmark-tree .tree-row:has-text('Games')");
   await page.click("#fav-items .tree-row.item"); // toggles detail open
   await expect(page.locator(".fav-detail").first()).toContainText("to move quickly");
+});
+test("non-snapshot favourite expands to lexical-pack detail (no model call)", async ({ page }) => {
+  await page.locator("#fav-items .tree-row.item", { hasText: "跑" }).click();
+  const detail = page.locator(".fav-detail").last();
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText("to run  [cc-cedict]");
+  await expect(detail).toContainText("中文：跑 / 奔跑");
+  await expect(detail).toContainText("Pronunciation: pǎo");
+  const log = await calls(page);
+  expect(log.some((c) => c[0] === "FavouriteDetail" && c[1] === "跑" && c[2] === "zh-Hans")).toBe(true);
+});
+
+test("multi-select bookmarks remove every selected item", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = (window.go as unknown as { uiapp: { App: Record<string, unknown> } }).uiapp.App;
+    const snap = JSON.stringify({ senses: [{ definition_en: "fruit" }] });
+    a.ListFavourites = async () => [
+      { id: 11, headword: "apple", language: "en", label_id: 1, result_json: snap },
+      { id: 12, headword: "banana", language: "en", label_id: 1, result_json: snap },
+    ];
+    a.RemoveFavourite = async (h: string, l: string) => {
+      (window as unknown as { __calls: unknown[][] }).__calls.push(["RemoveFavourite", h, l]);
+    };
+  });
+  await page.locator("#bookmark-tree .tree-row", { hasText: "Games" }).click();
+  const rows = page.locator("#fav-items .tree-row.item");
+  await expect(rows).toHaveCount(2);
+  await rows.nth(0).click();
+  await page.keyboard.down("Shift");
+  await rows.nth(1).click();
+  await page.keyboard.up("Shift");
+  await page.click("#favourites-page button:has-text('Remove')");
+  await expect.poll(async () => (await calls(page)).filter((c) => c[0] === "RemoveFavourite").length).toBe(2);
+  const removed = (await calls(page)).filter((c) => c[0] === "RemoveFavourite").map((c) => c[1]);
+  expect(removed).toEqual(["apple", "banana"]);
+});
+
+test("Export picks apkg by extension; Import refreshes and logs deck warning", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = (window.go as unknown as { uiapp: { App: Record<string, unknown> } }).uiapp.App;
+    a.ChooseExportPath = async () => "/tmp/vocabloom.apkg";
+    a.ImportFromFile = async (p: string) => {
+      (window as unknown as { __calls: unknown[][] }).__calls.push(["ImportFromFile", p]);
+      return { imported: 2, skipped: 1, no_deck_info: true };
+    };
+  });
+  await page.click("#favourites-page button:has-text('Export')");
+  await expect.poll(async () => (await calls(page)).some((c) => c[0] === "ExportToFile" && c[1] === "apkg" && c[2] === "/tmp/vocabloom.apkg")).toBe(true);
+  await expect(page.locator("#process-log-bookmark")).toContainText("Exported bookmarks to 'vocabloom.apkg'");
+
+  const labelsBefore = (await calls(page)).filter((c) => c[0] === "ListLabels").length;
+  await page.click("#favourites-page button:has-text('Import')");
+  await expect(page.locator("#bookmark-status")).toContainText("no deck info in file");
+  await expect(page.locator("#bookmark-status")).toContainText("skipped as duplicates/invalid");
+  await expect(page.locator("#process-log-bookmark")).toContainText("Imported 2 bookmarks from 'notes.txt'");
+  // Import refreshes the pane (labels + items reloaded).
+  await expect.poll(async () => (await calls(page)).filter((c) => c[0] === "ListLabels").length).toBeGreaterThan(labelsBefore);
 });
