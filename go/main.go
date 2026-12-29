@@ -128,9 +128,12 @@ func main() {
 		WallClockBudgetSecs: 8,
 	}
 
-	// Pronunciation coordinator with no fetcher yet: honest empty until the
-	// Wiktionary audio adapter lands; consent policy gates it identically.
-	audioCoord := app.NewPronunciationCoordinator(nil, store, nil, paths.AudioDir())
+	// Pronunciation coordinator (ADR-0007): bounded Commons/Wiktionary fetcher
+	// behind the same retrieval consent gate; cache-first replay stays zero-network.
+	audioFetcher := retrieval.NewPronunciationAudioFetcher(
+		nil, retrieval.WiktionaryEN, retrieval.CommonsAudio,
+		10*time.Second, 512*1024, retrieval.MaxAudioBytes, 2, time.Second)
+	audioCoord := app.NewPronunciationCoordinator(audioFetcher, store, retrievalPolicy, paths.AudioDir())
 
 	bindings := &uiapp.App{
 		Store:        store,
