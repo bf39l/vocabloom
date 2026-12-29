@@ -50,6 +50,9 @@ type AudioClip struct {
 	SHA256       string  `json:"sha256"`
 	Ext          string  `json:"ext"`
 	FetchedAtUTC string  `json:"fetched_at_utc"`
+	// LocalPath is the on-disk clip location set by the coordinator after cache
+	// resolution; never persisted (the store keeps filename + dir convention).
+	LocalPath *string `json:"local_path,omitempty"`
 }
 
 // RewriteHistoryItem is one persistent compose-history row (plan §11 amendment).
