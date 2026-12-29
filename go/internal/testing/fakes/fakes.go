@@ -96,6 +96,9 @@ type FakeLexiconRepository struct {
 	mu      sync.Mutex
 	Entries map[string][]domain.LexicalEntry // key: string(lang)+"/"+headword
 	Lemmas  map[string]string                // key: string(lang)+"/"+form
+	// Calls records lookup_exact terms in order, mirroring the Python fake's
+	// call log so lemma-fallback ordering stays testable.
+	Calls []string
 }
 
 func lexKey(l domain.Language, s string) string { return string(l) + "/" + s }
@@ -103,6 +106,7 @@ func lexKey(l domain.Language, s string) string { return string(l) + "/" + s }
 func (f *FakeLexiconRepository) LookupExact(_ context.Context, term string, language domain.Language) ([]domain.LexicalEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.Calls = append(f.Calls, term)
 	return append([]domain.LexicalEntry(nil), f.Entries[lexKey(language, term)]...), nil
 }
 

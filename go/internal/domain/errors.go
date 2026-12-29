@@ -13,6 +13,9 @@ var (
 	// ErrInvalidModelOutput marks model JSON that fails schema validation; the
 	// payload is never presented as a result.
 	ErrInvalidModelOutput = errors.New("invalid model output")
+	// ErrRetrievalUnavailable marks §8 online-evidence failures; the coordinator
+	// degrades to an honest note instead of raising.
+	ErrRetrievalUnavailable = errors.New("retrieval unavailable")
 )
 
 // ProviderError carries the runtime's message for honest caveat surfacing.

@@ -60,11 +60,11 @@ type LexicalEntry struct {
 // Origin is the provenance of a sense or example, assigned by the application
 // after resolving trusted evidence IDs (plan §6).
 type Origin struct {
-	Kind      EvidenceKind
-	SourceID  string
-	EntryID   *string
-	URL       *string
-	LicenseID *string
+	Kind      EvidenceKind `json:"kind"`
+	SourceID  string       `json:"source_id"`
+	EntryID   *string      `json:"entry_id"`
+	URL       *string      `json:"url"`
+	LicenseID *string      `json:"license_id"`
 }
 
 // FetchDictionaryEvidenceRequest is a bounded evidence request; only the term
