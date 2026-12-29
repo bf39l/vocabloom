@@ -106,6 +106,10 @@ export function ModelStatus(arg1) {
   return window['go']['uiapp']['App']['ModelStatus'](arg1);
 }
 
+export function MoveFavourite(arg1, arg2) {
+  return window['go']['uiapp']['App']['MoveFavourite'](arg1, arg2);
+}
+
 export function Pronunciations(arg1, arg2) {
   return window['go']['uiapp']['App']['Pronunciations'](arg1, arg2);
 }

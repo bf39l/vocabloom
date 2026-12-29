@@ -55,6 +55,8 @@ export function Lookup(arg1:string,arg2:string,arg3:string):Promise<uiapp.Lookup
 
 export function ModelStatus(arg1:string):Promise<uiapp.ModelStatusView>;
 
+export function MoveFavourite(arg1:number,arg2:any):Promise<void>;
+
 export function Pronunciations(arg1:string,arg2:domain.Language):Promise<Array<domain.AudioClip>>;
 
 export function RemoveFavourite(arg1:string,arg2:domain.Language):Promise<void>;
