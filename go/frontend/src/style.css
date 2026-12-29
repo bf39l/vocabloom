@@ -81,7 +81,6 @@ textarea { font-family: inherit; }
 #panes-host { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 /* Panes are column flex so their result/conversation regions absorb leftover height. */
 #dictionary-page, #compose-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-#app-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 8px; background: var(--window-bg); max-height: 45vh; overflow-y: auto; }
 .row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
 #compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }

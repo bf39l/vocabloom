@@ -140,6 +140,20 @@ function setBusy(op: string, on: boolean): void {
   }
 }
 
+// Per-tab process-log panels (Python parity: _dictionary_log, _compose_log,
+// _fav_log, _settings_log). Each tab mounts its own panel; lines route by prefix.
+const logPanels: Record<string, ProcessLog> = {};
+function routeLogLine(line: string): void {
+  const key = line.startsWith("bookmark:")
+    ? "bookmark"
+    : line.startsWith("compose:")
+      ? "compose"
+      : line.startsWith("model:") || line.startsWith("settings:")
+        ? "settings"
+        : "lookup"; // dictionary: / translate: share the Lookup tab panel
+  (logPanels[key] ?? logPanels.lookup)?.append(line);
+}
+
 // Lifecycle log sink: main() installs the routed process-log writer so view
 // handlers can append Qt-grammar lines (Submitted / Found / No-result / Cancelled)
 // without threading a reference through every builder.
@@ -505,6 +519,9 @@ function buildLookupPane(): HTMLElement {
   page.appendChild(actionRow);
   page.appendChild(statusLine);
   page.appendChild(buildHistorySection());
+  const lookupLog = buildProcessLog("lookup");
+  lookupLog.mount(page);
+  logPanels.lookup = lookupLog;
   return page;
 }
 
@@ -966,6 +983,9 @@ function buildBookmarkPane(): HTMLElement {
     split.appendChild(rightCol);
     page.appendChild(split);
     page.appendChild(status); // outside the split, like Python's fav_layout
+    const bookmarkLog = buildProcessLog("bookmark");
+    bookmarkLog.mount(page);
+    logPanels.bookmark = bookmarkLog;
     void reloadTree();
     void reloadItems();
     return page;
@@ -1160,6 +1180,9 @@ function buildComposePane(): HTMLElement {
   composerBox.appendChild(row);
   page.appendChild(composerBox);
   page.appendChild(status);
+  const composeLog = buildProcessLog("compose");
+  composeLog.mount(page);
+  logPanels.compose = composeLog;
 
   void seedFromHistory();
   return page;
@@ -1450,6 +1473,9 @@ function buildSettingsOverlay(): HTMLElement {
   page.appendChild(backendGroup);
   page.appendChild(modelGroup);
   page.appendChild(privacyGroup);
+  const settingsLog = buildProcessLog("settings");
+  settingsLog.mount(page);
+  logPanels.settings = settingsLog;
 
   dialog.appendChild(closeBtn);
   dialog.appendChild(page);
@@ -1558,17 +1584,10 @@ function main(): void {
     }
   });
 
-  // Footer pinned to the window bottom: History panel + one global process log
-  // (user decision supersedes the per-tab panels; history saves by default).
-  const footer = el("div");
-  footer.id = "app-footer";
-  const globalLog = buildProcessLog("global");
-  globalLog.mount(footer); // appends toggle + panel
-  root.appendChild(footer);
-
-  lifecycleLog = (line) => globalLog.append(line); // view handlers append Qt-grammar lines
+  // Process logs live inside their tabs (Python parity); lines route by prefix.
+  lifecycleLog = routeLogLine; // view handlers append Qt-grammar lines
   onRuntimeEvent("process-log", (payload) => {
-    if (typeof payload === "string") globalLog.append(payload);
+    if (typeof payload === "string") routeLogLine(payload);
   });
 
   showTab(panes, "Lookup");
