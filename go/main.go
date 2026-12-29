@@ -96,7 +96,7 @@ func main() {
 
 	var startupCtx context.Context
 	err = wails.Run(&options.App{
-		Title:       "Vocabloom",
+		Title:       app.DisplayName + " " + app.Version,
 		Width:       980,
 		Height:      720,
 		AssetServer: &assetserver.Options{Assets: assets},
