@@ -35,10 +35,12 @@
   --thinking-bg: #33373a;
 }
 
+/* No body padding: #app owns the full viewport and its own inner padding, so a
+   height:100vh layout can never push the footer below the fold. */
 body {
   font-family: system-ui, -apple-system, sans-serif;
   margin: 0;
-  padding: 1rem;
+  padding: 0;
   background: var(--window-bg);
   color: var(--text-fg);
 }
@@ -73,7 +75,7 @@ textarea { font-family: inherit; }
    width when a combo/button sits beside it. */
 /* Window-fitting layout: tab bar and footer pinned, only #panes-host scrolls —
    the footer must never fall below the fold (user report). */
-#app { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow: hidden; }
+#app { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow: hidden; padding: 12px 16px; }
 #panes-host { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 /* Footer pinned to the window bottom (user decision): History + process log always visible. */
 #app-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 8px; background: var(--window-bg); }
