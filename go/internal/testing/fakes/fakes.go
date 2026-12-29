@@ -34,14 +34,24 @@ type FakeLLMProvider struct {
 	Responses []any     // queued validated payloads, consumed FIFO
 	Reasoning []*string // parallel reasoning channel per response (nil allowed)
 	Err       error     // set to fail every call
-	Calls     int       // total Generate/GenerateWithReasoning invocations
-	LastReq   domain.GenerationRequest
+	// ErrQueue scripts per-call failures in order (a nil entry means "this call
+	// succeeds"); needed for retry-chain tests such as the compose fallback path.
+	ErrQueue []error
+	Calls    int // total Generate/GenerateWithReasoning invocations
+	LastReq  domain.GenerationRequest
 }
 
 func (f *FakeLLMProvider) next(out any, withReasoning bool) (*string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.Calls++
+	if len(f.ErrQueue) > 0 {
+		e := f.ErrQueue[0]
+		f.ErrQueue = f.ErrQueue[1:]
+		if e != nil {
+			return nil, e
+		}
+	}
 	if f.Err != nil {
 		return nil, f.Err
 	}
