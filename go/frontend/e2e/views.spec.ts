@@ -24,7 +24,7 @@ window.go = { main: { App: {
   GetSetting: async (k, d) => ({ theme: "dark", history_enabled: "1" }[k] ?? d),
   SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); },
 } } };
-window.runtime = { EventsOn: () => () => {}, SaveDialog: async () => "", OpenDialog: async () => "" };
+window.runtime = { EventsOn: () => () => {} };
 `;
 
 test.beforeEach(async ({ page }) => {
@@ -112,13 +112,14 @@ test("model management section shows status and drives download (verify gated by
 test("anki section exports through the save dialog and reports status", async ({ page }) => {
   await page.click("#tab-Bookmark");
   await page.evaluate(() => {
-    (window.runtime as unknown as Record<string, unknown>).SaveDialog = async () => "/tmp/bookmarks.txt";
     const app = window.go!.main!.App as Record<string, unknown>;
+    app.ChooseExportPath = async () => "/tmp/bookmarks.txt";
     app.ExportToFile = async (f: string, p: string) => { window.__calls.push(["ExportToFile", f, p]); };
   });
   // The file extension picks the format (Qt tooltip parity): .txt → text.
   await page.click("#favourites-page button:has-text('Export')");
+  // Async handler: wait for the status line before reading the call log.
+  await expect(page.locator("#bookmark-status")).toContainText("Exported to");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "ExportToFile" && c[1] === "text" && c[2] === "/tmp/bookmarks.txt")).toBe(true);
-  await expect(page.locator("#bookmark-status")).toContainText("Exported to");
 });

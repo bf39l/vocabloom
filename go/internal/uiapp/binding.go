@@ -43,10 +43,44 @@ type App struct {
 	TranslateCo  *app.TranslationCoordinator
 	ComposeCoord *app.ComposeCoordinator
 
-	mu        sync.Mutex
-	active    map[string]context.CancelFunc
-	emit      func(line string)              // process-log sink; nil until main.go wires Wails events
-	emitEvent func(name string, payload any) // arbitrary event sink (thinking deltas etc.)
+	mu         sync.Mutex
+	active     map[string]context.CancelFunc
+	emit       func(line string)              // process-log sink; nil until main.go wires Wails events
+	emitEvent  func(name string, payload any) // arbitrary event sink (thinking deltas etc.)
+	saveDialog func() (string, error)         // Wails SaveFileDialog (Go-side only in v2)
+	openDialog func() (string, error)         // Wails OpenFileDialog
+}
+
+// SetFileDialogs installs native dialog callbacks (Wails has no JS dialog API —
+// the bindings must open them Go-side from the startup context).
+func (a *App) SetFileDialogs(save func() (string, error), open func() (string, error)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.saveDialog = save
+	a.openDialog = open
+}
+
+// ChooseExportPath opens the native save dialog for a bookmark export file and
+// returns the chosen path ("" when cancelled).
+func (a *App) ChooseExportPath() (string, error) {
+	a.mu.Lock()
+	dlg := a.saveDialog
+	a.mu.Unlock()
+	if dlg == nil {
+		return "", nil
+	}
+	return dlg()
+}
+
+// ChooseImportPath opens the native open dialog for an Anki notes file.
+func (a *App) ChooseImportPath() (string, error) {
+	a.mu.Lock()
+	dlg := a.openDialog
+	a.mu.Unlock()
+	if dlg == nil {
+		return "", nil
+	}
+	return dlg()
 }
 
 // SetEventEmitter installs the sink for named frontend events (compose thinking

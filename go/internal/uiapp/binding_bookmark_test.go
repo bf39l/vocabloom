@@ -99,3 +99,21 @@ func TestBindingClearRewriteHistoryEmptiesTable(t *testing.T) {
 		t.Fatalf("history not cleared: %+v", rows)
 	}
 }
+
+func TestBindingChoosePathsUseInjectedDialogs(t *testing.T) {
+	a := newBookmarkApp(t)
+	// Without injected dialogs the bindings degrade to "" (user cancelled).
+	if p, err := a.ChooseExportPath(); err != nil || p != "" {
+		t.Errorf("no dialog: got %q, %v", p, err)
+	}
+	a.SetFileDialogs(
+		func() (string, error) { return "/tmp/bookmarks.txt", nil },
+		func() (string, error) { return "/tmp/notes.txt", nil },
+	)
+	if p, _ := a.ChooseExportPath(); p != "/tmp/bookmarks.txt" {
+		t.Errorf("export path = %q", p)
+	}
+	if p, _ := a.ChooseImportPath(); p != "/tmp/notes.txt" {
+		t.Errorf("import path = %q", p)
+	}
+}

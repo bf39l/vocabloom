@@ -197,6 +197,27 @@ func main() {
 			bindings.SetEventEmitter(func(name string, payload any) {
 				wailsruntime.EventsEmit(ctx, name, payload)
 			})
+			// Native file dialogs: Wails v2 exposes them only Go-side, so the
+			// bookmark Import/Export buttons call these bindings.
+			bindings.SetFileDialogs(
+				func() (string, error) {
+					return wailsruntime.SaveFileDialog(ctx, wailsruntime.SaveDialogOptions{
+						Title:           "Export bookmarks",
+						DefaultFilename: "bookmarks.txt",
+						Filters: []wailsruntime.FileFilter{
+							{DisplayName: "Bookmark export (*.txt;*.json;*.csv)", Pattern: "*.txt;*.json;*.csv"},
+						},
+					})
+				},
+				func() (string, error) {
+					return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{
+						Title: "Import bookmarks",
+						Filters: []wailsruntime.FileFilter{
+							{DisplayName: "Anki notes (*.txt)", Pattern: "*.txt"},
+						},
+					})
+				},
+			)
 		},
 		OnShutdown: func(_ context.Context) { _ = startupCtx },
 	})

@@ -140,6 +140,23 @@ function setBusy(op: string, on: boolean): void {
   }
 }
 
+// Provenance label from a stored result (port of Python provenance_label): used
+// when reopening a history row whose result_json is rendered again.
+function provenanceFromResult(r: { status?: string; origins?: Array<{ kind?: string }>; cached?: boolean }): string {
+  if (r.status === "not_found") return "No result";
+  const kinds = new Set((r.origins ?? []).map((o) => o.kind ?? ""));
+  let label: string;
+  if (kinds.size === 1 && kinds.has("lexicon")) label = "Verified local dictionary data";
+  else if (kinds.has("web")) label = "Web-sourced — AI explanation";
+  else if (kinds.has("ai_generated")) label = "AI-generated — unverified";
+  else label = `Status: ${r.status ?? "found"}`;
+  if (r.cached) label += " (cached)";
+  return label;
+}
+
+// Set by buildLookupPane: renders a stored history row back into the result frame.
+let historyShowSink: ((row: { kind: string; result_json: string }) => void) | null = null;
+
 // Per-tab process-log panels (Python parity: _dictionary_log, _compose_log,
 // _fav_log, _settings_log). Each tab mounts its own panel; lines route by prefix.
 const logPanels: Record<string, ProcessLog> = {};
@@ -310,6 +327,29 @@ function buildLookupPane(): HTMLElement {
     opt.value = `${src}|${tgt}`;
     directionSelect.appendChild(opt);
   }
+  // Reopen a stored history row into the results frame (Python _on_dict_history_activate /
+  // _on_translate_history_activate).
+  historyShowSink = (row) => {
+    try {
+      const parsed = JSON.parse(row.result_json) as Record<string, unknown>;
+      if (row.kind === "translation") {
+        const r = parsed as { status?: string; translation?: string | null; note?: string | null; caveat?: string | null; cached?: boolean };
+        const label = "AI-generated — unverified" + (r.cached ? " (cached)" : "");
+        results.textContent = "";
+        results.appendChild(el("h2", `[${r.status ?? "found"}]`));
+        results.appendChild(el("p", `Provenance: ${label}`));
+        if (r.note) results.appendChild(el("p", `Note: ${r.note}`));
+        if (r.translation) results.appendChild(el("p", r.translation));
+        if (r.caveat) results.appendChild(el("p", `Caveat: ${r.caveat}`));
+        lookupStatusSink?.(label);
+        return;
+      }
+      renderLookup({ result: parsed as never, provenance_label: provenanceFromResult(parsed as never) }, null, results);
+    } catch (err) {
+      renderLookup(null, `Stored result could not be read: ${String(err)}`, results);
+    }
+  };
+
   const submit = el("button", "Search");
   submit.addEventListener("click", () => void runSearch());
   input.addEventListener("keydown", (e) => {
@@ -554,10 +594,11 @@ function buildHistorySection(): HTMLElement {
   async function reload(): Promise<void> {
     const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
     if (!api) return;
-    const rows = (await api(100, null, search.value)) as Array<{ id: number; query: string; kind: string; status: string }>;
+    const rows = (await api(100, null, search.value)) as Array<{ id: number; query: string; kind: string; status: string; result_json?: string }>;
     list.textContent = "";
     for (const row of rows) {
       const line = el("p", `[${row.kind}] ${row.query} [${row.status}]`);
+      line.title = "Click to show this result again";
       const copyBtn = el("button", "Copy") as HTMLButtonElement;
       copyBtn.addEventListener("click", (e) => {
         e.stopPropagation(); // don't change selection when copying
@@ -569,6 +610,8 @@ function buildHistorySection(): HTMLElement {
         selectedId = row.id;
         for (const child of Array.from(list.children)) child.classList.remove("selected");
         line.classList.add("selected");
+        // Python item_activated: reopening a history row shows its stored result.
+        if (row.result_json) historyShowSink?.({ kind: row.kind, result_json: row.result_json });
       });
       list.appendChild(line);
     }
@@ -678,7 +721,7 @@ function buildBookmarkPane(): HTMLElement {
       if (name === "") return;
       editorBox.style.display = "none";
       if (editorMode === "create") {
-        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, null).then(() => void reloadTree());
+        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, selectedLabelId).then(() => void reloadTree());
       } else if (editorMode === "rename" && selectedLabelId !== null) {
         void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name).then(() => void reloadTree());
       } else if (editorMode === "move" && selectedItem !== null) {
@@ -718,7 +761,11 @@ function buildBookmarkPane(): HTMLElement {
     const newLabelBtn = el("button", "New label…") as HTMLButtonElement;
     const renameBtn = el("button", "Rename") as HTMLButtonElement;
     const deleteLabelBtn = el("button", "Delete") as HTMLButtonElement;
-    newLabelBtn.addEventListener("click", () => showEditor("create", ""));
+    // New label nests under the currently selected label (Python _label_edit_parent).
+    newLabelBtn.addEventListener("click", () => {
+      showEditor("create", "");
+      status.textContent = selectedLabelId === null ? "New label under Bookmark (root):" : "New label under the selected label:";
+    });
     renameBtn.addEventListener("click", () => {
       if (selectedLabelId === null) return;
       void loadLabels().then((ls) => showEditor("rename", ls.find((l: FavLabel) => l.id === selectedLabelId)?.name ?? ""));
@@ -761,23 +808,26 @@ function buildBookmarkPane(): HTMLElement {
 
     exportBtn.addEventListener("click", () => {
       void (async () => {
-        const saveDialog = window.runtime?.SaveDialog as ((o: unknown) => Promise<string>) | undefined;
-        if (!saveDialog) return;
-        const path = await saveDialog({ filters: [{ name: "Bookmark export", pattern: ["txt", "json", "csv"] }] });
+        // Wails v2 has no JS dialog API: the Go binding opens the native dialog.
+        const choose = app()?.ChooseExportPath as (() => Promise<string>) | undefined;
+        const path = choose ? await choose() : "";
         if (path === "") return; // user cancelled
         const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
         if (!api) return;
         const format = path.endsWith(".json") ? "json" : path.endsWith(".csv") ? "csv" : "text";
-        await api(format, path);
-        status.textContent = `Exported to ${path}`;
+        try {
+          await api(format, path);
+          status.textContent = `Exported to ${path}`;
+        } catch (err) {
+          status.textContent = String(err);
+        }
       })();
     });
 
     importBtn.addEventListener("click", () => {
       void (async () => {
-        const openDialog = window.runtime?.OpenDialog as ((o: unknown) => Promise<string>) | undefined;
-        if (!openDialog) return;
-        const path = await openDialog({ filters: [{ name: "Anki notes", pattern: ["txt"] }] });
+        const choose = app()?.ChooseImportPath as (() => Promise<string>) | undefined;
+        const path = choose ? await choose() : "";
         if (path === "") return; // user cancelled
         const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
         if (!api) return;

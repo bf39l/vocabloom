@@ -10,13 +10,15 @@ window.go = { uiapp: { App: {
     { id: 1, headword: "run", language: "en", label_id: 1, result_snapshot: JSON.stringify({ headword: "run", senses: [{ definition_en: "to move quickly" }] }) },
     { id: 2, headword: "跑", language: "zh-Hans", label_id: null, result_snapshot: null },
   ],
-  CreateLabel: async (n) => { window.__calls.push(["CreateLabel", n]); return 2; },
+  CreateLabel: async (...args) => { window.__calls.push(["CreateLabel", ...args]); return 2; },
   RenameLabel: async (i, n) => { window.__calls.push(["RenameLabel", i, n]); },
   DeleteLabel: async (i) => { window.__calls.push(["DeleteLabel", i]); },
   MoveFavourite: async (i, l) => { window.__calls.push(["MoveFavourite", i, l]); },
   RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
   ExportToFile: async (f, p) => { window.__calls.push(["ExportToFile", f, p]); },
   ImportFromFile: async (p) => { window.__calls.push(["ImportFromFile", p]); return { imported: 1, skipped: 0 }; },
+  ChooseExportPath: async () => { window.__calls.push(["ChooseExportPath"]); return "/tmp/bookmarks.txt"; },
+  ChooseImportPath: async () => { window.__calls.push(["ChooseImportPath"]); return "/tmp/notes.txt"; },
 } } };
 window.runtime = {
   EventsOn: () => {},
@@ -44,6 +46,8 @@ test("New label… opens the inline editor and OK creates the label", async ({ p
   await page.click("#label-editor button:has-text('OK')");
   const c = await calls(page);
   expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel" && x[1] === "Words")).toBe(true);
+  // Root bucket selected → parent null.
+  expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel" && (x as unknown[])[2] === null)).toBe(true);
   await expect(page.locator("#label-editor input")).toBeHidden();
 });
 
