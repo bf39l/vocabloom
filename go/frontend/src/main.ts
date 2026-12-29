@@ -114,6 +114,25 @@ function hasHan(text: string): boolean {
   return false;
 }
 
+// Wails injects window.runtime asynchronously in some production paths; subscribing
+// before it exists would silently drop every event. Defer until it appears (bounded).
+function onRuntimeEvent(name: string, cb: (payload: unknown) => void): void {
+  let tries = 0;
+  const attach = (): void => {
+    if (window.runtime) {
+      window.runtime.EventsOn(name, cb);
+      return;
+    }
+    if (tries++ < 100) setTimeout(attach, 50);
+  };
+  attach();
+}
+
+// Lifecycle log sink: main() installs the routed process-log writer so view
+// handlers can append Qt-grammar lines (Submitted / Found / No-result / Cancelled)
+// without threading a reference through every builder.
+let lifecycleLog: ((line: string) => void) | null = null;
+
 // -- tab bar ---------------------------------------------------------------------
 
 const TABS = ["Lookup", "Bookmark", "Compose"] as const;
@@ -158,6 +177,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const r = view.result;
   lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
   lookupStatusSink?.(view.provenance_label);
+  lifecycleLog?.(`dictionary: ${r.status === "found" ? "Found" : "No-result"} '${r.headword}' (${view.provenance_label})`);
   host.appendChild(el("h2", `${r.headword}  [${r.status}]`));
   host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));
@@ -190,6 +210,8 @@ function renderTranslateInto(view: TranslateView | null, host: HTMLElement): voi
   host.textContent = "";
   if (!view || !view.result) return;
   const r = view.result;
+  lookupStatusSink?.(view.provenance_label);
+  lifecycleLog?.(`translate: ${r.status === "found" ? "Found" : "No-result"} (${view.provenance_label})`);
   host.appendChild(el("h2", `[${r.status}]`));
   host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.translation) host.appendChild(el("p", r.translation));
@@ -282,6 +304,7 @@ function buildLookupPane(): HTMLElement {
   async function runSearch(): Promise<void> {
     const query = input.value.trim();
     if (query === "") return;
+    lifecycleLog?.(`dictionary: Submitted lookup '${query}'`);
     const [src, tgt] = directionSelect.value.split("|");
     if (routeInput(query) === "translate") {
       lookupStatusSink?.("Translating…");
@@ -333,7 +356,10 @@ function buildLookupPane(): HTMLElement {
     currentLang = lang;
   };
   const cancelBtn = el("button", "Cancel");
-  cancelBtn.addEventListener("click", () => void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.());
+  cancelBtn.addEventListener("click", () => {
+    lifecycleLog?.("dictionary: Cancelled lookup");
+    void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.();
+  });
   actionRow.appendChild(bookmarkBtn);
   actionRow.appendChild(cancelBtn);
 
@@ -363,6 +389,7 @@ function buildHistorySection(): HTMLElement {
   const wrap = el("div");
   wrap.id = "history-page";
   const toggle = el("button", "History ▸") as HTMLButtonElement;
+  toggle.className = "pane-toggle"; // full-width like Qt's layout-stretched button
   const body = el("div");
   body.style.display = "none";
 
@@ -389,6 +416,13 @@ function buildHistorySection(): HTMLElement {
     list.textContent = "";
     for (const row of rows) {
       const line = el("p", `[${row.kind}] ${row.query} [${row.status}]`);
+      const copyBtn = el("button", "Copy") as HTMLButtonElement;
+      copyBtn.addEventListener("click", (e) => {
+        e.stopPropagation(); // don't change selection when copying
+        void flashCopied(copyBtn);
+        navigator.clipboard?.writeText(row.query).catch(() => {});
+      });
+      line.appendChild(copyBtn);
       line.addEventListener("click", () => {
         selectedId = row.id;
         for (const child of Array.from(list.children)) child.classList.remove("selected");
@@ -681,7 +715,7 @@ function buildComposePane(): HTMLElement {
   cancelBtn.addEventListener("click", () => void (app()?.CancelCompose as (() => Promise<void>) | undefined)?.());
 
   // Live thinking deltas arrive as named events while a compose is in flight.
-  window.runtime?.EventsOn("compose-reasoning", (payload) => {
+  onRuntimeEvent("compose-reasoning", (payload) => {
     if (thinkingTarget && typeof payload === "string") {
       thinkingTarget.textContent = (thinkingTarget.textContent ?? "") + payload;
     }
@@ -841,7 +875,7 @@ function buildSettingsOverlay(): HTMLElement {
   page.appendChild(cancelModelBtn);
   page.appendChild(progressBar);
 
-  window.runtime?.EventsOn("model-progress", (payload) => {
+  onRuntimeEvent("model-progress", (payload) => {
     const p = payload as { done?: number; total?: number } | null;
     if (p && typeof p.total === "number" && p.total > 0) {
       progressBar.max = p.total;
@@ -877,6 +911,7 @@ function buildProcessLog(idSuffix: string): ProcessLog {
   logPanel.id = `process-log-${idSuffix}`;
   logPanel.style.display = "none";
   const toggle = el("button", "Process log ▸") as HTMLButtonElement;
+  toggle.className = "pane-toggle"; // full-width like Qt's layout-stretched button
   toggle.addEventListener("click", () => {
     const hidden = logPanel.style.display === "none";
     logPanel.style.display = hidden ? "" : "none";
@@ -937,7 +972,7 @@ function main(): void {
   const settingsOverlay = buildSettingsOverlay();
   root.appendChild(settingsOverlay);
   // Native menu ⌘, arrives as a runtime event; the JS shortcut stays as fallback.
-  window.runtime?.EventsOn("open-settings", () => openSettings(settingsOverlay));
+  onRuntimeEvent("open-settings", () => openSettings(settingsOverlay));
 
   window.addEventListener("keydown", (e) => {
     const ke = e as KeyboardEvent;
@@ -957,7 +992,8 @@ function main(): void {
   bookmarkLog.mount(panes.Bookmark);
   settingsLog.mount(document.getElementById("settings-page") ?? root);
   const route = routeProcessLog({ dictionary: lookupLog, translate: lookupLog, compose: composeLog, bookmark: bookmarkLog, model: settingsLog });
-  window.runtime?.EventsOn("process-log", (payload) => {
+  lifecycleLog = route; // view handlers append Qt-grammar lifecycle lines
+  onRuntimeEvent("process-log", (payload) => {
     if (typeof payload === "string") route(payload);
   });
 

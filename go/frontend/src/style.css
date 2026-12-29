@@ -75,6 +75,9 @@ textarea { font-family: inherit; }
 .row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
 #compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }
+/* Pane toggles stretch full width like Qt's layout-stretched buttons. */
+.pane-toggle { width: 100%; }
+
 /* Expandable regions render as bordered panes with limited height: the process
    log caps at 120px (Qt maximumHeight parity), history list scrolls in its pane. */
 [id^="process-log"] { max-height: 120px; overflow-y: auto; }

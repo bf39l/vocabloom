@@ -114,6 +114,10 @@ export function RemoveFavourite(arg1, arg2) {
   return window['go']['uiapp']['App']['RemoveFavourite'](arg1, arg2);
 }
 
+export function RenameLabel(arg1, arg2) {
+  return window['go']['uiapp']['App']['RenameLabel'](arg1, arg2);
+}
+
 export function SaveRemoteKey(arg1, arg2) {
   return window['go']['uiapp']['App']['SaveRemoteKey'](arg1, arg2);
 }
