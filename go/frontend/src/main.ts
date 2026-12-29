@@ -230,8 +230,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
   lookupStatusSink?.(view.provenance_label);
   lifecycleLog?.(`dictionary: ${r.status === "found" ? "Found" : "No-result"} '${r.headword}' (${view.provenance_label})`);
-  host.appendChild(el("h2", `${r.headword}  [${r.status}]`));
-  host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
+  host.appendChild(el("h2", r.headword));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));
   if (r.pinyin) host.appendChild(el("p", `Pinyin: ${r.pinyin}`));
   const senseLines = formatSenses(r.senses ?? []);
@@ -247,6 +246,12 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const audioHost = el("div");
   audioHost.id = "audio-clips";
   host.appendChild(audioHost);
+
+  // Status and provenance together at the bottom of the output (user request).
+  const footer = el("p");
+  footer.className = "result-footer";
+  footer.textContent = `[${r.status}] · Provenance: ${view.provenance_label}`;
+  host.appendChild(footer);
   // Clips resolve after the row is in the DOM (refreshAudioRow looks it up by id).
   void refreshAudioRow(r.headword);
 }
@@ -257,34 +262,12 @@ function renderTranslateInto(view: TranslateView | null, host: HTMLElement): voi
   const r = view.result;
   lookupStatusSink?.(view.provenance_label);
   lifecycleLog?.(`translate: ${r.status === "found" ? "Found" : "No-result"} (${view.provenance_label})`);
-  host.appendChild(el("h2", `[${r.status}]`));
-  host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.translation) host.appendChild(el("p", r.translation));
   if (r.note) host.appendChild(el("p", `Note: ${r.note}`));
-}
-
-function renderTranslate(view: TranslateView | null, error: string | null, host: HTMLElement): void {
-  host.textContent = "";
-  if (error) {
-    host.appendChild(el("p", error));
-    return;
-  }
-  if (!view || !view.result) {
-    host.appendChild(el("p", "No translation yet."));
-    return;
-  }
-  const r = view.result;
-  host.appendChild(el("h2", `[${r.status}]`));
-  host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
-  if (r.translation) host.appendChild(el("p", r.translation));
-  if (r.note) host.appendChild(el("p", `Note: ${r.note}`));
-
-  const copy = el("button", "Copy") as HTMLButtonElement;
-  copy.addEventListener("click", () => {
-    void flashCopied(copy);
-    navigator.clipboard?.writeText(r.translation ?? "").catch(() => {});
-  });
-  host.appendChild(copy);
+  const footer = el("p");
+  footer.className = "result-footer";
+  footer.textContent = `[${r.status}] · Provenance: ${view.provenance_label}`;
+  host.appendChild(footer);
 }
 
 async function refreshAudioRow(headword: string): Promise<void> {
@@ -340,11 +323,13 @@ function buildLookupPane(): HTMLElement {
         const r = parsed as { status?: string; translation?: string | null; note?: string | null; caveat?: string | null; cached?: boolean };
         const label = "AI-generated — unverified" + (r.cached ? " (cached)" : "");
         results.textContent = "";
-        results.appendChild(el("h2", `[${r.status ?? "found"}]`));
-        results.appendChild(el("p", `Provenance: ${label}`));
         if (r.note) results.appendChild(el("p", `Note: ${r.note}`));
         if (r.translation) results.appendChild(el("p", r.translation));
         if (r.caveat) results.appendChild(el("p", `Caveat: ${r.caveat}`));
+        const footer = el("p");
+        footer.className = "result-footer";
+        footer.textContent = `[${r.status ?? "found"}] · Provenance: ${label}`;
+        results.appendChild(footer);
         lookupStatusSink?.(label);
         return;
       }

@@ -31,8 +31,16 @@ test.beforeEach(async ({ page }) => {
 test("dictionary view renders senses and provenance label", async ({ page }) => {
   await page.fill("#dictionary-input", "run");
   await page.press("#dictionary-input", "Enter");
-  await expect(page.locator("#dictionary-results h2")).toContainText("run  [found]");
-  await expect(page.locator("#dictionary-results p", { hasText: "Provenance:" })).toContainText("Verified local dictionary data");
+  await expect(page.locator("#dictionary-results h2")).toHaveText("run");
+  // Status + provenance share the bottom footer (user request).
+  const footer = page.locator("#dictionary-results .result-footer");
+  await expect(footer).toContainText("[found] · Provenance: Verified local dictionary data");
+  // The footer is the LAST child of the result frame.
+  const isLast = await page.locator("#dictionary-results").evaluate((el) => {
+    const last = el.lastElementChild;
+    return last?.classList.contains("result-footer") ?? false;
+  });
+  expect(isLast).toBe(true);
   await expect(page.locator("#dictionary-results p", { hasText: "to move quickly on foot — 跑；奔跑" })).toBeVisible();
 });
 
