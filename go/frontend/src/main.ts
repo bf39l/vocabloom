@@ -228,7 +228,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const r = view.result;
   lastLookupResult = r;
   lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
-  lookupStatusSink?.(view.provenance_label);
+  lookupStatusSink?.("");
   lifecycleLog?.(`dictionary: ${r.status === "found" ? "Found" : "No-result"} '${r.headword}' (${view.provenance_label})`);
   host.appendChild(el("h2", r.headword));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));
@@ -240,27 +240,29 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
 
   copySink?.(copyText(r.headword, r.status, senseLines, view.provenance_label));
 
-  // Pronunciation clips (ADR-0007): UK/US playback buttons live in the action row,
-  // hidden until clips arrive for the current headword. Clips play from data: URIs
-  // so user-data files outside the embedded asset tree still work.
+  // Pronunciation (ADR-0007) Python parity: a single 🔊 Pronounce button on every
+  // verified lexical hit; the network fetch (with its one-time consent) happens on
+  // click, never automatically. Variant buttons appear once clips resolve.
   const audioHost = el("div");
   audioHost.id = "audio-clips";
   host.appendChild(audioHost);
+  const origins = (r as unknown as { origins?: Array<{ kind?: string }> }).origins ?? [];
+  if (r.status === "found" && origins.some((o) => o.kind === "lexicon")) {
+    renderPronounceButton(audioHost, r.headword, r.source_language ?? "en");
+  }
 
   // Status and provenance together at the bottom of the output (user request).
   const footer = el("p");
   footer.className = "result-footer";
   footer.textContent = `[${r.status}] · Provenance: ${view.provenance_label}`;
   host.appendChild(footer);
-  // Clips resolve after the row is in the DOM (refreshAudioRow looks it up by id).
-  void refreshAudioRow(r.headword);
 }
 
 function renderTranslateInto(view: TranslateView | null, host: HTMLElement): void {
   host.textContent = "";
   if (!view || !view.result) return;
   const r = view.result;
-  lookupStatusSink?.(view.provenance_label);
+  lookupStatusSink?.("");
   lifecycleLog?.(`translate: ${r.status === "found" ? "Found" : "No-result"} (${view.provenance_label})`);
   if (r.translation) host.appendChild(el("p", r.translation));
   if (r.note) host.appendChild(el("p", `Note: ${r.note}`));
@@ -270,30 +272,81 @@ function renderTranslateInto(view: TranslateView | null, host: HTMLElement): voi
   host.appendChild(footer);
 }
 
-async function refreshAudioRow(headword: string): Promise<void> {
-  const host = document.getElementById("audio-clips");
-  if (!host) return;
+// Python _render_pronounce_button: single speaker button, consent prompt on click.
+function renderPronounceButton(host: HTMLElement, headword: string, language: string): void {
+  if (!app()?.Pronunciations) return; // demo/storage-less: honest nothing
   host.textContent = "";
-  const listApi = app()?.Pronunciations as ((h: string, l: string) => Promise<Array<{ variant: string; ext: string }>>) | undefined;
+  const button = el("button", "🔊 Pronounce") as HTMLButtonElement;
+  button.title = "Play or download pronunciation recordings (Wikimedia Commons)";
+  let armed = false;
+  let timer = 0;
+  button.addEventListener("click", () => {
+    void (async () => {
+      // Consent gate (own setting, not coupled to web retrieval): two-step inline
+      // confirm because window.confirm is blocked in WKWebView.
+      const enabled = await ((app()?.AudioEnabled as (() => Promise<boolean>) | undefined)?.() ?? false);
+      if (!enabled && !armed) {
+        armed = true;
+        button.textContent = "🔊 Download recordings?";
+        button.title = `Fetch pronunciation recordings for "${headword}" from Wikimedia Commons? Recordings are cached on this device.`;
+        timer = window.setTimeout(() => {
+          armed = false;
+          button.textContent = "🔊 Pronounce";
+        }, 6000);
+        return;
+      }
+      if (timer) window.clearTimeout(timer);
+      if (!enabled) {
+        await (app()?.SetAudioEnabled as ((v: boolean) => Promise<void>) | undefined)?.(true);
+      }
+      button.disabled = true;
+      button.textContent = "🔊 Fetching…";
+      await fetchPronunciations(host, headword, language);
+    })();
+  });
+  host.appendChild(button);
+}
+
+// Python _on_pronunciations: variant playback buttons (UK/US) or an honest
+// disabled Pronounce when no recordings were found.
+async function fetchPronunciations(host: HTMLElement, headword: string, language: string): Promise<void> {
+  const listApi = app()?.Pronunciations as ((h: string, l: string) => Promise<Array<{
+    variant: string; ext: string; license_short?: string; artist?: string | null; local_path?: string | null;
+  }>>) | undefined;
   const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
   if (!listApi || !urlApi) return;
-  const clips = await listApi(headword, "en");
+  const clips = await listApi(headword, language);
+  host.textContent = "";
+  if (clips.length === 0) {
+    const none = el("button", "🔊 Pronounce") as HTMLButtonElement;
+    none.disabled = true;
+    none.title = "No pronunciation recordings found for this word";
+    host.appendChild(none);
+    return;
+  }
   for (const clip of clips) {
-    const url = await urlApi(clip);
-    if (url === "") continue;
-    const button = el("button", `▶ ${clip.variant.toUpperCase()}`) as HTMLButtonElement;
-    button.title = `${headword} (${clip.variant})`;
+    const button = el("button", `🔊 ${clip.variant.toUpperCase()}`) as HTMLButtonElement;
+    button.title = `${clip.license_short ?? "Wikimedia Commons"} — Wikimedia Commons recording by ${clip.artist ?? "unknown speaker"}`;
+    if (!clip.local_path) {
+      button.disabled = true;
+      host.appendChild(button);
+      continue;
+    }
     button.addEventListener("click", () => {
-      const player = document.getElementById(`audio-${clip.variant}`) as HTMLAudioElement | null;
-      if (player) void player.play();
+      void (async () => {
+        try {
+          const url = await urlApi(clip);
+          if (url === "") return;
+          const player = el("audio") as HTMLAudioElement;
+          player.src = url;
+          await player.play();
+          lifecycleLog?.("audio: Started playback");
+        } catch (err) {
+          lifecycleLog?.(`audio: Failed playback (${String(err)})`);
+        }
+      })();
     });
     host.appendChild(button);
-    const audio = el("audio") as HTMLAudioElement;
-    audio.id = `audio-${clip.variant}`;
-    audio.src = url;
-    audio.preload = "auto";
-    audio.style.display = "none";
-    host.appendChild(audio);
   }
 }
 
@@ -330,7 +383,7 @@ function buildLookupPane(): HTMLElement {
         footer.className = "result-footer";
         footer.textContent = `[${r.status ?? "found"}] · Provenance: ${label}`;
         results.appendChild(footer);
-        lookupStatusSink?.(label);
+        lookupStatusSink?.("");
         return;
       }
       renderLookup({ result: parsed as never, provenance_label: provenanceFromResult(parsed as never) }, null, results);

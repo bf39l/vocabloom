@@ -376,6 +376,37 @@ type PronunciationStore interface {
 // AudioCoordinator is the slice of the pronunciation service the binding needs.
 type AudioCoordinator interface {
 	Pronunciations(ctx context.Context, headword string, language domain.Language) ([]domain.AudioClip, error)
+	SetEnabled(value bool)
+}
+
+// SetAudioEnabled persists the ADR-0007 pronunciation consent (own setting,
+// separate from web retrieval) and flips the in-memory gate for this session.
+func (a *App) SetAudioEnabled(enabled bool) error {
+	if a.Store != nil {
+		value := "0"
+		if enabled {
+			value = "1"
+		}
+		if err := a.Store.SetSetting("audio_enabled", value); err != nil {
+			return err
+		}
+	}
+	if a.Audio != nil {
+		a.Audio.SetEnabled(enabled)
+	}
+	return nil
+}
+
+// AudioEnabled reports the persisted pronunciation consent.
+func (a *App) AudioEnabled() (bool, error) {
+	if a.Store == nil {
+		return false, nil
+	}
+	v, err := a.Store.GetSetting("audio_enabled", "0")
+	if err != nil {
+		return false, err
+	}
+	return v == "1", nil
 }
 
 // Pronunciations returns cached/downloaded clips for a headword (honest empty when

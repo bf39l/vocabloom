@@ -117,3 +117,41 @@ func TestBindingChoosePathsUseInjectedDialogs(t *testing.T) {
 		t.Errorf("import path = %q", p)
 	}
 }
+
+func TestBindingSetAudioEnabledPersistsAndFlips(t *testing.T) {
+	a := newBookmarkApp(t)
+	if enabled, err := a.AudioEnabled(); err != nil || enabled {
+		t.Errorf("default audio consent must be off: %v %v", enabled, err)
+	}
+	if err := a.SetAudioEnabled(true); err != nil {
+		t.Fatalf("SetAudioEnabled: %v", err)
+	}
+	if enabled, _ := a.AudioEnabled(); !enabled {
+		t.Error("audio consent not persisted")
+	}
+	if err := a.SetAudioEnabled(false); err != nil {
+		t.Fatalf("SetAudioEnabled(false): %v", err)
+	}
+	if enabled, _ := a.AudioEnabled(); enabled {
+		t.Error("audio consent not cleared")
+	}
+}
+
+type fakeAudioCoord struct{ enabled bool }
+
+func (f *fakeAudioCoord) Pronunciations(context.Context, string, domain.Language) ([]domain.AudioClip, error) {
+	return nil, nil
+}
+func (f *fakeAudioCoord) SetEnabled(v bool) { f.enabled = v }
+
+func TestBindingSetAudioEnabledFlipsCoordinator(t *testing.T) {
+	a := newBookmarkApp(t)
+	coord := &fakeAudioCoord{}
+	a.Audio = coord
+	if err := a.SetAudioEnabled(true); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if !coord.enabled {
+		t.Error("in-memory coordinator gate must flip")
+	}
+}

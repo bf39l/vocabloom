@@ -141,7 +141,14 @@ func main() {
 	audioFetcher := retrieval.NewPronunciationAudioFetcher(
 		nil, retrieval.WiktionaryEN, retrieval.CommonsAudio,
 		10*time.Second, 512*1024, retrieval.MaxAudioBytes, 2, time.Second)
-	audioCoord := app.NewPronunciationCoordinator(audioFetcher, store, retrievalPolicy, paths.AudioDir())
+	// ADR-0007 consent is its own setting (one-time speaker-button prompt),
+	// deliberately NOT coupled to the web-evidence opt-in (Python __main__ parity).
+	audioEnabled := false
+	if v, err := store.GetSetting("audio_enabled", "0"); err == nil {
+		audioEnabled = v == "1"
+	}
+	audioPolicy := &app.RetrievalPolicy{Enabled: audioEnabled}
+	audioCoord := app.NewPronunciationCoordinator(audioFetcher, store, audioPolicy, paths.AudioDir())
 
 	bindings := &uiapp.App{
 		Store:        store,

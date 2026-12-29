@@ -10,12 +10,14 @@ window.go = { main: { App: {
   Lookup: async () => ({
     result: { query: "run", headword: "run", status: "found",
       senses: [{ definition_en: "to move quickly on foot", meaning_zh: ["跑", "奔跑"] }],
-      ipa: "/rʌn/", pinyin: null, examples: [], caveat: null, cached: false },
+      ipa: "/rʌn/", pinyin: null, examples: [], origins: [{ kind: "lexicon" }], caveat: null, cached: false },
     provenance_label: "Verified local dictionary data",
   }),
   Translate: async () => ({ result: { source_text: "hello", translation: "你好", status: "found", cached: false }, provenance_label: "AI-generated — unverified" }),
-  Pronunciations: async () => [{ variant: "us", ext: ".ogg" }],
+  Pronunciations: async () => [{ variant: "us", ext: ".ogg", license_short: "CC BY-SA 4.0", artist: "Speaker", local_path: "/tmp/x.ogg" }],
   AudioDataURL: async () => "data:audio/ogg;base64,b2dn",
+  AudioEnabled: async () => window.__audioEnabled ?? false,
+  SetAudioEnabled: async (v) => { window.__audioEnabled = v; window.__calls.push(["SetAudioEnabled", v]); },
   CancelLookup: async () => {},
   CancelTranslate: async () => {},
   ListHistory: async () => (window.__history ?? []),
@@ -148,12 +150,18 @@ test("merged input smart-routes sentence-like text to translation", async ({ pag
   await expect(page.locator("#dictionary-results p").filter({ hasText: "你好" })).toBeVisible();
 });
 
-test("pronounce control renders audio players from binding clips", async ({ page }) => {
+test("pronounce control follows the Python consent flow", async ({ page }) => {
   await page.fill("#dictionary-input", "run");
   await page.press("#dictionary-input", "Enter");
-  await page.waitForSelector("#dictionary-results button");
-  // UK/US playback buttons appear once clips resolve for the headword (ADR-0007).
-  await expect(page.locator("#audio-clips button", { hasText: "▶ US" })).toBeVisible();
-  const src = await page.evaluate(() => document.getElementById("audio-us")?.getAttribute("src"));
-  expect(src).toContain("data:audio/ogg;base64,");
+  // Verified lexical hit renders a single 🔊 Pronounce button (no auto fetch).
+  const pronounce = page.locator("#audio-clips button", { hasText: "Pronounce" });
+  await expect(pronounce).toBeVisible();
+  // First click arms the one-time consent prompt; second download proceeds.
+  await pronounce.click();
+  await expect(page.locator("#audio-clips button", { hasText: "Download recordings?" })).toBeVisible();
+  await page.locator("#audio-clips button", { hasText: "Download recordings?" }).click();
+  // Variant playback buttons appear once clips resolve (ADR-0007).
+  await expect(page.locator("#audio-clips button", { hasText: "🔊 US" })).toBeVisible();
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetAudioEnabled" && c[1] === true)).toBe(true);
 });
