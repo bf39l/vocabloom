@@ -560,6 +560,9 @@ func (a *App) ImportFromFile(path string) (ImportResult, error) {
 	return a.ImportBookmarks(string(raw))
 }
 
+// Version returns the product version string shown in the UI footer.
+func (a *App) Version() string { return app.Version }
+
 // ComposeView is the presentation DTO for one compose (rewrite) result.
 type ComposeView struct {
 	Result          *domain.RewriteResult `json:"result"`

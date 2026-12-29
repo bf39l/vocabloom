@@ -38,3 +38,7 @@ data/
 Vocabloom-*.dmg
 Vocabloom-*.msi
 Vocabloom-*.AppImage
+
+# Go/Wails build outputs
+ dist-go/
+go/build/
