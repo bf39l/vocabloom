@@ -15,6 +15,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/bf39l/vocabloom/go/internal/adapters/lexicon"
+	"github.com/bf39l/vocabloom/go/internal/adapters/modelmgmt"
 	"github.com/bf39l/vocabloom/go/internal/adapters/providers"
 	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
 	"github.com/bf39l/vocabloom/go/internal/adapters/secrets"
@@ -64,6 +65,19 @@ func main() {
 		)
 	}
 
+	// Model management over the pinned manifest; path resolution injected here so
+	// the adapter never imports application-layer policy.
+	models := modelmgmt.NewManager(
+		func(profileID string) (runtime.ModelProfile, string, bool) {
+			profile := runtime.GetProfile(profileID)
+			if profile == nil {
+				return runtime.ModelProfile{}, "", false
+			}
+			return *profile, app.ResolveModelFile(profile.Filename, profileID, &paths, ""), true
+		},
+		nil,
+	)
+
 	// Pronunciation coordinator with no fetcher yet: honest empty until the
 	// Wiktionary audio adapter lands; consent policy gates it identically.
 	audioCoord := app.NewPronunciationCoordinator(nil, store, nil, paths.AudioDir())
@@ -72,6 +86,8 @@ func main() {
 		Store:        store,
 		Favs:         store,
 		Keys:         bindingsKeys,
+		Models:       models,
+		ModelDir:     paths.ModelsDir(),
 		Audio:        audioCoord,
 		LookupCoord:  app.NewLookupCoordinator(repo, remoteProvider, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
 		TranslateCo:  app.NewTranslationCoordinator(remoteProvider, prompts.Engine{}, store, store, cacheCtx),

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
 	"github.com/bf39l/vocabloom/go/internal/adapters/secrets"
 	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/app"
@@ -368,5 +369,42 @@ func TestBackendSelectionBindingsRoundTrip(t *testing.T) {
 	v2, _ := bare.GetBackend()
 	if v2.HasKey {
 		t.Error("nil keystore must report no key")
+	}
+}
+
+type fakeModelManager struct{ status runtime.ArtifactStatus }
+
+func (f *fakeModelManager) Status(string) (runtime.ArtifactStatus, error) { return f.status, nil }
+func (f *fakeModelManager) Verify(context.Context, string) (bool, error)  { return true, nil }
+func (f *fakeModelManager) Download(_ context.Context, _ string, _ string, onProgress func(int64, int64), _ <-chan struct{}) (string, error) {
+	if onProgress != nil {
+		onProgress(1, 2) // mirror the real downloader's progress contract
+	}
+	return "/tmp/model", nil
+}
+
+func TestModelBindingsDegradeAndDelegate(t *testing.T) {
+	bare := &App{}
+	view, err := bare.ModelStatus("qwen3-4b-ud-q3kxl")
+	if err != nil || view.State != "missing" {
+		t.Errorf("unwired model status must be honest missing: %v %+v", err, view)
+	}
+	ok, err := bare.VerifyModel(context.Background(), "qwen3-4b-ud-q3kxl")
+	if err != nil || ok {
+		t.Errorf("unwired verify must be honest false: %v %v", ok, err)
+	}
+
+	a := &App{Models: &fakeModelManager{status: runtime.ArtifactStatus{ProfileID: "p", State: runtime.StateVerified, ExpectedSize: 7}}, ModelDir: t.TempDir()}
+	view, _ = a.ModelStatus("p")
+	if view.State != "verified" || view.ExpectedSize != 7 {
+		t.Errorf("delegation wrong: %+v", view)
+	}
+	var events []string
+	a.SetEventEmitter(func(name string, payload any) { events = append(events, name) })
+	if _, err := a.DownloadModel(context.Background(), "p", nil, nil); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if len(events) == 0 || events[0] != "model-progress" {
+		t.Errorf("progress event expected: %v", events)
 	}
 }

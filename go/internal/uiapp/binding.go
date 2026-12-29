@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/bf39l/vocabloom/go/internal/adapters/providers"
+	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
 	"github.com/bf39l/vocabloom/go/internal/app"
 	"github.com/bf39l/vocabloom/go/internal/domain"
 )
@@ -20,6 +21,8 @@ import (
 // App is the bound service surface exposed to the frontend.
 type App struct {
 	Store        HistoryStore     // nil until the composition root wires storage
+	Models       ModelManager     // nil until the composition root wires runtime management
+	ModelDir     string           // canonical download destination (user-data models dir)
 	Keys         KeyStore         // owner-only credential store (ADR-0001)
 	Audio        AudioCoordinator // nil until the composition root wires audio
 	Favs         FavouriteStore   // nil until the composition root wires storage
@@ -404,6 +407,65 @@ func (a *App) ForgetRemoteKey(providerType string) error {
 	}
 	return a.Keys.Delete(providers.APIKeyName(providerType))
 }
+
+// ModelManager is the slice of runtime management the settings UI needs.
+type ModelManager interface {
+	Status(profileID string) (runtime.ArtifactStatus, error)
+	Verify(ctx context.Context, profileID string) (bool, error)
+	Download(ctx context.Context, profileID, targetDir string, onProgress func(done, total int64), cancel <-chan struct{}) (string, error)
+}
+
+// ModelStatusView is the presentation DTO for one pinned artifact's integrity.
+type ModelStatusView struct {
+	ProfileID    string `json:"profile_id"`
+	Path         string `json:"path"`
+	State        string `json:"state"`
+	ExpectedSize int64  `json:"expected_size"`
+}
+
+// ModelStatus returns the fast stat+marker integrity snapshot for a profile.
+func (a *App) ModelStatus(profileID string) (ModelStatusView, error) {
+	if a.Models == nil {
+		return ModelStatusView{ProfileID: profileID, State: "missing"}, nil // honest until wired
+	}
+	status, err := a.Models.Status(profileID)
+	if err != nil {
+		return ModelStatusView{}, err
+	}
+	return ModelStatusView{ProfileID: status.ProfileID, Path: status.Path, State: status.State.String(), ExpectedSize: status.ExpectedSize}, nil
+}
+
+// VerifyModel runs the full SHA-256 pass against the manifest pin.
+func (a *App) VerifyModel(ctx context.Context, profileID string) (bool, error) {
+	if a.Models == nil {
+		return false, nil // honest: nothing installed to verify
+	}
+	return a.Models.Verify(ctx, profileID)
+}
+
+// DownloadModel streams the pinned artifact with progress events and cancellation;
+// verify-before-activate semantics live inside the downloader.
+func (a *App) DownloadModel(ctx context.Context, profileID string, onProgress func(done, total int64), cancel <-chan struct{}) (string, error) {
+	if a.Models == nil || a.ModelDir == "" {
+		return "", &domain.ProviderError{Msg: "model management unavailable"}
+	}
+	a.logLine("model: downloading " + profileID)
+	path, err := a.Models.Download(ctx, profileID, a.ModelDir, func(done, total int64) {
+		a.emitNamed("model-progress", map[string]int64{"done": done, "total": total})
+		if onProgress != nil {
+			onProgress(done, total)
+		}
+	}, cancel)
+	if err != nil {
+		a.logLine("model: download failed — " + err.Error())
+		return "", err
+	}
+	a.logLine("model: verified and activated")
+	return path, nil
+}
+
+// CancelModelDownload cancels the in-flight model download, if any.
+func (a *App) CancelModelDownload() { a.cancelActive("model-download") }
 
 // ComposeView is the presentation DTO for one compose (rewrite) result.
 type ComposeView struct {
