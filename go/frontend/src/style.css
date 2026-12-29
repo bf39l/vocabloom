@@ -73,13 +73,15 @@ textarea { font-family: inherit; }
 /* Controls stretch to the pane width (parity with Qt layouts filling the window),
    but row members share their line like Qt HBoxes — a lone input never spans full
    width when a combo/button sits beside it. */
-/* Document-scrolling layout (user decision): the main screen scrolls when History and
-   the process log are both expanded, while the footer stays sticky at the bottom so its
-   toggles remain reachable without scrolling. */
-#app { display: flex; flex-direction: column; min-height: 100vh; height: auto; box-sizing: border-box; padding: 12px 16px; }
-#panes-host { flex: none; overflow: visible; padding-bottom: 8px; }
-/* Sticky footer: toggles pinned to the window bottom while the document scrolls. */
-#app-footer { position: sticky; bottom: 0; flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 8px; background: var(--window-bg); }
+/* Window-fit layout (user decision): everything above the footer is always visible and
+   never scrolls or gets covered — panes fill the remaining height and long content
+   scrolls inside its own region (Qt text-view behaviour); the footer caps with internal
+   scrolling so expanded panels can never cover the main area. */
+#app { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow: hidden; padding: 12px 16px; }
+#panes-host { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+/* Panes are column flex so their result/conversation regions absorb leftover height. */
+#dictionary-page, #compose-page, #favourites-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+#app-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding-top: 8px; background: var(--window-bg); max-height: 45vh; overflow-y: auto; }
 .row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
 #compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }
@@ -98,7 +100,7 @@ textarea { font-family: inherit; }
 #history-list { max-height: 220px; overflow-y: auto; }
 /* Compact rows like Qt list items — default <p> margins made them airy. */
 #history-list p { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
-#bookmark-tree { max-height: 320px; overflow-y: auto; }
+#bookmark-tree { flex: 1 1 auto; min-height: 80px; max-height: none; overflow-y: auto; }
 .tree-row { padding: 2px 6px; border-radius: 4px; cursor: pointer; }
 .tree-row.selected { background: var(--accent); color: #ffffff; }
 #history-list p.selected { background: var(--accent); color: #ffffff; border-radius: 4px; }
@@ -122,12 +124,15 @@ textarea { font-family: inherit; }
 h3 { color: var(--muted); font-size: 0.85rem; text-transform: none; margin: 14px 0 6px; }
 h2 { font-size: 1.05rem; margin: 8px 0; }
 
-/* Result frame: Qt shows a bordered read-only view even when empty. */
+/* Result frame: Qt shows a bordered read-only view even when empty; it absorbs the
+   pane's leftover height and scrolls internally so controls stay visible. */
 #dictionary-results {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--base-bg);
-  min-height: 180px;
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
   padding: 8px 10px;
   margin: 4px 0;
 }
@@ -135,12 +140,15 @@ h2 { font-size: 1.05rem; margin: 8px 0; }
 /* Muted metadata lines (timestamps, notes). */
 .muted, #bookmark-status, #model-status { color: var(--muted); }
 
-/* Compose conversation is a single card (Qt composeHost parity) with explicit
-   per-theme background so panels never fall back to platform-native defaults. */
+/* Compose conversation is a single card (Qt composeHost parity) that absorbs leftover
+   height and scrolls internally, keeping the composer row always visible. */
 #compose-conversation {
   background: var(--card-bg);
   border-radius: 6px;
   padding: 8px 10px;
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
 }
 details pre { background: var(--thinking-bg); border-radius: 6px; }
 
