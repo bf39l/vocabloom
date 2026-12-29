@@ -35,6 +35,8 @@ export function DeleteLabel(arg1:number):Promise<void>;
 
 export function DownloadModel(arg1:string):Promise<string>;
 
+export function Examples(arg1:string):Promise<Array<domain.Example>>;
+
 export function ExportBookmarks(arg1:string):Promise<string>;
 
 export function ExportToFile(arg1:string,arg2:string):Promise<void>;

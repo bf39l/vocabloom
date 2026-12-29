@@ -66,6 +66,10 @@ export function DownloadModel(arg1) {
   return window['go']['uiapp']['App']['DownloadModel'](arg1);
 }
 
+export function Examples(arg1) {
+  return window['go']['uiapp']['App']['Examples'](arg1);
+}
+
 export function ExportBookmarks(arg1) {
   return window['go']['uiapp']['App']['ExportBookmarks'](arg1);
 }
