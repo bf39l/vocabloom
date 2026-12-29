@@ -193,6 +193,124 @@ function buildComposeView(root: HTMLElement): void {
   root.appendChild(page);
 }
 
+/** History view: newest-first rows, kind filter, literal search, delete/clear. */
+function buildHistoryView(root: HTMLElement): void {
+  const page = el("div");
+  page.id = "history-page";
+  const kindSelect = el("select") as HTMLSelectElement;
+  for (const [value, label] of [["", "all kinds"], ["lookup", "lookups"], ["translation", "translations"], ["compose", "composes"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
+    kindSelect.appendChild(opt);
+  }
+  const search = el("input") as HTMLInputElement;
+  search.id = "history-search";
+  search.placeholder = "Search history…";
+  const refresh = el("button", "Refresh");
+  const clearAll = el("button", "Clear all");
+  const list = el("div");
+  list.id = "history-list";
+
+  async function reload(): Promise<void> {
+    const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
+    if (!api) return;
+    const kind = kindSelect.value === "" ? null : kindSelect.value;
+    const rows = (await api(100, kind, search.value)) as Array<{ id: number; query: string; kind: string; status: string }>;
+    list.textContent = "";
+    for (const row of rows) {
+      const line = el("p", `${row.kind}: ${row.query} [${row.status}]`);
+      const del = el("button", "Delete") as HTMLButtonElement;
+      del.addEventListener("click", () => void (app()?.DeleteHistory as ((id: number) => Promise<void>) | undefined)?.(row.id));
+      line.appendChild(del);
+      list.appendChild(line);
+    }
+  }
+
+  refresh.addEventListener("click", () => void reload());
+  clearAll.addEventListener("click", () => void (app()?.ClearHistory as (() => Promise<void>) | undefined)?.());
+  page.appendChild(kindSelect);
+  page.appendChild(search);
+  page.appendChild(refresh);
+  page.appendChild(clearAll);
+  page.appendChild(list);
+  root.appendChild(page);
+}
+
+/** Favourites view: label tree management + saved headwords with remove. */
+function buildFavouritesView(root: HTMLElement): void {
+  const page = el("div");
+  page.id = "favourites-page";
+  const labelName = el("input") as HTMLInputElement;
+  labelName.id = "label-name";
+  labelName.placeholder = "New label name…";
+  const createLabel = el("button", "Create label");
+  const list = el("div");
+  list.id = "favourites-list";
+
+  async function reload(): Promise<void> {
+    const api = app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_path?: string[] }>>) | undefined;
+    if (!api) return;
+    const rows = await api();
+    list.textContent = "";
+    for (const row of rows) {
+      const path = (row.label_path ?? []).join(" / ");
+      const line = el("p", `${row.headword} [${row.language}]${path ? " — " + path : ""}`);
+      const del = el("button", "Remove") as HTMLButtonElement;
+      del.addEventListener("click", () => void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(row.headword, row.language));
+      line.appendChild(del);
+      list.appendChild(line);
+    }
+  }
+
+  createLabel.addEventListener("click", () => {
+    const name = labelName.value.trim();
+    if (name === "") return;
+    void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, null);
+    labelName.value = "";
+  });
+  const refresh = el("button", "Refresh");
+  refresh.addEventListener("click", () => void reload());
+  page.appendChild(labelName);
+  page.appendChild(createLabel);
+  page.appendChild(refresh);
+  page.appendChild(list);
+  root.appendChild(page);
+  void reload(); // initial load so the view is current on open
+}
+
+/** Settings view: theme + history toggle persisted through the store bindings. */
+function buildSettingsView(root: HTMLElement): void {
+  const page = el("div");
+  page.id = "settings-page";
+  const themeSelect = el("select") as HTMLSelectElement;
+  themeSelect.id = "theme-select";
+  for (const mode of ["system", "light", "dark"]) {
+    const opt = el("option", mode) as HTMLOptionElement;
+    opt.value = mode;
+    themeSelect.appendChild(opt);
+  }
+  const historyToggle = el("input") as HTMLInputElement;
+  historyToggle.id = "history-toggle";
+  historyToggle.type = "checkbox";
+  const historyLabel = el("label", "Record history") as HTMLLabelElement;
+  historyLabel.htmlFor = "history-toggle";
+
+  async function load(): Promise<void> {
+    const get = app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined;
+    if (!get) return;
+    themeSelect.value = await get("theme", "system");
+    historyToggle.checked = (await get("history_enabled", "1")) === "1";
+  }
+  themeSelect.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value));
+  historyToggle.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("history_enabled", historyToggle.checked ? "1" : "0"));
+
+  page.appendChild(themeSelect);
+  page.appendChild(historyLabel);
+  page.appendChild(historyToggle);
+  root.appendChild(page);
+  void load();
+}
+
 function main(): void {
   const root = document.getElementById("app");
   if (!root) return;
@@ -231,8 +349,11 @@ function main(): void {
 
   tabs.appendChild(dictPage);
   tabs.appendChild(translatePage);
-  buildComposeView(root);
   root.appendChild(tabs);
+  buildComposeView(root);
+  buildHistoryView(root);
+  buildFavouritesView(root);
+  buildSettingsView(root);
 
   // Process log panel: collapsed by default, capped at 200 lines (plan §11).
   let logLines: string[] = [];

@@ -1,0 +1,43 @@
+import { expect, test } from "@playwright/test";
+
+const STUB = `
+window.__calls = [];
+window.go = { main: { App: {
+  ListHistory: async (limit, kind, q) => { window.__calls.push(["ListHistory", limit, kind, q]); return [{ id: 7, query: "run", kind: "lookup", status: "found" }]; },
+  DeleteHistory: async (id) => { window.__calls.push(["DeleteHistory", id]); },
+  ClearHistory: async () => { window.__calls.push(["ClearHistory"]); },
+  ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_path: ["Games"] }],
+  RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
+  CreateLabel: async (n, p) => { window.__calls.push(["CreateLabel", n, p]); return 3; },
+  GetSetting: async (k, d) => ({ theme: "dark", history_enabled: "1" }[k] ?? d),
+  SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); },
+} } };
+window.runtime = { EventsOn: () => () => {} };
+`;
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(STUB);
+  await page.goto("/");
+});
+
+test("history view lists rows and delete reaches the binding", async ({ page }) => {
+  await page.click("#history-page button:has-text('Refresh')");
+  await expect(page.locator("#history-list p")).toContainText("lookup: run [found]");
+  await page.click("#history-list button:has-text('Delete')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "DeleteHistory" && c[1] === 7)).toBe(true);
+});
+
+test("favourites view shows label path and remove reaches the binding", async ({ page }) => {
+  await expect(page.locator("#favourites-list p")).toContainText("run [en] — Games");
+  await page.click("#favourites-list button:has-text('Remove')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "RemoveFavourite" && c[1] === "run")).toBe(true);
+});
+
+test("settings view loads persisted theme and persists changes", async ({ page }) => {
+  await expect(page.locator("#theme-select")).toHaveValue("dark");
+  await page.selectOption("#theme-select", "light");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "light")).toBe(true);
+});
