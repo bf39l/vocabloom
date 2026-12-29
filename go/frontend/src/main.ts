@@ -174,6 +174,10 @@ function showTab(panes: Record<TabName, HTMLElement>, tab: TabName): void {
 // -- Lookup pane ------------------------------------------------------------------
 
 let lookupHeadwordSink: ((headword: string, lang: string) => void) | null = null;
+// Last rendered result, cloned into the favourite snapshot at star time (Qt parity).
+let lastLookupResult: unknown = null;
+// Action-row Copy button payload sink (Qt keeps Copy beside ☆ Bookmark/Cancel).
+let copySink: ((text: string) => void) | null = null;
 let lookupStatusSink: ((text: string) => void) | null = null;
 
 function renderLookup(view: LookupView | null, error: string | null, host: HTMLElement): void {
@@ -187,6 +191,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
     return;
   }
   const r = view.result;
+  lastLookupResult = r;
   lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
   lookupStatusSink?.(view.provenance_label);
   lifecycleLog?.(`dictionary: ${r.status === "found" ? "Found" : "No-result"} '${r.headword}' (${view.provenance_label})`);
@@ -199,14 +204,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   for (const example of r.examples ?? []) host.appendChild(el("p", `e.g. ${example.text}`));
   if (r.caveat) host.appendChild(el("p", `Caveat: ${r.caveat}`));
 
-  const copy = el("button", "Copy") as HTMLButtonElement;
-  copy.addEventListener("click", () => {
-    // Flash first: the clipboard API can reject (permissions/headless), and the
-    // confirmation must not depend on it succeeding.
-    void flashCopied(copy);
-    navigator.clipboard?.writeText(copyText(r.headword, r.status, senseLines, view.provenance_label)).catch(() => {});
-  });
-  host.appendChild(copy);
+  copySink?.(copyText(r.headword, r.status, senseLines, view.provenance_label));
 
   // Pronunciation clips (ADR-0007): UK/US playback buttons live in the action row,
   // hidden until clips arrive for the current headword. Clips play from data: URIs
@@ -370,7 +368,7 @@ function buildLookupPane(): HTMLElement {
           lifecycleLog?.(`bookmark: Removed '${currentHeadword}'`);
           bookmarkBtn.textContent = "☆ Bookmark";
         } else {
-          await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(currentHeadword, currentLang, null, null, null, null);
+          await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(currentHeadword, currentLang, null, null, null, lastLookupResult ? JSON.stringify(lastLookupResult) : null);
           lifecycleLog?.(`bookmark: Added '${currentHeadword}'`);
           bookmarkBtn.textContent = "★ Bookmarked";
         }
@@ -385,6 +383,19 @@ function buildLookupPane(): HTMLElement {
     currentHeadword = headword;
     currentLang = lang;
   };
+  // Action row: Copy + ☆ Bookmark + Cancel together (Qt action_row parity).
+  const copyBtn = el("button", "Copy") as HTMLButtonElement;
+  copyBtn.id = "copy-result"; // stable handle for tests and a11y
+  let copyPayload = "";
+  copySink = (text) => {
+    copyPayload = text;
+  };
+  copyBtn.addEventListener("click", () => {
+    void flashCopied(copyBtn);
+    navigator.clipboard?.writeText(copyPayload).catch(() => {});
+  });
+  actionRow.appendChild(copyBtn);
+
   const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
   cancelButtons.lookup = cancelBtn;
   cancelBtn.style.display = "none"; // shown only while a lookup/translate is in flight
@@ -395,11 +406,13 @@ function buildLookupPane(): HTMLElement {
   actionRow.appendChild(bookmarkBtn);
   actionRow.appendChild(cancelBtn);
 
-  // History lives in the window footer now (user decision: saved by default, no toggle).
+  // History panel lives inside the Lookup tab only (user decision); recording is on
+  // by default with no toggle.
   page.appendChild(inputRow);
   page.appendChild(results);
   page.appendChild(actionRow);
   page.appendChild(statusLine);
+  page.appendChild(buildHistorySection());
   return page;
 }
 
@@ -721,7 +734,26 @@ function buildBookmarkPane(): HTMLElement {
     right.appendChild(itemsHost);
     right.appendChild(moveRemoveRow);
 
+    // Drag handle: free horizontal resize like Qt's QSplitter (user report).
+    const handle = el("div");
+    handle.className = "fav-handle";
+    let dragging = false;
+    handle.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const rect = page.getBoundingClientRect();
+      const px = Math.min(Math.max(e.clientX - rect.left, 120), rect.width - 160);
+      left.style.flex = `0 0 ${px}px`;
+    });
+    handle.addEventListener("pointerup", () => {
+      dragging = false;
+    });
+
     page.appendChild(left);
+    page.appendChild(handle);
     page.appendChild(right);
     void reloadTree();
     void reloadItems();
@@ -971,8 +1003,27 @@ function buildSettingsOverlay(): HTMLElement {
   });
   cancelModelBtn.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
 
+  // Retrieval consent (§8): the Go coordinator reads this setting at startup.
+  const retrievalWrap = el("div");
+  const retrievalCheckbox = el("input") as HTMLInputElement;
+  retrievalCheckbox.id = "retrieval-toggle";
+  retrievalCheckbox.type = "checkbox";
+  const retrievalLabel = el("label", "Allow online dictionary lookups") as HTMLLabelElement;
+  retrievalLabel.htmlFor = "retrieval-toggle";
+  retrievalWrap.appendChild(retrievalCheckbox);
+  retrievalWrap.appendChild(retrievalLabel);
+  void (app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined)?.("retrieval_enabled", "0").then((v) => {
+    retrievalCheckbox.checked = v === "1";
+  });
+  retrievalCheckbox.addEventListener("change", () => {
+    void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.(
+      "retrieval_enabled", retrievalCheckbox.checked ? "1" : "0");
+    lifecycleLog?.(`settings: ${retrievalCheckbox.checked ? "Enabled" : "Disabled"} online lookups`);
+  });
+
   page.appendChild(el("h3", "Appearance"));
   page.appendChild(themeSelect);
+  page.appendChild(retrievalWrap);
   page.appendChild(el("h3", "AI backend"));
   page.appendChild(backendSelect);
   page.appendChild(baseUrlInput);
@@ -1091,7 +1142,6 @@ function main(): void {
   // (user decision supersedes the per-tab panels; history saves by default).
   const footer = el("div");
   footer.id = "app-footer";
-  footer.appendChild(buildHistorySection());
   const globalLog = buildProcessLog("global");
   globalLog.mount(footer); // appends toggle + panel
   root.appendChild(footer);

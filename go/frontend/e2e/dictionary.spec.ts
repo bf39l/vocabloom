@@ -40,12 +40,13 @@ test("copy button flashes Copied and writes clipboard", async ({ page, context }
   await page.press("#dictionary-input", "Enter");
   // Wait for the committed result render before interacting (plan §5: async
   // assertions wait on committed state, never sleeps).
-  await page.waitForSelector("#dictionary-results button");
-  const copy = page.locator("#dictionary-results button", { hasText: "Copy" });
+  await page.waitForSelector("#dictionary-results h2");
+  // Copy lives in the action row beside ☆ Bookmark/Cancel (Qt parity).
+  const copy = page.locator("#copy-result");
   await copy.click();
   // Sample the flash immediately: toHaveText's polling interval can miss a
   // 1200 ms confirmation window entirely (measured flake, 2026-12-30).
-  const flashed = await page.evaluate(() => document.querySelector("#dictionary-results button")?.textContent);
+  const flashed = await page.evaluate(() => document.querySelector("#copy-result")?.textContent);
   expect(flashed).toBe("Copied");
   const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
   // Headless shells may refuse clipboard reads even with granted permissions;
