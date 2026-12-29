@@ -173,11 +173,11 @@ reported. Local commits on the branch are expected and fine.
 - No cloud/paid dependencies; no bundled model weights in installers (ADR-0001 stands).
 - No rewrite of the lexical data or its licensing obligations (CC BY-SA pack rules unchanged).
 
-## 8. Open questions for the user before M-G3
+## 8. User decisions recorded 2026-12-29 (all three answered)
 
-1. Frontend language comfort: TS/HTML/CSS is new surface even with Go fluency — confirm
-   willingness, or consider a minimal-CSS constraint set for v0.2.0 theming.
-2. Theme scope for v0.2.0: keep light/dark parity only, or attempt CSS-variable theming
-   as the extension point they mentioned?
-3. Windows local backend remains unsupported (UDS is POSIX-only); confirm the honest
-   remote-provider degradation message wording carries over unchanged.
+1. **Frontend:** minimal-CSS constraint set for v0.2.0 — agents carry the frontend,
+   user reviews; no bespoke CSS architecture in this release.
+2. **Theme scope:** light/dark parity only in v0.2.0; CSS-variable theming is a
+   post-v0.2.0 milestone (backlog, not in migration scope).
+3. **Windows degradation wording:** unchanged — "local inference needs POSIX sockets —
+   configure a remote provider in Settings" carries over verbatim.
