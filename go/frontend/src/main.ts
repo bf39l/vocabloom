@@ -246,10 +246,10 @@ async function refreshAudioRow(headword: string): Promise<void> {
   const host = document.getElementById("audio-clips");
   if (!host) return;
   host.textContent = "";
-  const listApi = app()?.Pronunciations as ((ctx: unknown, h: string, l: string) => Promise<Array<{ variant: string; ext: string }>>) | undefined;
+  const listApi = app()?.Pronunciations as ((h: string, l: string) => Promise<Array<{ variant: string; ext: string }>>) | undefined;
   const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
   if (!listApi || !urlApi) return;
-  const clips = await listApi(null, headword, "en");
+  const clips = await listApi(headword, "en");
   for (const clip of clips) {
     const url = await urlApi(clip);
     if (url === "") continue;
@@ -309,11 +309,11 @@ function buildLookupPane(): HTMLElement {
     if (routeInput(query) === "translate") {
       results.textContent = "";
       results.appendChild(el("p", "Translating…")); // progress lives in the result frame
-      const api = app()?.Translate as ((ctx: unknown, t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
+      const api = app()?.Translate as ((t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
       if (!api) return renderLookup(null, "Backend not connected — build with wails to enable translation.", results);
       const [tSrc, tTgt] = hasHan(query) && src === "en" ? ["zh-Hans", "en"] : [src, tgt];
       try {
-        renderTranslateInto(await api(null, query, tSrc, tTgt), results);
+        renderTranslateInto(await api(query, tSrc, tTgt), results);
       } catch (err) {
         renderLookup(null, String(err), results);
       }
@@ -321,10 +321,10 @@ function buildLookupPane(): HTMLElement {
     }
     results.textContent = "";
     results.appendChild(el("p", "Looking up…")); // progress lives in the result frame
-    const api = app()?.Lookup as ((ctx: unknown, q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
+    const api = app()?.Lookup as ((q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     try {
-      renderLookup(await api(null, query, src, tgt), null, results);
+      renderLookup(await api(query, src, tgt), null, results);
     } catch (err) {
       renderLookup(null, String(err), results);
     }
@@ -692,12 +692,12 @@ function buildComposePane(): HTMLElement {
     conversation.appendChild(bubble);
     thinkingTarget = body;
 
-    const api = app()?.Compose as ((ctx: unknown, text: string, tone: string) => Promise<ComposeView>) | undefined;
+    const api = app()?.Compose as ((text: string, tone: string) => Promise<ComposeView>) | undefined;
     if (!api) {
       bubble.appendChild(el("p", "Backend not connected — build with wails to enable compose."));
       return;
     }
-    void api(null, text, toneSelect.value).then(
+    void api(text, toneSelect.value).then(
       (view) => {
         thinking.style.display = "";
         summary.textContent = "Thinking process";
@@ -854,10 +854,10 @@ function buildSettingsOverlay(): HTMLElement {
     modelStatus.textContent = `Bundle model: ${view.state}`;
   }
 
-  verifyBtn.addEventListener("click", () => void (app()?.VerifyModel as ((c: unknown, p: string) => Promise<boolean>) | undefined)?.(null, "qwen3-4b-ud-q3kxl"));
+  verifyBtn.addEventListener("click", () => void (app()?.VerifyModel as ((p: string) => Promise<boolean>) | undefined)?.("qwen3-4b-ud-q3kxl"));
   downloadBtn.addEventListener("click", () => {
     progressBar.style.display = "";
-    void (app()?.DownloadModel as ((c: unknown, p: string) => Promise<string>) | undefined)?.(null, "qwen3-4b-ud-q3kxl");
+    void (app()?.DownloadModel as ((p: string) => Promise<string>) | undefined)?.("qwen3-4b-ud-q3kxl");
   });
   cancelModelBtn.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
 

@@ -67,7 +67,7 @@ func TestAppLookupAndTranslateThroughFakes(t *testing.T) {
 	a := &App{
 		LookupCoord: app.NewLookupCoordinator(lex, nil, nil, &fakes.RecordingHistoryStore{Enabled: true}, caches, ctx, nil, nil, nil),
 	}
-	view, err := a.Lookup(context.Background(), "run", "", "")
+	view, err := a.Lookup("run", "", "")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestAppLookupAndTranslateThroughFakes(t *testing.T) {
 	}
 
 	a.TranslateCo = app.NewTranslationCoordinator(nil, nil, caches, &fakes.RecordingHistoryStore{Enabled: true}, ctx)
-	_, err = a.Translate(context.Background(), "   ", domain.EN, domain.ZH_HANS)
+	_, err = a.Translate("   ", domain.EN, domain.ZH_HANS)
 	if err == nil {
 		t.Error("empty input must error honestly")
 	}
@@ -93,7 +93,7 @@ func TestProcessLogEmitsLifecycleLines(t *testing.T) {
 
 	var lines []string
 	a.SetEmitter(func(line string) { lines = append(lines, line) })
-	view, err := a.Lookup(context.Background(), "run", "", "")
+	view, err := a.Lookup("run", "", "")
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestCancelledLookupSurfacesContextError(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.Lookup(context.Background(), "run", "", "")
+		_, err := a.Lookup("run", "", "")
 		done <- err
 	}()
 	time.Sleep(20 * time.Millisecond)
@@ -181,7 +181,7 @@ func TestComposeStreamsReasoningEventsAndLabels(t *testing.T) {
 			events = append(events, payload.(string))
 		}
 	})
-	view, err := a.Compose(context.Background(), "hello world", "friendly")
+	view, err := a.Compose("hello world", "friendly")
 	if err != nil {
 		t.Fatalf("compose: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestAudioBindingsDataURLAndHonestEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &App{}
-	got, err := a.Pronunciations(context.Background(), "run", domain.EN)
+	got, err := a.Pronunciations("run", domain.EN)
 	if err != nil || len(got) != 0 {
 		t.Errorf("unwired audio must be honest empty: %v %+v", err, got)
 	}
@@ -389,7 +389,7 @@ func TestModelBindingsDegradeAndDelegate(t *testing.T) {
 	if err != nil || view.State != "missing" {
 		t.Errorf("unwired model status must be honest missing: %v %+v", err, view)
 	}
-	ok, err := bare.VerifyModel(context.Background(), "qwen3-4b-ud-q3kxl")
+	ok, err := bare.VerifyModel("qwen3-4b-ud-q3kxl")
 	if err != nil || ok {
 		t.Errorf("unwired verify must be honest false: %v %v", ok, err)
 	}
@@ -401,7 +401,7 @@ func TestModelBindingsDegradeAndDelegate(t *testing.T) {
 	}
 	var events []string
 	a.SetEventEmitter(func(name string, payload any) { events = append(events, name) })
-	if _, err := a.DownloadModel(context.Background(), "p", nil, nil); err != nil {
+	if _, err := a.DownloadModel("p"); err != nil {
 		t.Fatalf("download: %v", err)
 	}
 	if len(events) == 0 || events[0] != "model-progress" {

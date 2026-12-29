@@ -102,8 +102,8 @@ func (a *App) cancelActive(key string) {
 	}
 }
 
-func (a *App) trackActive(key string, ctx context.Context) context.Context {
-	cctx, cancel := context.WithCancel(ctx)
+func (a *App) trackActive(key string) context.Context {
+	cctx, cancel := context.WithCancel(context.Background())
 	a.mu.Lock()
 	if a.active == nil {
 		a.active = map[string]context.CancelFunc{}
@@ -182,7 +182,7 @@ func TranslationProvenanceLabel(result *domain.TranslationResult) string {
 // Lookup runs one dictionary lookup in the requested direction; empty language
 // codes default to EN → zh-Hans (the product's primary pair). Direction parity with
 // the Qt direction combo (_DIRECTIONS) is a user-visible control.
-func (a *App) Lookup(ctx context.Context, query, srcLang, tgtLang string) (*LookupView, error) {
+func (a *App) Lookup(query, srcLang, tgtLang string) (*LookupView, error) {
 	src := domain.Language(srcLang)
 	if src == "" {
 		src = domain.EN
@@ -191,7 +191,7 @@ func (a *App) Lookup(ctx context.Context, query, srcLang, tgtLang string) (*Look
 	if tgt == "" {
 		tgt = domain.ZH_HANS
 	}
-	cctx := a.trackActive("lookup", ctx)
+	cctx := a.trackActive("lookup")
 	defer a.untrackActive("lookup")
 	a.logLine("dictionary: looking up " + query)
 	result, err := a.LookupCoord.Lookup(cctx, query, src, tgt)
@@ -338,11 +338,11 @@ type AudioCoordinator interface {
 
 // Pronunciations returns cached/downloaded clips for a headword (honest empty when
 // unwired or consent-gated off).
-func (a *App) Pronunciations(ctx context.Context, headword string, language domain.Language) ([]domain.AudioClip, error) {
+func (a *App) Pronunciations(headword string, language domain.Language) ([]domain.AudioClip, error) {
 	if a.Audio == nil || headword == "" {
 		return nil, nil
 	}
-	return a.Audio.Pronunciations(ctx, headword, language)
+	return a.Audio.Pronunciations(context.Background(), headword, language)
 }
 
 // AudioDataURL reads a clip file into a data: URI so the frontend <audio> element
@@ -473,26 +473,24 @@ func (a *App) ModelStatus(profileID string) (ModelStatusView, error) {
 }
 
 // VerifyModel runs the full SHA-256 pass against the manifest pin.
-func (a *App) VerifyModel(ctx context.Context, profileID string) (bool, error) {
+func (a *App) VerifyModel(profileID string) (bool, error) {
 	if a.Models == nil {
 		return false, nil // honest: nothing installed to verify
 	}
-	return a.Models.Verify(ctx, profileID)
+	return a.Models.Verify(context.Background(), profileID)
 }
 
 // DownloadModel streams the pinned artifact with progress events and cancellation;
 // verify-before-activate semantics live inside the downloader.
-func (a *App) DownloadModel(ctx context.Context, profileID string, onProgress func(done, total int64), cancel <-chan struct{}) (string, error) {
+func (a *App) DownloadModel(profileID string) (string, error) {
 	if a.Models == nil || a.ModelDir == "" {
 		return "", &domain.ProviderError{Msg: "model management unavailable"}
 	}
 	a.logLine("model: downloading " + profileID)
-	path, err := a.Models.Download(ctx, profileID, a.ModelDir, func(done, total int64) {
+	cctx := a.trackActive("model-download")
+	path, err := a.Models.Download(cctx, profileID, a.ModelDir, func(done, total int64) {
 		a.emitNamed("model-progress", map[string]int64{"done": done, "total": total})
-		if onProgress != nil {
-			onProgress(done, total)
-		}
-	}, cancel)
+	}, cctx.Done())
 	if err != nil {
 		a.logLine("model: download failed — " + err.Error())
 		return "", err
@@ -627,8 +625,8 @@ type ComposeView struct {
 
 // Compose runs one compose request; reasoning deltas stream out as "compose-reasoning"
 // events so the chat view can show a live thinking section (plan §11 amendment 2026-12-27d).
-func (a *App) Compose(ctx context.Context, text, tone string) (*ComposeView, error) {
-	cctx := a.trackActive("compose", ctx)
+func (a *App) Compose(text, tone string) (*ComposeView, error) {
+	cctx := a.trackActive("compose")
 	defer a.untrackActive("compose")
 	a.logLine("compose: submitting " + strconv.Itoa(len(text)) + " chars (" + tone + ")")
 	result, err := a.ComposeCoord.Rewrite(cctx, text, tone, func(delta string) {
@@ -650,8 +648,8 @@ func (a *App) Compose(ctx context.Context, text, tone string) (*ComposeView, err
 func (a *App) CancelCompose() { a.cancelActive("compose") }
 
 // Translate runs one translation and shapes the view for the frontend.
-func (a *App) Translate(ctx context.Context, text string, src, tgt domain.Language) (*TranslateView, error) {
-	cctx := a.trackActive("translate", ctx)
+func (a *App) Translate(text string, src, tgt domain.Language) (*TranslateView, error) {
+	cctx := a.trackActive("translate")
 	defer a.untrackActive("translate")
 	a.logLine("translate: submitting " + strconv.Itoa(len(text)) + " chars")
 	result, err := a.TranslateCo.Translate(cctx, text, src, tgt)
