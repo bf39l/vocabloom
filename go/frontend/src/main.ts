@@ -590,6 +590,8 @@ function buildBookmarkPane(): HTMLElement {
     editorRow.appendChild(editorInput);
     editorRow.appendChild(okBtn);
     editorRow.appendChild(cancelBtn);
+    editorBox.appendChild(editorRow); // the row must live inside the box or the
+                                      // inline editor renders empty (field report)
 
     function selectLabel(id: number | null, row: HTMLElement): void {
       selectedLabelId = id;
@@ -662,15 +664,16 @@ function buildBookmarkPane(): HTMLElement {
       })();
     });
 
-    left.appendChild(tree);
-    left.appendChild(labelRow);
+    const leftControls = el("div");
+    leftControls.id = "fav-left-controls";
+    leftControls.appendChild(labelRow);
     const interchangeRow = el("div");
     interchangeRow.className = "row-flex";
     interchangeRow.appendChild(exportBtn);
     interchangeRow.appendChild(importBtn);
-    left.appendChild(interchangeRow);
-    left.appendChild(editorBox);
-    left.appendChild(status);
+    leftControls.appendChild(interchangeRow);
+    leftControls.appendChild(editorBox);
+    leftControls.appendChild(status);
 
     // -- Right pane: favourite items with expandable detail + Move/Remove ----------
     const right = el("div");
@@ -731,8 +734,9 @@ function buildBookmarkPane(): HTMLElement {
     moveRemoveRow.appendChild(moveBtn);
     moveRemoveRow.appendChild(removeBtn);
 
-    right.appendChild(itemsHost);
-    right.appendChild(moveRemoveRow);
+    const rightControls = el("div");
+    rightControls.id = "fav-right-controls";
+    rightControls.appendChild(moveRemoveRow);
 
     // Drag handle: free horizontal resize like Qt's QSplitter (user report).
     const handle = el("div");
@@ -746,15 +750,23 @@ function buildBookmarkPane(): HTMLElement {
       if (!dragging) return;
       const rect = page.getBoundingClientRect();
       const px = Math.min(Math.max(e.clientX - rect.left, 120), rect.width - 160);
-      left.style.flex = `0 0 ${px}px`;
+      page.style.gridTemplateColumns = `${px}px 6px minmax(0, 1fr)`;
     });
     handle.addEventListener("pointerup", () => {
       dragging = false;
     });
 
-    page.appendChild(left);
+    // Grid placement: lists on row 1 (equal heights), controls aligned on row 2.
+    tree.style.gridArea = "1 / 1";
+    handle.style.gridArea = "1 / 2";
+    itemsHost.style.gridArea = "1 / 3";
+    leftControls.style.gridArea = "2 / 1";
+    rightControls.style.gridArea = "2 / 3";
+    page.appendChild(tree);
     page.appendChild(handle);
-    page.appendChild(right);
+    page.appendChild(itemsHost);
+    page.appendChild(leftControls);
+    page.appendChild(rightControls);
     void reloadTree();
     void reloadItems();
     return page;

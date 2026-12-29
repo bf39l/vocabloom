@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test";
+
+// Every Bookmark-tab control exercised end-to-end against stubbed bindings: the
+// field report "none of the buttons work" must never regress silently again.
+const STUB = `
+window.__calls = [];
+window.go = { uiapp: { App: {
+  ListLabels: async () => [{ id: 1, name: "Games", parent_id: null }],
+  ListFavourites: async () => [
+    { id: 1, headword: "run", language: "en", label_id: 1, result_snapshot: JSON.stringify({ headword: "run", senses: [{ definition_en: "to move quickly" }] }) },
+    { id: 2, headword: "跑", language: "zh-Hans", label_id: null, result_snapshot: null },
+  ],
+  CreateLabel: async (n) => { window.__calls.push(["CreateLabel", n]); return 2; },
+  RenameLabel: async (i, n) => { window.__calls.push(["RenameLabel", i, n]); },
+  DeleteLabel: async (i) => { window.__calls.push(["DeleteLabel", i]); },
+  MoveFavourite: async (i, l) => { window.__calls.push(["MoveFavourite", i, l]); },
+  RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
+  ExportToFile: async (f, p) => { window.__calls.push(["ExportToFile", f, p]); },
+  ImportFromFile: async (p) => { window.__calls.push(["ImportFromFile", p]); return { imported: 1, skipped: 0 }; },
+} } };
+window.runtime = {
+  EventsOn: () => {},
+  SaveDialog: async () => "/tmp/bookmarks.txt",
+  OpenDialog: async () => "/tmp/notes.txt",
+};
+`;
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(STUB);
+  await page.goto("/");
+  await page.click("#tab-Bookmark");
+});
+
+type CallLog = Array<[string, ...unknown[]]>;
+
+function calls(page: import("@playwright/test").Page): Promise<CallLog> {
+  return page.evaluate(() => (window as unknown as { __calls: CallLog }).__calls);
+}
+
+test("New label… opens the inline editor and OK creates the label", async ({ page }) => {
+  await page.click("#favourites-page button:has-text('New label')");
+  await expect(page.locator("#label-editor input")).toBeVisible();
+  await page.fill("#label-editor input", "Words");
+  await page.click("#label-editor button:has-text('OK')");
+  const c = await calls(page);
+  expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel" && x[1] === "Words")).toBe(true);
+  await expect(page.locator("#label-editor input")).toBeHidden();
+});
+
+test("Cancel hides the inline editor without calling anything", async ({ page }) => {
+  await page.click("#favourites-page button:has-text('New label')");
+  await page.click("#label-editor button:has-text('Cancel')");
+  await expect(page.locator("#label-editor input")).toBeHidden();
+  const c = await calls(page);
+  expect(c.some((x: CallLog[number]) => x[0] === "CreateLabel")).toBe(false);
+});
+
+test("selecting an item row then Remove reaches the binding", async ({ page }) => {
+  await page.click("#fav-items .tree-row.item");
+  await page.click("#favourites-page button:has-text('Remove')");
+  const c = await calls(page);
+  expect(c.some((x: CallLog[number]) => x[0] === "RemoveFavourite" && x[1] === "run")).toBe(true);
+});
+
+test("Move to… opens the editor and OK re-points the selected item", async ({ page }) => {
+  await page.click("#fav-items .tree-row.item"); // run (label_id 1)
+  await page.click("#favourites-page button:has-text('Move to')");
+  await expect(page.locator("#label-editor input")).toBeVisible();
+  await page.fill("#label-editor input", "Games");
+  await page.click("#label-editor button:has-text('OK')");
+  const c = await calls(page);
+  expect(c.some((x: CallLog[number]) => x[0] === "MoveFavourite" && x[1] === 1 && x[2] === 1)).toBe(true);
+});
+
+test("Delete on a selected label confirms then reaches the binding", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.click("#bookmark-tree .tree-row:has-text('Games')");
+  await page.click("#favourites-page button:has-text('Delete')");
+  const c = await calls(page);
+  expect(c.some((x: CallLog[number]) => x[0] === "DeleteLabel" && x[1] === 1)).toBe(true);
+});
+
+test("Export and Import use the dialog paths and report status", async ({ page }) => {
+  await page.click("#favourites-page button:has-text('Export')");
+  await expect(page.locator("#bookmark-status")).toContainText("Exported to /tmp/bookmarks.txt");
+  await page.click("#favourites-page button:has-text('Import')");
+  await expect(page.locator("#bookmark-status")).toContainText("Imported 1, skipped 0");
+  const c = await calls(page);
+  // The file extension picks the format (Qt tooltip parity).
+  expect(c.some((x: CallLog[number]) => x[0] === "ExportToFile" && x[1] === "text" && x[2] === "/tmp/bookmarks.txt")).toBe(true);
+  expect(c.some((x: CallLog[number]) => x[0] === "ImportFromFile" && x[1] === "/tmp/notes.txt")).toBe(true);
+});
+
+test("item rows expand to show the stored lexical detail", async ({ page }) => {
+  await page.click("#fav-items .tree-row.item"); // toggles detail open
+  await expect(page.locator(".fav-detail").first()).toContainText("to move quickly");
+});

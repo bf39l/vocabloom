@@ -99,7 +99,7 @@ textarea { font-family: inherit; }
 }
 #history-list { max-height: 220px; overflow-y: auto; }
 /* Draggable splitter handle between favourites panes (Qt QSplitter parity). */
-.fav-handle { flex: 0 0 6px; cursor: col-resize; border-radius: 3px; background: transparent; touch-action: none; }
+.fav-handle { cursor: col-resize; border-radius: 3px; background: transparent; touch-action: none; min-width: 6px; }
 .fav-handle:hover, .fav-handle:active { background: var(--accent); }
 /* Compact rows like Qt list items — default <p> margins made them airy. */
 #history-list p { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
