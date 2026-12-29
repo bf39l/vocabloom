@@ -932,6 +932,10 @@ function main(): void {
     Bookmark: buildBookmarkPane(),
     Compose: buildComposePane(),
   };
+  // Scrolling pane host: only panes scroll; tab bar and footer stay pinned.
+  const paneHost = el("div");
+  paneHost.id = "panes-host";
+
   const bar = buildTabBar((tab) => showTab(panes, tab));
   // Gear rides the tab-bar row (right-aligned): settings is a menu action in Qt;
   // this keeps the affordance discoverable without orphaning it below the logs.
@@ -944,7 +948,8 @@ function main(): void {
   gearSlot.appendChild(gearBtn);
   bar.appendChild(gearSlot);
   root.appendChild(bar);
-  for (const name of TABS) root.appendChild(panes[name]);
+  for (const name of TABS) paneHost.appendChild(panes[name]);
+  root.appendChild(paneHost);
 
   // Settings dialog surface: ⌘,/Ctrl+, parity with the Qt menu action.
   const settingsOverlay = buildSettingsOverlay();
