@@ -30,6 +30,10 @@ export function ClearHistory(arg1) {
   return window['go']['uiapp']['App']['ClearHistory'](arg1);
 }
 
+export function ClearRewriteHistory() {
+  return window['go']['uiapp']['App']['ClearRewriteHistory']();
+}
+
 export function Compose(arg1, arg2, arg3) {
   return window['go']['uiapp']['App']['Compose'](arg1, arg2, arg3);
 }

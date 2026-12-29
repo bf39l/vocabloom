@@ -18,6 +18,8 @@ export function CancelTranslate():Promise<void>;
 
 export function ClearHistory(arg1:any):Promise<void>;
 
+export function ClearRewriteHistory():Promise<void>;
+
 export function Compose(arg1:context.Context,arg2:string,arg3:string):Promise<uiapp.ComposeView>;
 
 export function CreateLabel(arg1:string,arg2:any):Promise<number>;

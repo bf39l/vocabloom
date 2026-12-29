@@ -84,6 +84,36 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
   if (themeMode === "system") applyTheme("system");
 });
 
+// ADR-0005 smart-hybrid routing, ported from ui/main_window.route_input: short
+// non-CJK input is word-shaped → dictionary-first; sentence-like or Han-containing
+// input goes to the translation path.
+const HAN_RANGES: Array<[number, number]> = [
+  [0x4e00, 0x9fff],
+  [0x3400, 0x4dbf],
+];
+
+function routeInput(text: string): "lookup" | "translate" {
+  const stripped = text.trim();
+  if (stripped === "") return "lookup";
+  for (const [start, end] of HAN_RANGES) {
+    for (const ch of stripped) {
+      const code = ch.codePointAt(0) ?? 0;
+      if (code >= start && code <= end) return "translate";
+    }
+  }
+  if (/[.,!?;:]/.test(stripped) || stripped.includes("\n")) return "translate";
+  if (stripped.split(/\s+/).length > 3) return "translate";
+  return "lookup";
+}
+
+function hasHan(text: string): boolean {
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) return true;
+  }
+  return false;
+}
+
 // -- tab bar ---------------------------------------------------------------------
 
 const TABS = ["Lookup", "Bookmark", "Compose"] as const;
@@ -156,6 +186,16 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   void refreshAudioRow(r.headword);
 }
 
+function renderTranslateInto(view: TranslateView | null, host: HTMLElement): void {
+  host.textContent = "";
+  if (!view || !view.result) return;
+  const r = view.result;
+  host.appendChild(el("h2", `[${r.status}]`));
+  host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
+  if (r.translation) host.appendChild(el("p", r.translation));
+  if (r.note) host.appendChild(el("p", `Note: ${r.note}`));
+}
+
 function renderTranslate(view: TranslateView | null, error: string | null, host: HTMLElement): void {
   host.textContent = "";
   if (error) {
@@ -225,9 +265,9 @@ function buildLookupPane(): HTMLElement {
     directionSelect.appendChild(opt);
   }
   const submit = el("button", "Search");
-  submit.addEventListener("click", () => void runLookup());
+  submit.addEventListener("click", () => void runSearch());
   input.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter") void runLookup();
+    if ((e as KeyboardEvent).key === "Enter") void runSearch();
   });
   inputRow.appendChild(input);
   inputRow.appendChild(directionSelect);
@@ -236,41 +276,32 @@ function buildLookupPane(): HTMLElement {
   const results = el("div");
   results.id = "dictionary-results";
 
-  async function runLookup(): Promise<void> {
+  // ADR-0005: one input, smart-routed — word-shaped → dictionary with the chosen
+  // direction; sentence-like/Han → translation with script auto-swap (Han-dominant
+  // input against an EN-source pair runs ZH→EN so a CJK paste never mistranslates).
+  async function runSearch(): Promise<void> {
+    const query = input.value.trim();
+    if (query === "") return;
+    const [src, tgt] = directionSelect.value.split("|");
+    if (routeInput(query) === "translate") {
+      lookupStatusSink?.("Translating…");
+      const api = app()?.Translate as ((ctx: unknown, t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
+      if (!api) return renderLookup(null, "Backend not connected — build with wails to enable translation.", results);
+      const [tSrc, tTgt] = hasHan(query) && src === "en" ? ["zh-Hans", "en"] : [src, tgt];
+      try {
+        renderTranslateInto(await api(null, query, tSrc, tTgt), results);
+      } catch (err) {
+        renderLookup(null, String(err), results);
+      }
+      return;
+    }
+    lookupStatusSink?.("Looking up…");
     const api = app()?.Lookup as ((ctx: unknown, q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     try {
-      const [src, tgt] = directionSelect.value.split("|");
-      renderLookup(await api(null, input.value, src, tgt), null, results);
+      renderLookup(await api(null, query, src, tgt), null, results);
     } catch (err) {
       renderLookup(null, String(err), results);
-    }
-  }
-
-  // Translation shares the Lookup tab until smart routing lands (ADR-0005 merge is
-  // behavioural work; chrome parity first).
-  const translateRow = el("div");
-  translateRow.className = "row-flex";
-  const translateInput = el("input") as HTMLInputElement;
-  translateInput.id = "translate-input";
-  translateInput.placeholder = "Translate a sentence…";
-  const translateSubmit = el("button", "Translate");
-  const translateResults = el("div");
-  translateResults.id = "translate-results";
-  translateSubmit.addEventListener("click", () => void runTranslate());
-  translateInput.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter") void runTranslate();
-  });
-  translateRow.appendChild(translateInput);
-  translateRow.appendChild(translateSubmit);
-
-  async function runTranslate(): Promise<void> {
-    const api = app()?.Translate as ((ctx: unknown, t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
-    if (!api) return renderTranslate(null, "Backend not connected — build with wails to enable translation.", translateResults);
-    try {
-      renderTranslate(await api(null, translateInput.value, "en", "zh-Hans"), null, translateResults);
-    } catch (err) {
-      renderTranslate(null, String(err), translateResults);
     }
   }
 
@@ -321,8 +352,6 @@ function buildLookupPane(): HTMLElement {
   page.appendChild(results);
   page.appendChild(actionRow);
   page.appendChild(statusLine);
-  page.appendChild(translateRow);
-  page.appendChild(translateResults);
   page.appendChild(historyToggleWrap);
   page.appendChild(historySection);
   return page;

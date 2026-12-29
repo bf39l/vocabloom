@@ -97,6 +97,16 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); outline
 h3 { color: var(--muted); font-size: 0.85rem; text-transform: none; margin: 14px 0 6px; }
 h2 { font-size: 1.05rem; margin: 8px 0; }
 
+/* Result frame: Qt shows a bordered read-only view even when empty. */
+#dictionary-results {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--base-bg);
+  min-height: 180px;
+  padding: 8px 10px;
+  margin: 4px 0;
+}
+
 /* Muted metadata lines (timestamps, notes). */
 .muted, #bookmark-status, #model-status { color: var(--muted); }
 

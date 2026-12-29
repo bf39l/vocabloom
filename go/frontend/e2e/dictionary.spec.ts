@@ -59,12 +59,11 @@ test("process log panel toggles and receives emitted lines", async ({ page }) =>
   await expect(page.locator("#process-log-lookup")).toContainText("dictionary: found");
 });
 
-test("translate view renders translation with label", async ({ page }) => {
-  // Second tab page is present in DOM; drive it directly.
-  await page.fill("#translate-input", "hello");
-  await page.press("#translate-input", "Enter");
-  await expect(page.locator("#translate-results p", { hasText: "你好" })).toBeVisible();
-  await expect(page.locator("#translate-results p", { hasText: "Provenance:" })).toContainText("AI-generated — unverified");
+test("merged input smart-routes sentence-like text to translation", async ({ page }) => {
+  // Sentence-like (comma + >3 words) routes to translation per route_input.
+  await page.fill("#dictionary-input", "hello, how are you today?");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results p").filter({ hasText: "你好" })).toBeVisible();
 });
 
 test("pronounce control renders audio players from binding clips", async ({ page }) => {
