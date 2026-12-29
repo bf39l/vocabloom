@@ -50,12 +50,13 @@ test("copy button flashes Copied and writes clipboard", async ({ page, context }
 });
 
 test("process log panel toggles and receives emitted lines", async ({ page }) => {
-  const toggle = page.locator("button", { hasText: "Process log" });
-  await expect(page.locator("#process-log")).toBeHidden();
+  // Per-tab panels: the Lookup tab owns dictionary/translate lines.
+  const toggle = page.locator("#dictionary-page button", { hasText: "Process log" });
+  await expect(page.locator("#process-log-lookup")).toBeHidden();
   await toggle.click();
-  await expect(page.locator("#process-log")).toBeVisible();
+  await expect(page.locator("#process-log-lookup")).toBeVisible();
   await page.evaluate(() => window.__emitLog?.("dictionary: found"));
-  await expect(page.locator("#process-log")).toContainText("dictionary: found");
+  await expect(page.locator("#process-log-lookup")).toContainText("dictionary: found");
 });
 
 test("translate view renders translation with label", async ({ page }) => {

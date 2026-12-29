@@ -708,10 +708,17 @@ function openSettings(overlay: HTMLElement): void {
 
 // -- process log ------------------------------------------------------------------------
 
-function buildProcessLog(): { toggle: HTMLElement; panel: HTMLElement } {
+interface ProcessLog {
+  mount(host: HTMLElement): void;
+  append(line: string): void;
+}
+
+// buildProcessLog creates one collapsible capped panel; routing by line prefix keeps
+// each tab's operations in its own panel (parity with the Qt per-tab panels).
+function buildProcessLog(idSuffix: string): ProcessLog {
   let logLines: string[] = [];
   const logPanel = el("pre");
-  logPanel.id = "process-log";
+  logPanel.id = `process-log-${idSuffix}`;
   logPanel.style.display = "none";
   const toggle = el("button", "Process log ▸") as HTMLButtonElement;
   toggle.addEventListener("click", () => {
@@ -719,12 +726,29 @@ function buildProcessLog(): { toggle: HTMLElement; panel: HTMLElement } {
     logPanel.style.display = hidden ? "" : "none";
     toggle.textContent = hidden ? "Process log ▾" : "Process log ▸";
   });
-  window.runtime?.EventsOn("process-log", (payload) => {
-    if (typeof payload !== "string") return;
-    logLines = appendLog(logLines, payload);
-    logPanel.textContent = logLines.join("\n");
-  });
-  return { toggle, panel: logPanel };
+  return {
+    mount(host: HTMLElement): void {
+      host.appendChild(toggle);
+      host.appendChild(logPanel);
+    },
+    append(line: string): void {
+      logLines = appendLog(logLines, line);
+      logPanel.textContent = logLines.join("\n");
+    },
+  };
+}
+
+// routeProcessLog dispatches a tagged line to the panel owning that operation.
+function routeProcessLog(panels: Record<string, ProcessLog>): (line: string) => void {
+  return (line: string) => {
+    for (const [prefix, panel] of Object.entries(panels)) {
+      if (line.startsWith(prefix + ":")) {
+        panel.append(line);
+        return;
+      }
+    }
+    panels.lookup?.append(line); // untagged lines land in the Lookup panel
+  };
 }
 
 // -- main ---------------------------------------------------------------------------------
@@ -759,9 +783,19 @@ function main(): void {
     }
   });
 
-  const log = buildProcessLog();
-  root.appendChild(log.toggle);
-  root.appendChild(log.panel);
+  // Per-tab process logs (parity: Qt embeds one ProcessLogPanel per tab).
+  const lookupLog = buildProcessLog("lookup");
+  const composeLog = buildProcessLog("compose");
+  const bookmarkLog = buildProcessLog("bookmark");
+  const settingsLog = buildProcessLog("settings");
+  lookupLog.mount(panes.Lookup);
+  composeLog.mount(panes.Compose);
+  bookmarkLog.mount(panes.Bookmark);
+  settingsLog.mount(document.getElementById("settings-page") ?? root);
+  const route = routeProcessLog({ dictionary: lookupLog, translate: lookupLog, compose: composeLog, bookmark: bookmarkLog, model: settingsLog });
+  window.runtime?.EventsOn("process-log", (payload) => {
+    if (typeof payload === "string") route(payload);
+  });
 
   showTab(panes, "Lookup");
   void loadTheme();

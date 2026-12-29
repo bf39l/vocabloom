@@ -267,6 +267,7 @@ func (a *App) AddFavourite(headword string, language domain.Language, sourceEntr
 	if a.Favs == nil || headword == "" {
 		return nil // honest no-op until storage is wired or input invalid
 	}
+	a.logLine("bookmark: saved " + headword)
 	return a.Favs.UpsertFavourite(headword, language, sourceEntryID, note, labelID, resultSnapshot)
 }
 
@@ -275,6 +276,7 @@ func (a *App) RemoveFavourite(headword string, language domain.Language) error {
 	if a.Favs == nil {
 		return nil
 	}
+	a.logLine("bookmark: removed " + headword)
 	return a.Favs.RemoveFavourite(headword, language)
 }
 
@@ -299,6 +301,7 @@ func (a *App) CreateLabel(name string, parentID *int) (int, error) {
 	if a.Favs == nil || name == "" {
 		return 0, nil
 	}
+	a.logLine("bookmark: label " + name)
 	return a.Favs.CreateLabel(name, parentID)
 }
 
