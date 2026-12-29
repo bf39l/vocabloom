@@ -44,9 +44,14 @@ func main() {
 	// The SQLite store satisfies the §12 ports directly (history + three caches +
 	// rewrite recorder); provider stays nil until model configuration lands — the
 	// coordinators degrade honestly to NOT_FOUND with a caveat in that state.
+	// Pronunciation coordinator with no fetcher yet: honest empty until the
+	// Wiktionary audio adapter lands; consent policy gates it identically.
+	audioCoord := app.NewPronunciationCoordinator(nil, store, nil, paths.AudioDir())
+
 	bindings := &uiapp.App{
 		Store:        store,
 		Favs:         store,
+		Audio:        audioCoord,
 		LookupCoord:  app.NewLookupCoordinator(repo, nil, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
 		TranslateCo:  app.NewTranslationCoordinator(nil, prompts.Engine{}, store, store, cacheCtx),
 		ComposeCoord: app.NewComposeCoordinator(nil, prompts.Engine{}, store, store, cacheCtx),

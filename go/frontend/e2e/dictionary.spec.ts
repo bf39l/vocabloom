@@ -63,3 +63,17 @@ test("translate view renders translation with label", async ({ page }) => {
   await expect(page.locator("#translate-results p", { hasText: "你好" })).toBeVisible();
   await expect(page.locator("#translate-results p", { hasText: "Provenance:" })).toContainText("AI-generated — unverified");
 });
+
+test("pronounce control renders audio players from binding clips", async ({ page }) => {
+  // Extend the stub with the audio surface for this flow only.
+  await page.evaluate(() => {
+    const app = window.go!.main!.App as Record<string, unknown>;
+    app.Pronunciations = async () => [{ variant: "us", ext: ".ogg" }];
+    app.AudioDataURL = async () => "data:audio/ogg;base64,b2dn";
+  });
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await page.waitForSelector("#dictionary-results button");
+  await page.click("#dictionary-results button:has-text('Pronounce')");
+  await expect(page.locator("#audio-clips audio")).toHaveCount(1);
+});

@@ -71,6 +71,33 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
     navigator.clipboard?.writeText(copyText(r.headword, r.status, senseLines, view.provenance_label)).catch(() => {});
   });
   host.appendChild(copy);
+
+  // Pronunciation clips (ADR-0007): cache-first via the binding; honest empty when
+  // unwired or consent-gated off. Clips play from data: URIs so user-data files
+  // outside the embedded asset tree still work.
+  const pronounce = el("button", "Pronounce") as HTMLButtonElement;
+  const audioHost = el("div");
+  audioHost.id = "audio-clips";
+  pronounce.addEventListener("click", () => {
+    void (async () => {
+      const listApi = app()?.Pronunciations as ((ctx: unknown, h: string, l: string) => Promise<Array<{ variant: string; ext: string }>>) | undefined;
+      const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
+      if (!listApi || !urlApi) return;
+      audioHost.textContent = "";
+      const clips = await listApi(null, r.headword, "en");
+      for (const clip of clips) {
+        const url = await urlApi(clip);
+        if (url === "") continue;
+        const player = el("audio") as HTMLAudioElement;
+        player.controls = true;
+        player.src = url;
+        player.title = `${r.headword} (${clip.variant})`;
+        audioHost.appendChild(player);
+      }
+    })();
+  });
+  host.appendChild(pronounce);
+  host.appendChild(audioHost);
 }
 
 function renderTranslate(view: TranslateView | null, error: string | null, host: HTMLElement): void {

@@ -6,7 +6,10 @@ package uiapp
 
 import (
 	"context"
+	"encoding/base64"
+	"os"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/bf39l/vocabloom/go/internal/app"
@@ -15,8 +18,9 @@ import (
 
 // App is the bound service surface exposed to the frontend.
 type App struct {
-	Store        HistoryStore   // nil until the composition root wires storage
-	Favs         FavouriteStore // nil until the composition root wires storage
+	Store        HistoryStore     // nil until the composition root wires storage
+	Audio        AudioCoordinator // nil until the composition root wires audio
+	Favs         FavouriteStore   // nil until the composition root wires storage
 	LookupCoord  *app.LookupCoordinator
 	TranslateCo  *app.TranslationCoordinator
 	ComposeCoord *app.ComposeCoordinator
@@ -276,6 +280,51 @@ func (a *App) DeleteLabel(id int) error {
 		return nil
 	}
 	return a.Favs.DeleteLabel(id)
+}
+
+// PronunciationStore is the slice of storage the audio surface needs.
+type PronunciationStore interface {
+	ListAudioVariants(headword string, language domain.Language) ([]string, error)
+	GetAudioClip(headword string, language domain.Language, variant string) (*domain.AudioClip, bool, error)
+	SaveAudioClip(clip domain.AudioClip) error
+}
+
+// AudioCoordinator is the slice of the pronunciation service the binding needs.
+type AudioCoordinator interface {
+	Pronunciations(ctx context.Context, headword string, language domain.Language) ([]domain.AudioClip, error)
+}
+
+// Pronunciations returns cached/downloaded clips for a headword (honest empty when
+// unwired or consent-gated off).
+func (a *App) Pronunciations(ctx context.Context, headword string, language domain.Language) ([]domain.AudioClip, error) {
+	if a.Audio == nil || headword == "" {
+		return nil, nil
+	}
+	return a.Audio.Pronunciations(ctx, headword, language)
+}
+
+// AudioDataURL reads a clip file into a data: URI so the frontend <audio> element
+// can play user-data files that are not part of the embedded asset tree.
+func (a *App) AudioDataURL(clip domain.AudioClip) (string, error) {
+	if clip.LocalPath == nil || *clip.LocalPath == "" {
+		return "", nil
+	}
+	data, err := os.ReadFile(*clip.LocalPath) //nolint:gosec // path derived from the store's own convention
+	if err != nil {
+		return "", err
+	}
+	ext := clip.Ext
+	if ext == "" {
+		ext = ".ogg"
+	}
+	mime := "audio/ogg"
+	switch strings.ToLower(ext) {
+	case ".mp3":
+		mime = "audio/mpeg"
+	case ".wav":
+		mime = "audio/wav"
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
 // ComposeView is the presentation DTO for one compose (rewrite) result.

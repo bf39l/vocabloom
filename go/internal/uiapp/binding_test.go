@@ -2,7 +2,9 @@ package uiapp
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -287,3 +289,34 @@ func TestFavouritesBindingsAgainstRealStore(t *testing.T) {
 }
 
 func strPtrLocal(s string) *string { return &s }
+
+func TestAudioBindingsDataURLAndHonestEmpty(t *testing.T) {
+	dir := t.TempDir()
+	clipPath := filepath.Join(dir, "run-en-us.ogg")
+	if err := os.WriteFile(clipPath, []byte("ogg-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	got, err := a.Pronunciations(context.Background(), "run", domain.EN)
+	if err != nil || len(got) != 0 {
+		t.Errorf("unwired audio must be honest empty: %v %+v", err, got)
+	}
+
+	url, err := a.AudioDataURL(domain.AudioClip{Ext: ".ogg", LocalPath: &clipPath})
+	if err != nil {
+		t.Fatalf("data url: %v", err)
+	}
+	if !strings.HasPrefix(url, "data:audio/ogg;base64,") {
+		t.Errorf("mime prefix wrong: %q", url[:30])
+	}
+	decoded, derr := base64.StdEncoding.DecodeString(strings.TrimPrefix(url, "data:audio/ogg;base64,"))
+	if derr != nil || string(decoded) != "ogg-bytes" {
+		t.Errorf("round trip wrong: %v", derr)
+	}
+
+	// Missing file degrades to an error the frontend can surface honestly.
+	missing := filepath.Join(dir, "absent.ogg")
+	if _, err := a.AudioDataURL(domain.AudioClip{Ext: ".ogg", LocalPath: &missing}); err == nil {
+		t.Error("missing clip file must raise, never fabricate audio")
+	}
+}
