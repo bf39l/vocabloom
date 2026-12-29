@@ -13,6 +13,9 @@ var (
 	// ErrInvalidModelOutput marks model JSON that fails schema validation; the
 	// payload is never presented as a result.
 	ErrInvalidModelOutput = errors.New("invalid model output")
+	// ErrCredentialsStore marks an unreadable/corrupt credential store; the app
+	// must surface it instead of silently discarding user credentials (ADR-0001).
+	ErrCredentialsStore = errors.New("credentials store error")
 	// ErrModelDownload marks network/IO/cancellation failures while fetching a
 	// pinned artifact (§10); partial files are always cleaned up.
 	ErrModelDownload = errors.New("model download failed")
@@ -47,3 +50,9 @@ type ModelVerificationError struct{ Msg string }
 
 func (e *ModelVerificationError) Error() string        { return e.Msg }
 func (e *ModelVerificationError) Is(target error) bool { return target == ErrModelVerification }
+
+// CredentialsStoreError carries the runtime's message for credential-store failures.
+type CredentialsStoreError struct{ Msg string }
+
+func (e *CredentialsStoreError) Error() string        { return e.Msg }
+func (e *CredentialsStoreError) Is(target error) bool { return target == ErrCredentialsStore }
