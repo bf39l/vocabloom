@@ -18,6 +18,7 @@ import (
 	menukeys "github.com/wailsapp/wails/v2/pkg/menu/keys"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/bf39l/vocabloom/go/internal/adapters/lexicon"
@@ -196,6 +197,12 @@ func main() {
 		AssetServer: &assetserver.Options{Assets: assets},
 		Bind:        []interface{}{bindings},
 		Menu:        appMenu,
+		// Wails only marks the macOS zoom/fullscreen traffic-light button as
+		// enabled when Mac options is non-nil (window.go gates zoomable inside
+		// `if frontendOptions.Mac != nil`); with nil Mac it disables the green
+		// button, so the window appeared to lack full-screen mode. Pass empty
+		// defaults to keep the standard green button + Window→Full Screen.
+		Mac: &mac.Options{},
 		OnStartup: func(ctx context.Context) {
 			startupCtx = ctx
 			bindings.SetEmitter(func(line string) {
