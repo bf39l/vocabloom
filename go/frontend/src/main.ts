@@ -1698,8 +1698,13 @@ function buildProcessLog(idSuffix: string): ProcessLog {
       host.appendChild(logPanel);
     },
     append(line: string): void {
+      // Human-readable timestamp prefix on every line (Python ProcessLogPanel
+      // parity: "%H:%M:%S · message").
+      const now = new Date();
+      const pad = (n: number): string => String(n).padStart(2, "0");
+      const stamp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} · `;
       const before = logLines.length;
-      logLines = appendLog(logLines, line);
+      logLines = appendLog(logLines, stamp + line);
       // Incremental append keeps an in-progress selection alive; only a trim
       // (rebuild) replaces the whole text node.
       if (logLines.length > before && before !== 0) {
