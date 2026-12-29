@@ -12,7 +12,9 @@ jobs:
     # queue time, not signal. Platform glue stays covered by the per-OS release
     # builds and local Mac testing. Job name kept byte-identical to the ruleset's
     # required context ("ubuntu-latest / py3.15").
-    name: ubuntu-latest / py3.15
+    # Descriptive check name (user request 2026-12-29); ruleset 30686551's
+    # required context is kept in sync with this string.
+    name: CI (lint, typecheck, pytest)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
