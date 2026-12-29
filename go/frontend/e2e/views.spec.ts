@@ -96,6 +96,22 @@ test("settings view stages theme changes until Save and reports status", async (
   await expect(page.locator("#theme-select")).toHaveValue("light");
 });
 
+test("Escape cancels Settings like the Cancel button", async ({ page }) => {
+  await openSettings(page);
+  await page.selectOption("#theme-select", "light");
+  await expect(page.locator("#settings-status")).toContainText("Unsaved changes");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings-overlay")).toBeHidden();
+  await expect(page.locator("#app-toast")).toContainText("Settings changes discarded");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme")).toBe(false);
+  await openSettings(page);
+  await expect(page.locator("#theme-select")).toHaveValue("dark");
+  // Escape when clean just closes the dialog.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings-overlay")).toBeHidden();
+});
+
 test("settings close is a cross button and discards unsaved edits", async ({ page }) => {
   await openSettings(page);
   await expect(page.locator("#settings-close")).toHaveText("✕");

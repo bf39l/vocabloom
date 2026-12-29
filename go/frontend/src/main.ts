@@ -2055,22 +2055,27 @@ function buildSettingsOverlay(): HTMLElement {
     })();
   });
 
-  cancelBtn.addEventListener("click", () => {
-    if (!savedForm) return;
-    applyForm(savedForm);
-    keyInput.value = "";
-    overlay.style.display = "none";
-    showToast("Settings changes discarded");
-  });
-
-  closeBtn.addEventListener("click", () => {
+  const cancelSettings = (alwaysIndicate: boolean): void => {
     const discarding = savedForm !== null && isDirty();
     if (discarding && savedForm) {
       applyForm(savedForm);
       keyInput.value = "";
     }
     overlay.style.display = "none";
-    if (discarding) showToast("Settings changes discarded");
+    if (discarding || alwaysIndicate) showToast("Settings changes discarded");
+  };
+
+  cancelBtn.addEventListener("click", () => cancelSettings(true));
+
+  closeBtn.addEventListener("click", () => cancelSettings(false));
+
+  // Escape cancels Settings like the Cancel button (revert + close + toast when dirty).
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && overlay.style.display !== "none") {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelSettings(false);
+    }
   });
 
   settingsReload = () => {
