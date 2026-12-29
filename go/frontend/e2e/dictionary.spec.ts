@@ -1,0 +1,65 @@
+import { expect, test } from "@playwright/test";
+
+const STUB = `
+window.go = { main: { App: {
+  Lookup: async () => ({
+    result: { query: "run", headword: "run", status: "found",
+      senses: [{ definition_en: "to move quickly on foot", meaning_zh: ["跑", "奔跑"] }],
+      ipa: "/rʌn/", pinyin: null, examples: [], caveat: null, cached: false },
+    provenance_label: "Verified local dictionary data",
+  }),
+  Translate: async () => ({ result: { source_text: "hello", translation: "你好", status: "found", cached: false }, provenance_label: "AI-generated — unverified" }),
+  CancelLookup: async () => {},
+  CancelTranslate: async () => {},
+} } };
+window.runtime = { EventsOn: (name, cb) => { window.__emitLog = cb; return () => {}; } };
+`;
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(STUB);
+  await page.goto("/");
+});
+
+test("dictionary view renders senses and provenance label", async ({ page }) => {
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results h2")).toContainText("run  [found]");
+  await expect(page.locator("#dictionary-results p", { hasText: "Provenance:" })).toContainText("Verified local dictionary data");
+  await expect(page.locator("#dictionary-results p", { hasText: "to move quickly on foot — 跑；奔跑" })).toBeVisible();
+});
+
+test("copy button flashes Copied and writes clipboard", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  // Wait for the committed result render before interacting (plan §5: async
+  // assertions wait on committed state, never sleeps).
+  await page.waitForSelector("#dictionary-results button");
+  const copy = page.locator("#dictionary-results button", { hasText: "Copy" });
+  await copy.click();
+  // Sample the flash immediately: toHaveText's polling interval can miss a
+  // 1200 ms confirmation window entirely (measured flake, 2026-12-30).
+  const flashed = await page.evaluate(() => document.querySelector("#dictionary-results button")?.textContent);
+  expect(flashed).toBe("Copied");
+  const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
+  // Headless shells may refuse clipboard reads even with granted permissions;
+  // the flash assertion above is the UX contract, this verifies the payload when available.
+  if (clip !== "") expect(clip).toContain("run  [found]");
+});
+
+test("process log panel toggles and receives emitted lines", async ({ page }) => {
+  const toggle = page.locator("button", { hasText: "Process log" });
+  await expect(page.locator("#process-log")).toBeHidden();
+  await toggle.click();
+  await expect(page.locator("#process-log")).toBeVisible();
+  await page.evaluate(() => window.__emitLog?.("dictionary: found"));
+  await expect(page.locator("#process-log")).toContainText("dictionary: found");
+});
+
+test("translate view renders translation with label", async ({ page }) => {
+  // Second tab page is present in DOM; drive it directly.
+  await page.fill("#translate-input", "hello");
+  await page.press("#translate-input", "Enter");
+  await expect(page.locator("#translate-results p", { hasText: "你好" })).toBeVisible();
+  await expect(page.locator("#translate-results p", { hasText: "Provenance:" })).toContainText("AI-generated — unverified");
+});

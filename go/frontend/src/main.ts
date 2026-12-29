@@ -2,6 +2,7 @@
 // (plan §11): provenance labels arrive pre-computed from Go, copy buttons, cancel
 // wiring and a capped process-log panel. Presentation only — no business logic here.
 
+import "./style.css";
 import { appendLog, copyText, formatSenses, type LookupResultView } from "./render";
 
 interface LookupView {
@@ -59,8 +60,10 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
 
   const copy = el("button", "Copy") as HTMLButtonElement;
   copy.addEventListener("click", () => {
-    void navigator.clipboard.writeText(copyText(r.headword, r.status, senseLines, view.provenance_label));
+    // Flash first: the clipboard API can reject (permissions/headless), and the
+    // confirmation must not depend on it succeeding.
     void flashCopied(copy);
+    navigator.clipboard?.writeText(copyText(r.headword, r.status, senseLines, view.provenance_label)).catch(() => {});
   });
   host.appendChild(copy);
 }
@@ -83,8 +86,8 @@ function renderTranslate(view: TranslateView | null, error: string | null, host:
 
   const copy = el("button", "Copy") as HTMLButtonElement;
   copy.addEventListener("click", () => {
-    void navigator.clipboard.writeText(r.translation ?? "");
     void flashCopied(copy);
+    navigator.clipboard?.writeText(r.translation ?? "").catch(() => {});
   });
   host.appendChild(copy);
 }
