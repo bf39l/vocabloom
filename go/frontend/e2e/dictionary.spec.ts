@@ -9,6 +9,8 @@ window.go = { main: { App: {
     provenance_label: "Verified local dictionary data",
   }),
   Translate: async () => ({ result: { source_text: "hello", translation: "你好", status: "found", cached: false }, provenance_label: "AI-generated — unverified" }),
+  Pronunciations: async () => [{ variant: "us", ext: ".ogg" }],
+  AudioDataURL: async () => "data:audio/ogg;base64,b2dn",
   CancelLookup: async () => {},
   CancelTranslate: async () => {},
 } } };
@@ -65,15 +67,11 @@ test("translate view renders translation with label", async ({ page }) => {
 });
 
 test("pronounce control renders audio players from binding clips", async ({ page }) => {
-  // Extend the stub with the audio surface for this flow only.
-  await page.evaluate(() => {
-    const app = window.go!.main!.App as Record<string, unknown>;
-    app.Pronunciations = async () => [{ variant: "us", ext: ".ogg" }];
-    app.AudioDataURL = async () => "data:audio/ogg;base64,b2dn";
-  });
   await page.fill("#dictionary-input", "run");
   await page.press("#dictionary-input", "Enter");
   await page.waitForSelector("#dictionary-results button");
-  await page.click("#dictionary-results button:has-text('Pronounce')");
-  await expect(page.locator("#audio-clips audio")).toHaveCount(1);
+  // UK/US playback buttons appear once clips resolve for the headword (ADR-0007).
+  await expect(page.locator("#audio-clips button", { hasText: "▶ US" })).toBeVisible();
+  const src = await page.evaluate(() => document.getElementById("audio-us")?.getAttribute("src"));
+  expect(src).toContain("data:audio/ogg;base64,");
 });

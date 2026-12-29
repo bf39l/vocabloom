@@ -102,6 +102,7 @@ function showTab(panes: Record<TabName, HTMLElement>, tab: TabName): void {
 // -- Lookup pane ------------------------------------------------------------------
 
 let lookupHeadwordSink: ((headword: string, lang: string) => void) | null = null;
+let lookupStatusSink: ((text: string) => void) | null = null;
 
 function renderLookup(view: LookupView | null, error: string | null, host: HTMLElement): void {
   host.textContent = "";
@@ -115,6 +116,8 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   }
   const r = view.result;
   lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
+  lookupStatusSink?.(view.provenance_label);
+  void refreshAudioRow(r.headword);
   host.appendChild(el("h2", `${r.headword}  [${r.status}]`));
   host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));
@@ -133,31 +136,11 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   });
   host.appendChild(copy);
 
-  // Pronunciation clips (ADR-0007): cache-first via the binding; honest empty when
-  // unwired or consent-gated off. Clips play from data: URIs so user-data files
-  // outside the embedded asset tree still work.
-  const pronounce = el("button", "Pronounce") as HTMLButtonElement;
+  // Pronunciation clips (ADR-0007): UK/US playback buttons live in the action row,
+  // hidden until clips arrive for the current headword. Clips play from data: URIs
+  // so user-data files outside the embedded asset tree still work.
   const audioHost = el("div");
   audioHost.id = "audio-clips";
-  pronounce.addEventListener("click", () => {
-    void (async () => {
-      const listApi = app()?.Pronunciations as ((ctx: unknown, h: string, l: string) => Promise<Array<{ variant: string; ext: string }>>) | undefined;
-      const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
-      if (!listApi || !urlApi) return;
-      audioHost.textContent = "";
-      const clips = await listApi(null, r.headword, "en");
-      for (const clip of clips) {
-        const url = await urlApi(clip);
-        if (url === "") continue;
-        const player = el("audio") as HTMLAudioElement;
-        player.controls = true;
-        player.src = url;
-        player.title = `${r.headword} (${clip.variant})`;
-        audioHost.appendChild(player);
-      }
-    })();
-  });
-  host.appendChild(pronounce);
   host.appendChild(audioHost);
 }
 
@@ -183,6 +166,33 @@ function renderTranslate(view: TranslateView | null, error: string | null, host:
     navigator.clipboard?.writeText(r.translation ?? "").catch(() => {});
   });
   host.appendChild(copy);
+}
+
+async function refreshAudioRow(headword: string): Promise<void> {
+  const host = document.getElementById("audio-clips");
+  if (!host) return;
+  host.textContent = "";
+  const listApi = app()?.Pronunciations as ((ctx: unknown, h: string, l: string) => Promise<Array<{ variant: string; ext: string }>>) | undefined;
+  const urlApi = app()?.AudioDataURL as ((clip: unknown) => Promise<string>) | undefined;
+  if (!listApi || !urlApi) return;
+  const clips = await listApi(null, headword, "en");
+  for (const clip of clips) {
+    const url = await urlApi(clip);
+    if (url === "") continue;
+    const button = el("button", `▶ ${clip.variant.toUpperCase()}`) as HTMLButtonElement;
+    button.title = `${headword} (${clip.variant})`;
+    button.addEventListener("click", () => {
+      const player = document.getElementById(`audio-${clip.variant}`) as HTMLAudioElement | null;
+      if (player) void player.play();
+    });
+    host.appendChild(button);
+    const audio = el("audio") as HTMLAudioElement;
+    audio.id = `audio-${clip.variant}`;
+    audio.src = url;
+    audio.preload = "auto";
+    audio.style.display = "none";
+    host.appendChild(audio);
+  }
 }
 
 function buildLookupPane(): HTMLElement {
@@ -250,6 +260,12 @@ function buildLookupPane(): HTMLElement {
     }
   }
 
+  const statusLine = el("p");
+  statusLine.id = "lookup-status";
+  lookupStatusSink = (text) => {
+    statusLine.textContent = text;
+  };
+
   // Action row parity: Copy lives with the result; ☆ Bookmark and Cancel sit here.
   const actionRow = el("div");
   const bookmarkBtn = el("button", "☆ Bookmark") as HTMLButtonElement;
@@ -290,6 +306,7 @@ function buildLookupPane(): HTMLElement {
   page.appendChild(inputRow);
   page.appendChild(results);
   page.appendChild(actionRow);
+  page.appendChild(statusLine);
   page.appendChild(translateRow);
   page.appendChild(translateResults);
   page.appendChild(historyToggleWrap);
