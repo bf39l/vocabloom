@@ -39,7 +39,11 @@ var assets embed.FS
 
 func main() {
 	paths := app.DefaultAppPaths()
-	repo := lexicon.NewRepository(app.ResolveLexiconPath("", &paths, ""))
+	lexiconPath := app.ResolveLexiconPath("", &paths, "")
+	// Startup diagnostic: the resolved pack path is the first thing to check when
+	// lookups misbehave in a packaged/dev bundle (cwd differs under `open`).
+	log.Printf("startup: lexicon=%q devRepoRoot=%q", lexiconPath, app.DevRepoRoot())
+	repo := lexicon.NewRepository(lexiconPath)
 
 	store, err := sqlite.NewAppStateRepository(paths.AppSQLite())
 	if err != nil {

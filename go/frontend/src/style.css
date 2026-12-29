@@ -80,7 +80,7 @@ textarea { font-family: inherit; }
 
 /* Expandable regions render as bordered panes with limited height: the process
    log caps at 120px (Qt maximumHeight parity), history list scrolls in its pane. */
-[id^="process-log"] { max-height: 120px; overflow-y: auto; }
+[id^="process-log"] { min-height: 64px; max-height: 120px; overflow-y: auto; }
 #history-list, #bookmark-tree {
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -88,6 +88,8 @@ textarea { font-family: inherit; }
   padding: 4px;
 }
 #history-list { max-height: 220px; overflow-y: auto; }
+/* Compact rows like Qt list items — default <p> margins made them airy. */
+#history-list p { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
 #bookmark-tree { max-height: 320px; overflow-y: auto; }
 .tree-row { padding: 2px 6px; border-radius: 4px; cursor: pointer; }
 .tree-row.selected { background: var(--accent); color: #ffffff; }

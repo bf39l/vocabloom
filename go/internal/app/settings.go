@@ -158,8 +158,23 @@ func DevRepoRoot() string {
 		return "."
 	}
 	dir := filepath.Dir(exe)
-	for i := 0; i < 6; i++ {
-		if isFile(filepath.Join(dir, "pyproject.toml")) || isFile(filepath.Join(dir, "go.mod")) {
+	// Pass 1: repo-root marker. data/ (lexical pack) and tools/ (sidecar binary)
+	// live at the checkout root; go.mod sits one level below inside go/, so a
+	// single-marker walk would stop at the module dir and miss the pack.
+	for i := 0; i < 8; i++ {
+		if isFile(filepath.Join(dir, "pyproject.toml")) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	// Pass 2: go module root fallback (Go-only checkouts).
+	dir = filepath.Dir(exe)
+	for i := 0; i < 8; i++ {
+		if isFile(filepath.Join(dir, "go.mod")) {
 			return dir
 		}
 		parent := filepath.Dir(dir)

@@ -307,7 +307,8 @@ function buildLookupPane(): HTMLElement {
     lifecycleLog?.(`dictionary: Submitted lookup '${query}'`);
     const [src, tgt] = directionSelect.value.split("|");
     if (routeInput(query) === "translate") {
-      lookupStatusSink?.("Translating…");
+      results.textContent = "";
+      results.appendChild(el("p", "Translating…")); // progress lives in the result frame
       const api = app()?.Translate as ((ctx: unknown, t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
       if (!api) return renderLookup(null, "Backend not connected — build with wails to enable translation.", results);
       const [tSrc, tTgt] = hasHan(query) && src === "en" ? ["zh-Hans", "en"] : [src, tgt];
@@ -318,7 +319,8 @@ function buildLookupPane(): HTMLElement {
       }
       return;
     }
-    lookupStatusSink?.("Looking up…");
+    results.textContent = "";
+    results.appendChild(el("p", "Looking up…")); // progress lives in the result frame
     const api = app()?.Lookup as ((ctx: unknown, q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     try {
