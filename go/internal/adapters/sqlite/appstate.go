@@ -517,6 +517,19 @@ func (r *AppStateRepository) CreateLabel(name string, parentID *int) (int, error
 	return int(id), nil
 }
 
+// RenameLabel updates one label's name (parity: the Bookmark tab's Rename action).
+func (r *AppStateRepository) RenameLabel(id int, name string) error {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return fmt.Errorf("rename label %d: empty name", id)
+	}
+	_, err := r.db.Exec("UPDATE favourite_labels SET name = ? WHERE id = ?", clean, id)
+	if err != nil {
+		return fmt.Errorf("rename label %d: %w", id, err)
+	}
+	return nil
+}
+
 // DeleteLabel removes a label and its whole subtree (children re-parent to NULL
 // via ON DELETE SET NULL on parent_id; favourites in the subtree are deleted).
 func (r *AppStateRepository) DeleteLabel(id int) error {

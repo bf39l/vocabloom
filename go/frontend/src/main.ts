@@ -429,50 +429,122 @@ function buildHistorySection(): HTMLElement {
 
 // -- Bookmark pane ------------------------------------------------------------------
 
+interface FavLabel {
+  id: number;
+  name: string;
+  parent_id?: number | null;
+}
+
+interface FavItem {
+  id: number;
+  headword: string;
+  language: string;
+  label_id?: number | null;
+}
+
 function buildBookmarkPane(): HTMLElement {
   const page = el("div");
   page.id = "favourites-page";
-  const labelName = el("input") as HTMLInputElement;
-  labelName.id = "label-name";
-  labelName.placeholder = "New label name…";
-  const createLabel = el("button", "Create label");
-  const list = el("div");
-  list.id = "favourites-list";
+
+  // Qt parity: nested label tree with selection-driven Rename/Delete/Remove.
+  const tree = el("div");
+  tree.id = "bookmark-tree";
+  let selectedLabelId: number | null = null;
+  let selectedItem: FavItem | null = null;
 
   async function reload(): Promise<void> {
-    const api = app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_path?: string[] }>>) | undefined;
-    if (!api) return;
-    const rows = await api();
-    list.textContent = "";
-    for (const row of rows) {
-      const path = (row.label_path ?? []).join(" / ");
-      const line = el("p", `${row.headword} [${row.language}]${path ? " — " + path : ""}`);
-      const del = el("button", "Remove") as HTMLButtonElement;
-      del.addEventListener("click", () => void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(row.headword, row.language));
-      line.appendChild(del);
-      list.appendChild(line);
+    const labelsApi = app()?.ListLabels as (() => Promise<FavLabel[]>) | undefined;
+    const itemsApi = app()?.ListFavourites as (() => Promise<FavItem[]>) | undefined;
+    if (!labelsApi || !itemsApi) return;
+    const [labels, items] = await Promise.all([labelsApi(), itemsApi()]);
+    tree.textContent = "";
+
+    const byParent = new Map<number | null, FavLabel[]>();
+    for (const l of labels) {
+      const key = l.parent_id ?? null;
+      byParent.set(key, [...(byParent.get(key) ?? []), l]);
     }
+    const itemsByLabel = new Map<number | null, FavItem[]>();
+    for (const it of items) {
+      const key = it.label_id ?? null;
+      itemsByLabel.set(key, [...(itemsByLabel.get(key) ?? []), it]);
+    }
+
+    function select(row: HTMLElement, apply: () => void): void {
+      for (const child of Array.from(tree.children)) child.classList.remove("selected");
+      row.classList.add("selected");
+      apply();
+    }
+    function renderItem(item: FavItem, depth: number): void {
+      const row = el("div");
+      row.className = "tree-row item";
+      row.style.paddingLeft = `${depth * 16}px`;
+      row.textContent = `${item.headword} [${item.language}]`;
+      row.addEventListener("click", () => select(row, () => { selectedItem = item; selectedLabelId = null; }));
+      tree.appendChild(row);
+    }
+    function renderLabel(label: FavLabel, depth: number): void {
+      const row = el("div");
+      row.className = "tree-row";
+      row.style.paddingLeft = `${depth * 16}px`;
+      row.textContent = label.name;
+      row.addEventListener("click", () => select(row, () => { selectedLabelId = label.id; selectedItem = null; }));
+      tree.appendChild(row);
+      for (const it of itemsByLabel.get(label.id) ?? []) renderItem(it, depth + 1);
+      for (const child of byParent.get(label.id) ?? []) renderLabel(child, depth + 1);
+    }
+
+    // Unlabelled favourites sit at the root, like Qt's tree.
+    for (const it of itemsByLabel.get(null) ?? []) renderItem(it, 0);
+    for (const root of byParent.get(null) ?? []) renderLabel(root, 0);
   }
 
-  createLabel.addEventListener("click", () => {
-    const name = labelName.value.trim();
-    if (name === "") return;
-    void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, null);
-    labelName.value = "";
+  const buttonRow = el("div");
+  buttonRow.className = "row-flex";
+  const newLabelBtn = el("button", "New label…") as HTMLButtonElement;
+  const renameBtn = el("button", "Rename") as HTMLButtonElement;
+  const deleteLabelBtn = el("button", "Delete") as HTMLButtonElement;
+  const removeItemBtn = el("button", "Remove") as HTMLButtonElement;
+
+  newLabelBtn.addEventListener("click", () => {
+    const name = window.prompt("New label name…");
+    if (name === null || name.trim() === "") return;
+    void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name.trim(), null).then(() => void reload());
+  });
+  renameBtn.addEventListener("click", () => {
+    if (selectedLabelId === null) return;
+    const name = window.prompt("Rename label…");
+    if (name === null || name.trim() === "") return;
+    void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name.trim()).then(() => void reload());
+  });
+  deleteLabelBtn.addEventListener("click", () => {
+    if (selectedLabelId === null || !window.confirm("Delete this label and its favourites?")) return;
+    void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(selectedLabelId).then(() => {
+      selectedLabelId = null;
+      void reload();
+    });
+  });
+  removeItemBtn.addEventListener("click", () => {
+    if (selectedItem === null) return;
+    void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(selectedItem.headword, selectedItem.language).then(() => {
+      selectedItem = null;
+      void reload();
+    });
   });
 
-  // Anki bookmarks section: native dialogs choose paths; the bindings do the IO.
-  const formatSelect = el("select") as HTMLSelectElement;
-  formatSelect.id = "bookmark-format";
-  for (const [value, label] of [["text", "Anki notes (.txt)"], ["json", "JSON"], ["csv", "CSV"]]) {
-    const opt = el("option", label) as HTMLOptionElement;
-    opt.value = value;
-    formatSelect.appendChild(opt);
-  }
-  const exportBtn = el("button", "Export bookmarks");
-  const importBtn = el("button", "Import bookmarks");
-  const bookmarkStatus = el("p");
-  bookmarkStatus.id = "bookmark-status";
+  buttonRow.appendChild(newLabelBtn);
+  buttonRow.appendChild(renameBtn);
+  buttonRow.appendChild(deleteLabelBtn);
+  buttonRow.appendChild(removeItemBtn);
+
+  // Anki interchange: the file extension picks the format (Qt tooltip parity).
+  const exportBtn = el("button", "Export") as HTMLButtonElement;
+  exportBtn.title =
+    "Save bookmarks as Anki-compatible plain text (tab-separated headword, note and deck path with :: separators — re-importable via Import), or JSON / CSV. The file extension picks the format.";
+  const importBtn = el("button", "Import") as HTMLButtonElement;
+  importBtn.title = "Load bookmarks from an Anki-compatible plain-text notes file (tab-separated headword, note and deck path).";
+  const status = el("p");
+  status.id = "bookmark-status";
 
   exportBtn.addEventListener("click", () => {
     void (async () => {
@@ -482,8 +554,9 @@ function buildBookmarkPane(): HTMLElement {
       if (path === "") return; // user cancelled
       const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
       if (!api) return;
-      await api(formatSelect.value, path);
-      bookmarkStatus.textContent = `Exported to ${path}`;
+      const format = path.endsWith(".json") ? "json" : path.endsWith(".csv") ? "csv" : "text";
+      await api(format, path);
+      status.textContent = `Exported to ${path}`;
     })();
   });
 
@@ -497,21 +570,19 @@ function buildBookmarkPane(): HTMLElement {
       if (!api) return;
       try {
         const result = await api(path);
-        bookmarkStatus.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
+        status.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
       } catch (err) {
-        bookmarkStatus.textContent = String(err);
+        status.textContent = String(err);
       }
     })();
   });
 
-  page.appendChild(labelName);
-  page.appendChild(createLabel);
-  page.appendChild(list);
+  page.appendChild(tree);
+  page.appendChild(buttonRow);
   page.appendChild(el("h3", "Anki bookmarks"));
-  page.appendChild(formatSelect);
   page.appendChild(exportBtn);
   page.appendChild(importBtn);
-  page.appendChild(bookmarkStatus);
+  page.appendChild(status);
   void reload(); // initial load so the view is current on open
   return page;
 }
@@ -668,6 +739,7 @@ function buildSettingsOverlay(): HTMLElement {
 
   const page = el("div");
   page.id = "settings-page";
+  page.appendChild(el("h2", "Settings")); // Qt window title parity inside the dialog
 
   const themeSelect = el("select") as HTMLSelectElement;
   themeSelect.id = "theme-select";

@@ -260,6 +260,7 @@ type FavouriteStore interface {
 	ListFavourites() ([]domain.FavouriteItem, error)
 	ListLabels() ([]domain.FavouriteLabel, error)
 	CreateLabel(name string, parentID *int) (int, error)
+	RenameLabel(id int, name string) error
 	DeleteLabel(id int) error
 }
 
@@ -307,6 +308,15 @@ func (a *App) CreateLabel(name string, parentID *int) (int, error) {
 }
 
 // DeleteLabel removes a label and its whole subtree.
+// RenameLabel renames one bookmark label (parity: Qt's Rename action on the tree).
+func (a *App) RenameLabel(id int, name string) error {
+	if a.Favs == nil || id <= 0 {
+		return nil
+	}
+	a.logLine("bookmark: renamed " + name)
+	return a.Favs.RenameLabel(id, name)
+}
+
 func (a *App) DeleteLabel(id int) error {
 	if a.Favs == nil {
 		return nil

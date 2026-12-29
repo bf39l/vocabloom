@@ -6,7 +6,10 @@ window.go = { main: { App: {
   ListHistory: async (limit, kind, q) => { window.__calls.push(["ListHistory", limit, kind, q]); return [{ id: 7, query: "run", kind: "lookup", status: "found" }]; },
   DeleteHistory: async (id) => { window.__calls.push(["DeleteHistory", id]); },
   ClearHistory: async () => { window.__calls.push(["ClearHistory"]); },
-  ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_path: ["Games"] }],
+  ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_id: 1 }],
+  ListLabels: async () => [{ id: 1, name: "Games", parent_id: null }],
+  RenameLabel: async (id, n) => { window.__calls.push(["RenameLabel", id, n]); },
+  DeleteLabel: async (id) => { window.__calls.push(["DeleteLabel", id]); },
   RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
   CreateLabel: async (n, p) => { window.__calls.push(["CreateLabel", n, p]); return 3; },
   ModelStatus: async (pid) => { window.__calls.push(["ModelStatus", pid]); return { state: "missing" }; },
@@ -41,10 +44,12 @@ test("history view lists rows and delete reaches the binding", async ({ page }) 
   expect(calls.some((c) => c[0] === "DeleteHistory" && c[1] === 7)).toBe(true);
 });
 
-test("favourites view shows label path and remove reaches the binding", async ({ page }) => {
+test("bookmark tree shows nested labels and remove reaches the binding", async ({ page }) => {
   await page.click("#tab-Bookmark");
-  await expect(page.locator("#favourites-list p")).toContainText("run [en] — Games");
-  await page.click("#favourites-list button:has-text('Remove')");
+  await expect(page.locator("#bookmark-tree .tree-row")).toContainText(["Games", "run [en]"]);
+  // Select the item row, then Remove acts on the selection (Qt parity).
+  await page.click("#bookmark-tree .tree-row.item");
+  await page.click("#favourites-page button:has-text('Remove')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "RemoveFavourite" && c[1] === "run")).toBe(true);
 });
@@ -85,9 +90,9 @@ test("anki section exports through the save dialog and reports status", async ({
     const app = window.go!.main!.App as Record<string, unknown>;
     app.ExportToFile = async (f: string, p: string) => { window.__calls.push(["ExportToFile", f, p]); };
   });
-  await page.selectOption("#bookmark-format", "json");
-  await page.click("#favourites-page button:has-text('Export bookmarks')");
+  // The file extension picks the format (Qt tooltip parity): .txt → text.
+  await page.click("#favourites-page button:has-text('Export')");
   const calls = await page.evaluate(() => window.__calls);
-  expect(calls.some((c) => c[0] === "ExportToFile" && c[1] === "json" && c[2] === "/tmp/bookmarks.txt")).toBe(true);
+  expect(calls.some((c) => c[0] === "ExportToFile" && c[1] === "text" && c[2] === "/tmp/bookmarks.txt")).toBe(true);
   await expect(page.locator("#bookmark-status")).toContainText("Exported to");
 });
