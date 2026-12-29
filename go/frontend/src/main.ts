@@ -117,7 +117,6 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const r = view.result;
   lookupHeadwordSink?.(r.headword, r.source_language ?? "en");
   lookupStatusSink?.(view.provenance_label);
-  void refreshAudioRow(r.headword);
   host.appendChild(el("h2", `${r.headword}  [${r.status}]`));
   host.appendChild(el("p", `Provenance: ${view.provenance_label}`));
   if (r.ipa) host.appendChild(el("p", `IPA: ${r.ipa}`));
@@ -142,6 +141,8 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   const audioHost = el("div");
   audioHost.id = "audio-clips";
   host.appendChild(audioHost);
+  // Clips resolve after the row is in the DOM (refreshAudioRow looks it up by id).
+  void refreshAudioRow(r.headword);
 }
 
 function renderTranslate(view: TranslateView | null, error: string | null, host: HTMLElement): void {
