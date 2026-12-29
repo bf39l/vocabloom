@@ -34,8 +34,8 @@ export function ClearRewriteHistory() {
   return window['go']['uiapp']['App']['ClearRewriteHistory']();
 }
 
-export function Compose(arg1, arg2, arg3) {
-  return window['go']['uiapp']['App']['Compose'](arg1, arg2, arg3);
+export function Compose(arg1, arg2) {
+  return window['go']['uiapp']['App']['Compose'](arg1, arg2);
 }
 
 export function CreateLabel(arg1, arg2) {
@@ -50,8 +50,8 @@ export function DeleteLabel(arg1) {
   return window['go']['uiapp']['App']['DeleteLabel'](arg1);
 }
 
-export function DownloadModel(arg1, arg2, arg3, arg4) {
-  return window['go']['uiapp']['App']['DownloadModel'](arg1, arg2, arg3, arg4);
+export function DownloadModel(arg1) {
+  return window['go']['uiapp']['App']['DownloadModel'](arg1);
 }
 
 export function ExportBookmarks(arg1) {
@@ -98,16 +98,16 @@ export function ListRewrites(arg1) {
   return window['go']['uiapp']['App']['ListRewrites'](arg1);
 }
 
-export function Lookup(arg1, arg2, arg3, arg4) {
-  return window['go']['uiapp']['App']['Lookup'](arg1, arg2, arg3, arg4);
+export function Lookup(arg1, arg2, arg3) {
+  return window['go']['uiapp']['App']['Lookup'](arg1, arg2, arg3);
 }
 
 export function ModelStatus(arg1) {
   return window['go']['uiapp']['App']['ModelStatus'](arg1);
 }
 
-export function Pronunciations(arg1, arg2, arg3) {
-  return window['go']['uiapp']['App']['Pronunciations'](arg1, arg2, arg3);
+export function Pronunciations(arg1, arg2) {
+  return window['go']['uiapp']['App']['Pronunciations'](arg1, arg2);
 }
 
 export function RemoveFavourite(arg1, arg2) {
@@ -138,12 +138,12 @@ export function SetSetting(arg1, arg2) {
   return window['go']['uiapp']['App']['SetSetting'](arg1, arg2);
 }
 
-export function Translate(arg1, arg2, arg3, arg4) {
-  return window['go']['uiapp']['App']['Translate'](arg1, arg2, arg3, arg4);
+export function Translate(arg1, arg2, arg3) {
+  return window['go']['uiapp']['App']['Translate'](arg1, arg2, arg3);
 }
 
-export function VerifyModel(arg1, arg2) {
-  return window['go']['uiapp']['App']['VerifyModel'](arg1, arg2);
+export function VerifyModel(arg1) {
+  return window['go']['uiapp']['App']['VerifyModel'](arg1);
 }
 
 export function Version() {

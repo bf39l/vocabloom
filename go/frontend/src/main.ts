@@ -365,23 +365,11 @@ function buildLookupPane(): HTMLElement {
   actionRow.appendChild(bookmarkBtn);
   actionRow.appendChild(cancelBtn);
 
-  // History: collapsible panel with its storage toggle travelling with it (ADR-0003).
-  const historyToggleWrap = el("div");
-  const historyCheckbox = el("input") as HTMLInputElement;
-  historyCheckbox.id = "history-toggle";
-  historyCheckbox.type = "checkbox";
-  const historyLabel = el("label", "Save lookup history") as HTMLLabelElement;
-  historyLabel.htmlFor = "history-toggle";
-  historyToggleWrap.appendChild(historyCheckbox);
-  historyToggleWrap.appendChild(historyLabel);
-
-  const historySection = buildHistorySection();
+  // History lives in the window footer now (user decision: saved by default, no toggle).
   page.appendChild(inputRow);
   page.appendChild(results);
   page.appendChild(actionRow);
   page.appendChild(statusLine);
-  page.appendChild(historyToggleWrap);
-  page.appendChild(historySection);
   return page;
 }
 
@@ -931,18 +919,6 @@ function buildProcessLog(idSuffix: string): ProcessLog {
   };
 }
 
-// routeProcessLog dispatches a tagged line to the panel owning that operation.
-function routeProcessLog(panels: Record<string, ProcessLog>): (line: string) => void {
-  return (line: string) => {
-    for (const [prefix, panel] of Object.entries(panels)) {
-      if (line.startsWith(prefix + ":")) {
-        panel.append(line);
-        return;
-      }
-    }
-    panels.lookup?.append(line); // untagged lines land in the Lookup panel
-  };
-}
 
 // -- main ---------------------------------------------------------------------------------
 
@@ -984,19 +960,18 @@ function main(): void {
     }
   });
 
-  // Per-tab process logs (parity: Qt embeds one ProcessLogPanel per tab).
-  const lookupLog = buildProcessLog("lookup");
-  const composeLog = buildProcessLog("compose");
-  const bookmarkLog = buildProcessLog("bookmark");
-  const settingsLog = buildProcessLog("settings");
-  lookupLog.mount(panes.Lookup);
-  composeLog.mount(panes.Compose);
-  bookmarkLog.mount(panes.Bookmark);
-  settingsLog.mount(document.getElementById("settings-page") ?? root);
-  const route = routeProcessLog({ dictionary: lookupLog, translate: lookupLog, compose: composeLog, bookmark: bookmarkLog, model: settingsLog });
-  lifecycleLog = route; // view handlers append Qt-grammar lifecycle lines
+  // Footer pinned to the window bottom: History panel + one global process log
+  // (user decision supersedes the per-tab panels; history saves by default).
+  const footer = el("div");
+  footer.id = "app-footer";
+  footer.appendChild(buildHistorySection());
+  const globalLog = buildProcessLog("global");
+  globalLog.mount(footer); // appends toggle + panel
+  root.appendChild(footer);
+
+  lifecycleLog = (line) => globalLog.append(line); // view handlers append Qt-grammar lines
   onRuntimeEvent("process-log", (payload) => {
-    if (typeof payload === "string") route(payload);
+    if (typeof payload === "string") globalLog.append(payload);
   });
 
   showTab(panes, "Lookup");

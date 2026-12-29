@@ -71,7 +71,9 @@ textarea { font-family: inherit; }
 /* Controls stretch to the pane width (parity with Qt layouts filling the window),
    but row members share their line like Qt HBoxes — a lone input never spans full
    width when a combo/button sits beside it. */
-#app { display: flex; flex-direction: column; }
+#app { display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+/* Footer pinned to the window bottom (user decision): History + process log always visible. */
+#app-footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 8px; }
 .row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
 #compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }
