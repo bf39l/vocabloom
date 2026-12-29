@@ -386,56 +386,99 @@ type KeyStore interface {
 	Delete(name string) error
 }
 
-// BackendConfigView is the persisted remote-provider selection for the settings UI.
+// BackendConfigView is the persisted AI-backend selection for the settings UI.
+// Field names and settings keys mirror the Python implementation (workers.py
+// _remote_state_locked): ai_backend ∈ none|local|remote (default local),
+// remote_provider_type, remote_base_url, remote_model.
 type BackendConfigView struct {
-	ProviderType string `json:"provider_type"`
-	BaseURL      string `json:"base_url"`
-	Model        string `json:"model"`
-	HasKey       bool   `json:"has_key"`
+	Backend         string `json:"backend"`
+	ProviderType    string `json:"provider_type"`
+	BaseURL         string `json:"base_url"`
+	Model           string `json:"model"`
+	HasKey          bool   `json:"has_key"` // key for the selected provider
+	HasOpenAIKey    bool   `json:"has_openai_key"`
+	HasAnthropicKey bool   `json:"has_anthropic_key"`
 }
 
-// GetBackend reads the persisted backend selection plus whether a key is stored.
+// AI backend choices, matching Python's _AI_BACKENDS.
+const (
+	BackendNone   = "none"
+	BackendLocal  = "local"
+	BackendRemote = "remote"
+)
+
+// GetBackend reads the persisted backend selection plus whether keys are stored
+// (Python settings schema, so both stacks share user-data state).
 func (a *App) GetBackend() (BackendConfigView, error) {
-	view := BackendConfigView{ProviderType: "openai_compat"}
+	view := BackendConfigView{Backend: BackendLocal, ProviderType: "openai_compat"}
 	if a.Store == nil {
 		return view, nil
 	}
 	var err error
-	view.ProviderType, err = a.Store.GetSetting("backend_type", "openai_compat")
-	if err != nil {
+	if view.Backend, err = a.Store.GetSetting("ai_backend", BackendLocal); err != nil {
 		return view, err
 	}
-	view.BaseURL, err = a.Store.GetSetting("backend_base_url", "")
-	if err != nil {
+	if view.ProviderType, err = a.Store.GetSetting("remote_provider_type", "openai_compat"); err != nil {
 		return view, err
 	}
-	view.Model, err = a.Store.GetSetting("backend_model", "")
-	if err != nil {
+	if view.BaseURL, err = a.Store.GetSetting("remote_base_url", ""); err != nil {
+		return view, err
+	}
+	if view.Model, err = a.Store.GetSetting("remote_model", ""); err != nil {
 		return view, err
 	}
 	if a.Keys != nil {
-		key, kerr := a.Keys.Get(providers.APIKeyName(view.ProviderType))
-		if kerr != nil {
-			return view, kerr // corrupt store must surface, never silently discard
+		for _, pt := range []string{"openai_compat", "anthropic"} {
+			key, kerr := a.Keys.Get(providers.APIKeyName(pt))
+			if kerr != nil {
+				return view, kerr // corrupt store must surface, never silently discard
+			}
+			has := key != nil && *key != ""
+			if pt == "openai_compat" {
+				view.HasOpenAIKey = has
+			} else {
+				view.HasAnthropicKey = has
+			}
 		}
-		view.HasKey = key != nil && *key != ""
+		if view.ProviderType == "anthropic" {
+			view.HasKey = view.HasAnthropicKey
+		} else {
+			view.HasKey = view.HasOpenAIKey
+		}
 	}
 	return view, nil
 }
 
-// SetBackend persists the backend selection (applies on next launch; live swap is
-// polish backlog per ADR-0001 follow-ups).
-func (a *App) SetBackend(providerType, baseURL, model string) error {
+// SetBackend persists which AI backend the app uses: none | local | remote
+// (Python's ai_backend setting; applies on next launch per ADR-0001).
+func (a *App) SetBackend(backend string) error {
 	if a.Store == nil {
 		return nil
 	}
-	if err := a.Store.SetSetting("backend_type", providerType); err != nil {
+	switch backend {
+	case BackendNone, BackendLocal, BackendRemote:
+	default:
+		return nil // invalid modes degrade silently, matching Python's guard
+	}
+	return a.Store.SetSetting("ai_backend", backend)
+}
+
+// SaveRemoteConfig persists the remote provider configuration (Python's
+// remote_provider_type / remote_base_url / remote_model).
+func (a *App) SaveRemoteConfig(providerType, baseURL, model string) error {
+	if a.Store == nil {
+		return nil
+	}
+	if providerType != "openai_compat" && providerType != "anthropic" {
+		return nil
+	}
+	if err := a.Store.SetSetting("remote_provider_type", providerType); err != nil {
 		return err
 	}
-	if err := a.Store.SetSetting("backend_base_url", baseURL); err != nil {
+	if err := a.Store.SetSetting("remote_base_url", strings.TrimSpace(baseURL)); err != nil {
 		return err
 	}
-	return a.Store.SetSetting("backend_model", model)
+	return a.Store.SetSetting("remote_model", strings.TrimSpace(model))
 }
 
 // SaveRemoteKey stores the API key in the owner-only keystore under the provider's

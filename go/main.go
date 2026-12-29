@@ -73,7 +73,7 @@ func main() {
 	backendView, backendErr := resolveBackend(store)
 
 	var remoteProvider ports.LLMProvider
-	if backendErr == nil && backendView.ProviderType != "local" {
+	if backendErr == nil && backendView.Backend == uiapp.BackendRemote {
 		key, _ := keys.Get(providers.APIKeyName(backendView.ProviderType))
 		remoteProvider, _ = providers.BuildRemoteProvider(
 			providers.RemoteProviderConfig{ProviderType: backendView.ProviderType, BaseURL: backendView.BaseURL, Model: backendView.Model},
@@ -82,7 +82,7 @@ func main() {
 	}
 
 	var localProvider ports.LLMProvider
-	if backendErr == nil && backendView.ProviderType == "local" {
+	if backendErr == nil && backendView.Backend == uiapp.BackendLocal {
 		profile := runtime.BundleProfile()
 		binary := app.ResolveRuntimeBinary("")
 		modelPath := app.ResolveModelFile(profile.Filename, profile.ProfileID, &paths, "")
@@ -199,17 +199,21 @@ func main() {
 	}
 }
 
-// resolveBackend reads the persisted backend selection from app settings.
+// resolveBackend reads the persisted AI-backend selection using the Python
+// settings schema (ai_backend / remote_*), so both stacks share user-data state.
 func resolveBackend(store *sqlite.AppStateRepository) (uiapp.BackendConfigView, error) {
-	view := uiapp.BackendConfigView{ProviderType: "openai_compat"}
+	view := uiapp.BackendConfigView{Backend: uiapp.BackendLocal, ProviderType: "openai_compat"}
 	var err error
-	if view.ProviderType, err = store.GetSetting("backend_type", "openai_compat"); err != nil {
+	if view.Backend, err = store.GetSetting("ai_backend", uiapp.BackendLocal); err != nil {
 		return view, err
 	}
-	if view.BaseURL, err = store.GetSetting("backend_base_url", ""); err != nil {
+	if view.ProviderType, err = store.GetSetting("remote_provider_type", "openai_compat"); err != nil {
 		return view, err
 	}
-	view.Model, err = store.GetSetting("backend_model", "")
+	if view.BaseURL, err = store.GetSetting("remote_base_url", ""); err != nil {
+		return view, err
+	}
+	view.Model, err = store.GetSetting("remote_model", "")
 	return view, err
 }
 

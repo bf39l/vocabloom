@@ -334,18 +334,21 @@ func TestBackendSelectionBindingsRoundTrip(t *testing.T) {
 
 	a := &App{Store: store, Keys: keys}
 	view, err := a.GetBackend()
-	if err != nil || view.ProviderType != "openai_compat" || view.HasKey {
+	if err != nil || view.Backend != BackendLocal || view.ProviderType != "openai_compat" || view.HasKey {
 		t.Fatalf("default backend wrong: %+v %v", view, err)
 	}
 
-	if err := a.SetBackend("anthropic", "", "claude-x"); err != nil {
+	if err := a.SetBackend(BackendRemote); err != nil {
 		t.Fatalf("set backend: %v", err)
+	}
+	if err := a.SaveRemoteConfig("anthropic", "", "claude-x"); err != nil {
+		t.Fatalf("save remote config: %v", err)
 	}
 	if err := a.SaveRemoteKey("anthropic", "sk-ant-test"); err != nil {
 		t.Fatalf("save key: %v", err)
 	}
 	view, _ = a.GetBackend()
-	if view.ProviderType != "anthropic" || view.Model != "claude-x" || !view.HasKey {
+	if view.Backend != BackendRemote || view.ProviderType != "anthropic" || view.Model != "claude-x" || !view.HasKey || !view.HasAnthropicKey || view.HasOpenAIKey {
 		t.Errorf("backend round trip wrong: %+v", view)
 	}
 
@@ -353,8 +356,17 @@ func TestBackendSelectionBindingsRoundTrip(t *testing.T) {
 		t.Fatalf("forget key: %v", err)
 	}
 	view, _ = a.GetBackend()
-	if view.HasKey {
+	if view.HasKey || view.HasAnthropicKey {
 		t.Error("forgotten key must read as absent")
+	}
+
+	// Invalid backend values are ignored (Python's _AI_BACKENDS guard).
+	if err := a.SetBackend("bogus"); err != nil {
+		t.Fatalf("set bogus backend: %v", err)
+	}
+	view, _ = a.GetBackend()
+	if view.Backend != BackendRemote {
+		t.Errorf("bogus backend must be ignored: %+v", view)
 	}
 
 	// The secret lives only in the keystore file, never in settings rows.

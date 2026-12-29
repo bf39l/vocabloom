@@ -16,8 +16,9 @@ window.go = { main: { App: {
   VerifyModel: async (c, pid) => { window.__calls.push(["VerifyModel", pid]); return false; },
   DownloadModel: async (c, pid) => { window.__calls.push(["DownloadModel", pid]); return "/tmp/m"; },
   CancelModelDownload: async () => { window.__calls.push(["CancelModelDownload"]); },
-  GetBackend: async () => ({ provider_type: "openai_compat", base_url: "", model: "" }),
-  SetBackend: async (t2, b, m) => { window.__calls.push(["SetBackend", t2, b, m]); },
+  GetBackend: async () => ({ backend: (window.__backend ?? "remote"), provider_type: (window.__ptype ?? "openai_compat"), base_url: "", model: (window.__model ?? ""), has_openai_key: false, has_anthropic_key: false }),
+  SetBackend: async (b) => { window.__calls.push(["SetBackend", b]); window.__backend = b; },
+  SaveRemoteConfig: async (t2, b, m) => { window.__calls.push(["SaveRemoteConfig", t2, b, m]); window.__ptype = t2; window.__model = m; },
   SaveRemoteKey: async (t2, k) => { window.__calls.push(["SaveRemoteKey", t2, k]); },
   ForgetRemoteKey: async (t2) => { window.__calls.push(["ForgetRemoteKey", t2]); },
   GetSetting: async (k, d) => ({ theme: "dark", history_enabled: "1" }[k] ?? d),
@@ -62,25 +63,36 @@ test("settings view loads persisted theme and persists changes", async ({ page }
   expect(calls.some((c) => c[0] === "SetSetting" && c[1] === "theme" && c[2] === "light")).toBe(true);
 });
 
-test("settings backend section persists selection and key separately", async ({ page }) => {
+test("settings AI backend matches the Python three-way selector", async ({ page }) => {
   await openSettings(page);
-  await expect(page.locator("#backend-select")).toHaveValue("openai_compat");
-  await page.selectOption("#backend-select", "anthropic");
+  // "AI features use:" values: none | local | remote (Qt combo parity).
+  await expect(page.locator("#backend-select")).toHaveValue("remote");
+  await expect(page.locator("#key-status")).toContainText("No API key stored");
+  await page.selectOption("#provider-select", "anthropic");
   await page.fill("#backend-model", "claude-x");
+  await page.click("#settings-page button:has-text('Save provider settings')");
   await page.fill("#backend-api-key", "sk-ant-test");
-  await page.click("#settings-page button:has-text('Save backend')");
+  await page.click("#settings-page button:has-text('Save key')");
   const calls = await page.evaluate(() => window.__calls);
-  expect(calls.some((c) => c[0] === "SetBackend" && c[1] === "anthropic" && c[3] === "claude-x")).toBe(true);
+  expect(calls.some((c) => c[0] === "SaveRemoteConfig" && c[1] === "anthropic" && c[3] === "claude-x")).toBe(true);
   expect(calls.some((c) => c[0] === "SaveRemoteKey" && c[1] === "anthropic" && c[2] === "sk-ant-test")).toBe(true);
+  // Switching the mode persists through SetBackend (ai_backend setting).
+  await page.selectOption("#backend-select", "none");
+  const calls2 = await page.evaluate(() => window.__calls);
+  expect(calls2.some((c) => c[0] === "SetBackend" && c[1] === "none")).toBe(true);
+  // Remote fields disable when remote is not selected (Qt _update_backend_widgets).
+  await expect(page.locator("#provider-select")).toBeDisabled();
 });
 
-test("model management section shows status and drives verify/download", async ({ page }) => {
+test("model management section shows status and drives download (verify gated by state)", async ({ page }) => {
   await openSettings(page);
-  await expect(page.locator("#model-status")).toContainText("Bundle model:");
-  await page.click("#settings-page button:has-text('Verify integrity')");
+  await expect(page.locator("#model-status")).toContainText("Model not installed");
+  // Qt parity: Verify integrity is disabled while the artifact is missing.
+  await expect(page.locator("#settings-page button:has-text('Verify integrity')")).toBeDisabled();
   await page.click("#settings-page button:has-text('Download / repair')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "ModelStatus")).toBe(true);
+  expect(calls.some((c) => c[0] === "DownloadModel")).toBe(true);
 });
 
 test("anki section exports through the save dialog and reports status", async ({ page }) => {

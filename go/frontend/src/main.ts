@@ -420,6 +420,20 @@ function buildLookupPane(): HTMLElement {
         renderLevel(null, 1);
         document.body.appendChild(menu);
         bookmarkMenu = menu;
+        // Clamp inside the viewport: long nested lists must stay fully reachable
+        // (flip above the button / cap height and scroll).
+        const mrect = menu.getBoundingClientRect();
+        let left = rect.left;
+        let top = rect.bottom + 2;
+        if (top + mrect.height > window.innerHeight - 8) {
+          top = Math.max(8, window.innerHeight - mrect.height - 8);
+          if (top < rect.top) top = Math.max(8, rect.top - mrect.height - 2);
+        }
+        if (left + mrect.width > window.innerWidth - 8) {
+          left = Math.max(8, window.innerWidth - mrect.width - 8);
+        }
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
       } catch (err) {
         lifecycleLog?.(`bookmark: Failed (${String(err)})`);
       }
@@ -741,6 +755,55 @@ function buildBookmarkPane(): HTMLElement {
     itemsHost.id = "fav-items";
     let selectedItem: FavItem | null = null;
 
+    // Python _render_snapshot wording: provenance line, numbered senses with
+    // meaning_zh lines, pronunciation. Prefers the cloned snapshot; items without
+    // one lazily fetch detail via the Lookup binding (Python's load_favourite_detail).
+    async function renderDetail(item: FavItem, detail: HTMLElement): Promise<void> {
+      type Snap = {
+        senses?: Array<{ part_of_speech?: string | null; definition_en?: string | null; meaning_zh?: string[] | null }>;
+        ipa?: string | null;
+        pinyin?: string | null;
+      };
+      const linesFrom = (snap: Snap, provenance: string): string => {
+        const lines = [provenance];
+        (snap.senses ?? []).forEach((sense, index) => {
+          const parts = [sense.part_of_speech, sense.definition_en].filter(Boolean);
+          lines.push(`${index + 1}. ${parts.length ? parts.join(" — ") : "(no definition recorded)"}`);
+          if (sense.meaning_zh?.length) lines.push("中文：" + sense.meaning_zh.join(" / "));
+        });
+        const phonetic = snap.ipa || snap.pinyin;
+        if (phonetic) lines.push(`Pronunciation: ${phonetic}`);
+        return lines.join("\n");
+      };
+
+      if (item.result_snapshot) {
+        try {
+          detail.textContent = linesFrom(JSON.parse(item.result_snapshot) as Snap, "Stored detail");
+        } catch {
+          detail.textContent = "Stored detail could not be read.";
+        }
+        return;
+      }
+      // No snapshot: fetch lexical/AI detail lazily on first expand.
+      const lookup = app()?.Lookup as ((q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
+      if (!lookup) {
+        detail.textContent = "Detail unavailable.";
+        return;
+      }
+      detail.textContent = "Loading detail…";
+      try {
+        const [src, tgt] = item.language === "en" ? ["en", "zh-Hans"] : ["zh-Hans", "en"];
+        const view = await lookup(item.headword, src, tgt);
+        if (view.result && view.result.senses.length > 0) {
+          detail.textContent = linesFrom(view.result as Snap, view.provenance_label);
+        } else {
+          detail.textContent = view.result?.caveat ?? "No detail available.";
+        }
+      } catch (err) {
+        detail.textContent = `Detail unavailable: ${String(err)}`;
+      }
+    }
+
     async function reloadItems(): Promise<void> {
       const api = app()?.ListFavourites as (() => Promise<FavItem[]>) | undefined;
       if (!api) return;
@@ -751,25 +814,21 @@ function buildBookmarkPane(): HTMLElement {
         const row = el("div");
         row.className = "tree-row item";
         row.textContent = `${item.headword} [${item.language}]`;
+        const detail = el("pre");
+        detail.className = "fav-detail";
+        detail.style.display = "none";
+        let loaded = false;
         row.addEventListener("click", () => {
           selectedItem = item;
           for (const child of Array.from(itemsHost.children)) child.classList.remove("selected");
           row.classList.add("selected");
-          detail.style.display = detail.style.display === "none" ? "" : "none";
-        });
-        const detail = el("pre");
-        detail.className = "fav-detail";
-        detail.style.display = "none";
-        try {
-          if (item.result_snapshot) {
-            const parsed = JSON.parse(item.result_snapshot) as { senses?: Array<Record<string, unknown>> };
-            detail.textContent = formatSenses((parsed.senses ?? []) as never[]).join("\n");
-          } else {
-            detail.textContent = "(no stored snapshot)";
+          const open = detail.style.display === "none";
+          detail.style.display = open ? "" : "none";
+          if (open && !loaded) {
+            loaded = true; // lazy + once per row (Python's _on_fav_item_expanded)
+            void renderDetail(item, detail);
           }
-        } catch {
-          detail.textContent = "(unreadable snapshot)";
-        }
+        });
         itemsHost.appendChild(row);
         itemsHost.appendChild(detail);
       }
@@ -1036,15 +1095,28 @@ function buildSettingsOverlay(): HTMLElement {
 
   const page = el("div");
   page.id = "settings-page";
-  page.appendChild(el("h2", "Settings")); // Qt window title parity inside the dialog
+  page.appendChild(el("h2", "Vocabloom — Settings"));
 
+  const section = (title: string): HTMLElement => {
+    const group = el("div");
+    group.className = "settings-group";
+    group.appendChild(el("h3", title));
+    return group;
+  };
+
+  // -- Appearance (§11): System/Light/Dark, applied live --------------------------
+  const appearanceRow = el("div");
+  appearanceRow.className = "row-flex";
+  const appearanceLabel = el("label", "Appearance:") as HTMLLabelElement;
   const themeSelect = el("select") as HTMLSelectElement;
   themeSelect.id = "theme-select";
-  for (const mode of ["system", "light", "dark"]) {
-    const opt = el("option", mode) as HTMLOptionElement;
-    opt.value = mode;
+  for (const [value, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
     themeSelect.appendChild(opt);
   }
+  appearanceRow.appendChild(appearanceLabel);
+  appearanceRow.appendChild(themeSelect);
 
   async function load(): Promise<void> {
     const get = app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined;
@@ -1057,72 +1129,214 @@ function buildSettingsOverlay(): HTMLElement {
     void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value);
   });
 
-  // AI backend section (ADR-0001).
+  // -- AI backend (ADR-0001): none | local | remote -------------------------------
+  const backendGroup = section("AI backend");
+  backendGroup.appendChild(el("p", "AI features use:"));
   const backendSelect = el("select") as HTMLSelectElement;
   backendSelect.id = "backend-select";
-  for (const [value, label] of [["openai_compat", "OpenAI-compatible"], ["anthropic", "Anthropic"]]) {
+  for (const [value, label] of [
+    ["none", "Dictionary only"],
+    ["local", "Local model (download required)"],
+    ["remote", "Remote provider (own API key)"],
+  ]) {
     const opt = el("option", label) as HTMLOptionElement;
     opt.value = value;
     backendSelect.appendChild(opt);
   }
+  backendGroup.appendChild(backendSelect);
+
+  const providerRow = el("div");
+  providerRow.className = "row-flex";
+  providerRow.appendChild(el("label", "Provider:"));
+  const providerSelect = el("select") as HTMLSelectElement;
+  providerSelect.id = "provider-select";
+  for (const [value, label] of [["openai_compat", "OpenAI-compatible"], ["anthropic", "Anthropic"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
+    providerSelect.appendChild(opt);
+  }
+  providerRow.appendChild(providerSelect);
+  backendGroup.appendChild(providerRow);
+
   const baseUrlInput = el("input") as HTMLInputElement;
   baseUrlInput.id = "backend-base-url";
-  baseUrlInput.placeholder = "Base URL (optional override)…";
+  baseUrlInput.placeholder = "Base URL (default: the provider endpoint)";
+  backendGroup.appendChild(baseUrlInput);
   const modelInput = el("input") as HTMLInputElement;
   modelInput.id = "backend-model";
-  modelInput.placeholder = "Model name…";
+  modelInput.placeholder = "Model name, e.g. gpt-4o-mini";
+  backendGroup.appendChild(modelInput);
+
+  const keyRow = el("div");
+  keyRow.className = "row-flex";
   const keyInput = el("input") as HTMLInputElement;
   keyInput.type = "password";
   keyInput.id = "backend-api-key";
-  keyInput.placeholder = "API key (stored owner-only)…";
-  const saveBackend = el("button", "Save backend");
-  const forgetKey = el("button", "Forget API key");
+  keyInput.placeholder = "API key";
+  const saveKeyBtn = el("button", "Save key") as HTMLButtonElement;
+  const forgetKeyBtn = el("button", "Forget key") as HTMLButtonElement;
+  keyRow.appendChild(keyInput);
+  keyRow.appendChild(saveKeyBtn);
+  keyRow.appendChild(forgetKeyBtn);
+  backendGroup.appendChild(keyRow);
 
-  async function loadBackend(): Promise<void> {
-    const get = app()?.GetBackend as (() => Promise<{ provider_type: string; base_url: string; model: string }>) | undefined;
-    if (!get) return;
-    const view = await get();
-    backendSelect.value = view.provider_type || "openai_compat";
-    baseUrlInput.value = view.base_url ?? "";
-    modelInput.value = view.model ?? "";
+  const keyStatus = el("p");
+  keyStatus.id = "key-status";
+  backendGroup.appendChild(keyStatus);
+
+  const saveRemoteBtn = el("button", "Save provider settings") as HTMLButtonElement;
+  backendGroup.appendChild(saveRemoteBtn);
+  backendGroup.appendChild(
+    el(
+      "p",
+      "Backend and provider changes apply on the next launch. The API key is stored in an owner-only file under your user-data directory, never logged, and sent only to the configured provider (ADR-0001).",
+    ),
+  );
+
+  let backendState: { backend: string; provider_type: string; base_url: string; model: string; has_openai_key: boolean; has_anthropic_key: boolean } | null = null;
+
+  function updateKeyStatus(): void {
+    if (!backendState) return;
+    const has = providerSelect.value === "openai_compat" ? backendState.has_openai_key : backendState.has_anthropic_key;
+    keyStatus.textContent = has ? "API key stored for this provider." : "No API key stored for this provider.";
   }
 
-  saveBackend.addEventListener("click", () => {
-    void (app()?.SetBackend as ((t: string, b: string, m: string) => Promise<void>) | undefined)?.(
-      backendSelect.value, baseUrlInput.value.trim(), modelInput.value.trim());
-    const key = keyInput.value;
-    if (key !== "") {
-      void (app()?.SaveRemoteKey as ((t: string, k: string) => Promise<void>) | undefined)?.(backendSelect.value, key);
-      keyInput.value = "";
+  function updateBackendWidgets(): void {
+    // Remote config widgets are only meaningful when 'remote' is selected.
+    const remoteSelected = backendSelect.value === "remote";
+    for (const widget of [providerSelect, baseUrlInput, modelInput, keyInput, saveRemoteBtn, saveKeyBtn, forgetKeyBtn]) {
+      (widget as HTMLInputElement | HTMLButtonElement | HTMLSelectElement).disabled = !remoteSelected;
     }
-  });
-  forgetKey.addEventListener("click", () => void (app()?.ForgetRemoteKey as ((t: string) => Promise<void>) | undefined)?.(backendSelect.value));
+    updateKeyStatus();
+  }
 
-  // Model management section.
+  async function loadBackend(): Promise<void> {
+    const get = app()?.GetBackend as (() => Promise<{ backend: string; provider_type: string; base_url: string; model: string; has_openai_key: boolean; has_anthropic_key: boolean }>) | undefined;
+    if (!get) return;
+    backendState = await get();
+    backendSelect.value = backendState.backend || "local";
+    providerSelect.value = backendState.provider_type || "openai_compat";
+    baseUrlInput.value = backendState.base_url ?? "";
+    modelInput.value = backendState.model ?? "";
+    updateBackendWidgets();
+  }
+
+  backendSelect.addEventListener("change", () => {
+    void (app()?.SetBackend as ((b: string) => Promise<void>) | undefined)?.(backendSelect.value).then(() => loadBackend());
+    updateBackendWidgets();
+  });
+  providerSelect.addEventListener("change", () => updateKeyStatus());
+
+  saveKeyBtn.addEventListener("click", () => {
+    const key = keyInput.value;
+    if (key === "") return;
+    void (app()?.SaveRemoteKey as ((t: string, k: string) => Promise<void>) | undefined)?.(providerSelect.value, key).then(() => {
+      keyInput.value = "";
+      lifecycleLog?.("settings: Saved API key");
+      return loadBackend();
+    });
+  });
+  forgetKeyBtn.addEventListener("click", () => {
+    void (app()?.ForgetRemoteKey as ((t: string) => Promise<void>) | undefined)?.(providerSelect.value).then(() => {
+      lifecycleLog?.("settings: Forgot API key");
+      return loadBackend();
+    });
+  });
+  saveRemoteBtn.addEventListener("click", () => {
+    void (app()?.SaveRemoteConfig as ((t: string, b: string, m: string) => Promise<void>) | undefined)?.(
+      providerSelect.value, baseUrlInput.value.trim(), modelInput.value.trim()).then(() => {
+      lifecycleLog?.("settings: Saved provider settings");
+      return loadBackend();
+    });
+  });
+
+  // -- Bundle model (plan §13) -----------------------------------------------------
+  const modelGroup = section("Bundle model");
   const modelStatus = el("p");
   modelStatus.id = "model-status";
   const progressBar = el("progress") as HTMLProgressElement;
   progressBar.id = "model-progress";
   progressBar.style.display = "none";
-  const verifyBtn = el("button", "Verify integrity");
-  const downloadBtn = el("button", "Download / repair");
-  const cancelModelBtn = el("button", "Cancel download");
+  const modelButtons = el("div");
+  modelButtons.className = "row-flex";
+  const verifyBtn = el("button", "Verify integrity") as HTMLButtonElement;
+  const downloadBtn = el("button", "Download / repair") as HTMLButtonElement;
+  const cancelModelBtn = el("button", "Cancel download") as HTMLButtonElement;
+  cancelModelBtn.style.display = "none";
+  modelButtons.appendChild(verifyBtn);
+  modelButtons.appendChild(downloadBtn);
+  modelButtons.appendChild(cancelModelBtn);
+  modelGroup.appendChild(modelStatus);
+  modelGroup.appendChild(progressBar);
+  modelGroup.appendChild(modelButtons);
+  modelGroup.appendChild(
+    el(
+      "p",
+      "The dictionary works fully offline without a model. AI enrichment and translation use the pinned bundle model above; downloads are verified against its published checksum before activation (plan §10).",
+    ),
+  );
+
+  const MODEL_PROFILE = "qwen3-4b-ud-q3kxl";
 
   async function refreshModelStatus(): Promise<void> {
-    const api = app()?.ModelStatus as ((p: string) => Promise<{ state: string }>) | undefined;
+    const api = app()?.ModelStatus as ((p: string) => Promise<{ state: string; expected_size: number }>) | undefined;
     if (!api) return;
-    const view = await api("qwen3-4b-ud-q3kxl");
-    modelStatus.textContent = `Bundle model: ${view.state}`;
+    const view = await api(MODEL_PROFILE);
+    // Wording parity with Qt's _apply_model_status (sizes in GB).
+    const sizeGb = (view.expected_size ?? 0) / 1e9;
+    if (view.state === "verified") {
+      modelStatus.textContent = `Bundle model installed and verified (${sizeGb.toFixed(2)} GB).`;
+      downloadBtn.textContent = "Download again (repair)";
+    } else if (view.state === "unverified") {
+      modelStatus.textContent = `Bundle model installed (${sizeGb.toFixed(2)} GB) — integrity not yet verified; first run checks automatically.`;
+      downloadBtn.textContent = "Download / repair";
+    } else if (view.state === "corrupt") {
+      modelStatus.textContent = "Bundle model artifact is corrupt or the wrong size — download / repair required.";
+      downloadBtn.textContent = "Download / repair";
+    } else {
+      modelStatus.textContent = `Model not installed — AI features need a one-time download of about ${sizeGb.toFixed(2)} GB. The dictionary works offline without it.`;
+      downloadBtn.textContent = "Download / repair";
+    }
+    verifyBtn.disabled = view.state === "missing";
+    progressBar.style.display = "none";
+    cancelModelBtn.style.display = "none";
   }
 
-  verifyBtn.addEventListener("click", () => void (app()?.VerifyModel as ((p: string) => Promise<boolean>) | undefined)?.("qwen3-4b-ud-q3kxl"));
+  verifyBtn.addEventListener("click", () => {
+    modelStatus.textContent = "Verifying integrity (SHA-256) …";
+    verifyBtn.disabled = true;
+    lifecycleLog?.("settings: Started integrity verification (SHA-256)");
+    void (app()?.VerifyModel as ((p: string) => Promise<boolean>) | undefined)?.(MODEL_PROFILE).then(() => refreshModelStatus());
+  });
   downloadBtn.addEventListener("click", () => {
+    modelStatus.textContent = "Downloading model — progress below; verified before activation.";
+    downloadBtn.disabled = true;
     progressBar.style.display = "";
-    void (app()?.DownloadModel as ((p: string) => Promise<string>) | undefined)?.("qwen3-4b-ud-q3kxl");
+    cancelModelBtn.style.display = "";
+    lifecycleLog?.("settings: Started model download (verified before activation)");
+    void (app()?.DownloadModel as ((p: string) => Promise<string>) | undefined)?.(MODEL_PROFILE).then(
+      () => {
+        downloadBtn.disabled = false;
+        return refreshModelStatus();
+      },
+      (err: unknown) => {
+        downloadBtn.disabled = false;
+        modelStatus.textContent = `Model download failed: ${String(err)}`;
+      },
+    );
   });
   cancelModelBtn.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
 
-  // Retrieval consent (§8): the Go coordinator reads this setting at startup.
+  onRuntimeEvent("model-progress", (payload) => {
+    const p = payload as { done?: number; total?: number } | null;
+    if (p && typeof p.total === "number" && p.total > 0) {
+      progressBar.max = p.total;
+      progressBar.value = Math.min(p.done ?? 0, p.total);
+    }
+  });
+
+  // -- Sources & privacy (§8/§11): retrieval stays opt-in ---------------------------
+  const privacyGroup = section("Sources & privacy");
   const retrievalWrap = el("div");
   const retrievalCheckbox = el("input") as HTMLInputElement;
   retrievalCheckbox.id = "retrieval-toggle";
@@ -1131,6 +1345,13 @@ function buildSettingsOverlay(): HTMLElement {
   retrievalLabel.htmlFor = "retrieval-toggle";
   retrievalWrap.appendChild(retrievalCheckbox);
   retrievalWrap.appendChild(retrievalLabel);
+  privacyGroup.appendChild(retrievalWrap);
+  privacyGroup.appendChild(
+    el(
+      "p",
+      "When enabled, a term missing from the local dictionary is sent to en.wiktionary.org (MediaWiki API) to retrieve its definition. Only the searched word leaves the machine — never history or prompts. Definitions © Wiktionary contributors, CC BY-SA 4.0.",
+    ),
+  );
   void (app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined)?.("retrieval_enabled", "0").then((v) => {
     retrievalCheckbox.checked = v === "1";
   });
@@ -1140,30 +1361,10 @@ function buildSettingsOverlay(): HTMLElement {
     lifecycleLog?.(`settings: ${retrievalCheckbox.checked ? "Enabled" : "Disabled"} online lookups`);
   });
 
-  page.appendChild(el("h3", "Appearance"));
-  page.appendChild(themeSelect);
-  page.appendChild(retrievalWrap);
-  page.appendChild(el("h3", "AI backend"));
-  page.appendChild(backendSelect);
-  page.appendChild(baseUrlInput);
-  page.appendChild(modelInput);
-  page.appendChild(keyInput);
-  page.appendChild(saveBackend);
-  page.appendChild(forgetKey);
-  page.appendChild(el("h3", "Bundle model"));
-  page.appendChild(modelStatus);
-  page.appendChild(verifyBtn);
-  page.appendChild(downloadBtn);
-  page.appendChild(cancelModelBtn);
-  page.appendChild(progressBar);
-
-  onRuntimeEvent("model-progress", (payload) => {
-    const p = payload as { done?: number; total?: number } | null;
-    if (p && typeof p.total === "number" && p.total > 0) {
-      progressBar.max = p.total;
-      progressBar.value = Math.min(p.done ?? 0, p.total);
-    }
-  });
+  page.appendChild(appearanceRow);
+  page.appendChild(backendGroup);
+  page.appendChild(modelGroup);
+  page.appendChild(privacyGroup);
 
   dialog.appendChild(closeBtn);
   dialog.appendChild(page);

@@ -181,8 +181,10 @@ details pre { background: var(--thinking-bg); border-radius: 6px; }
   position: fixed;
   z-index: 50;
   min-width: 180px;
-  max-height: 280px;
+  max-width: min(360px, 90vw);
+  max-height: min(280px, 60vh);
   overflow-y: auto;
+  overflow-x: auto;
   background: var(--base-bg);
   color: var(--text-fg);
   border: 1px solid var(--border);
@@ -190,11 +192,18 @@ details pre { background: var(--thinking-bg); border-radius: 6px; }
   padding: 4px 0;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
-.popup-item { padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+.popup-item { padding: 4px 10px; cursor: pointer; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .popup-item:hover { background: var(--accent); color: #ffffff; }
+
+/* Settings groups read as Qt QGroupBox sections (muted title + content block). */
+.settings-group { margin: 10px 0 14px; }
+.settings-group > p { margin: 4px 0; }
+.settings-group p { color: var(--muted); font-size: 0.85rem; }
+.settings-group button { margin: 2px 0; }
 
 /* Settings dialog fields stack full-width like the Qt window's form rows. */
 #settings-page input, #settings-page select { display: block; width: 100%; box-sizing: border-box; margin: 2px 0; }
+#settings-page input[type="checkbox"] { display: inline; width: auto; margin-right: 6px; }
 
 /* Favourites tab: Python fav_split structure — horizontal panes (1:2 stretch),
    status below the split; panes stretch to the tab height. */
