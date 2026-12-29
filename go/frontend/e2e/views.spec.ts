@@ -28,7 +28,12 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
+async function openSettings(page) {
+  await page.click("#open-settings");
+}
+
 test("history view lists rows and delete reaches the binding", async ({ page }) => {
+  await page.click("#history-page > button:has-text('History')"); // expand collapsible panel
   await page.click("#history-page button:has-text('Refresh')");
   await expect(page.locator("#history-list p")).toContainText("lookup: run [found]");
   await page.click("#history-list button:has-text('Delete')");
@@ -37,6 +42,7 @@ test("history view lists rows and delete reaches the binding", async ({ page }) 
 });
 
 test("favourites view shows label path and remove reaches the binding", async ({ page }) => {
+  await page.click("#tab-Bookmark");
   await expect(page.locator("#favourites-list p")).toContainText("run [en] — Games");
   await page.click("#favourites-list button:has-text('Remove')");
   const calls = await page.evaluate(() => window.__calls);
@@ -44,6 +50,7 @@ test("favourites view shows label path and remove reaches the binding", async ({
 });
 
 test("settings view loads persisted theme and persists changes", async ({ page }) => {
+  await openSettings(page);
   await expect(page.locator("#theme-select")).toHaveValue("dark");
   await page.selectOption("#theme-select", "light");
   const calls = await page.evaluate(() => window.__calls);
@@ -51,6 +58,7 @@ test("settings view loads persisted theme and persists changes", async ({ page }
 });
 
 test("settings backend section persists selection and key separately", async ({ page }) => {
+  await openSettings(page);
   await expect(page.locator("#backend-select")).toHaveValue("openai_compat");
   await page.selectOption("#backend-select", "anthropic");
   await page.fill("#backend-model", "claude-x");
@@ -62,6 +70,7 @@ test("settings backend section persists selection and key separately", async ({ 
 });
 
 test("model management section shows status and drives verify/download", async ({ page }) => {
+  await openSettings(page);
   await expect(page.locator("#model-status")).toContainText("Bundle model:");
   await page.click("#settings-page button:has-text('Verify integrity')");
   await page.click("#settings-page button:has-text('Download / repair')");
@@ -70,13 +79,14 @@ test("model management section shows status and drives verify/download", async (
 });
 
 test("anki section exports through the save dialog and reports status", async ({ page }) => {
+  await page.click("#tab-Bookmark");
   await page.evaluate(() => {
     (window.runtime as unknown as Record<string, unknown>).SaveDialog = async () => "/tmp/bookmarks.txt";
     const app = window.go!.main!.App as Record<string, unknown>;
     app.ExportToFile = async (f: string, p: string) => { window.__calls.push(["ExportToFile", f, p]); };
   });
   await page.selectOption("#bookmark-format", "json");
-  await page.click("#settings-page button:has-text('Export bookmarks')");
+  await page.click("#favourites-page button:has-text('Export bookmarks')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "ExportToFile" && c[1] === "json" && c[2] === "/tmp/bookmarks.txt")).toBe(true);
   await expect(page.locator("#bookmark-status")).toContainText("Exported to");

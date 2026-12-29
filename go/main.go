@@ -8,7 +8,9 @@ import (
 	"embed"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2"
@@ -149,7 +151,10 @@ func main() {
 
 	var startupCtx context.Context
 	err = wails.Run(&options.App{
-		Title:       app.DisplayName + " " + app.Version,
+		// Window title parity with the Qt implementation (user report 2026-12-28):
+		// "<Product> - <version>", dev checkouts appending their git hash so field
+		// reports identify the exact code; packaged installs carry the plain version.
+		Title:       app.DisplayName + " - " + versionStamp(),
 		Width:       980,
 		Height:      720,
 		AssetServer: &assetserver.Options{Assets: assets},
@@ -190,6 +195,19 @@ func defaultDatasetVersion(repo *lexicon.Repository) string {
 		return "unstamped-dev" // honest placeholder; never invent provenance (§7)
 	}
 	return *v
+}
+
+// versionStamp mirrors main_window.app_version_stamp/build_stamp semantics.
+func versionStamp() string {
+	out, err := exec.Command("git", "rev-parse", "--short", "HEAD").Output() //nolint:gosec // fixed argv
+	if err != nil {
+		return app.Version // packaged install: no git, honest plain version
+	}
+	hash := strings.TrimSpace(string(out))
+	if hash == "" {
+		return app.Version
+	}
+	return app.Version + "+" + hash
 }
 
 func isExistingFile(path string) bool {

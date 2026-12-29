@@ -23,11 +23,12 @@ window.runtime = {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(STUB);
   await page.goto("/");
+  await page.click("#tab-Compose");
 });
 
 test("compose streams thinking deltas then shows the result", async ({ page }) => {
   await page.fill("#compose-input", "draft my reply about the quote");
-  await page.click("#compose-conversation >> xpath=../..//button[text()='Compose']");
+  await page.locator("#compose-page button", { hasText: "Compose" }).click();
   // Thinking section fills from streamed events.
   await expect(page.locator("#compose-conversation details pre")).toHaveText("step-1-2");
   // .last(): the seeded history bubble also carries a provenance line.

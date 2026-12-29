@@ -1,6 +1,8 @@
-// Vocabloom frontend entry: Dictionary + Translate views at parity with the Qt UI
-// (plan §11): provenance labels arrive pre-computed from Go, copy buttons, cancel
-// wiring and a capped process-log panel. Presentation only — no business logic here.
+// Vocabloom frontend entry. Structure mirrors the Qt implementation (ADR-0005/0006,
+// user decisions 2026-12-27): tab bar Lookup | Bookmark | Compose; lookup history is a
+// collapsible panel inside the Lookup tab with its storage toggle travelling with it;
+// Settings lives in its own dialog surface opened from ⌘,/Ctrl+, or the gear button.
+// Presentation only — every value comes from the bound Go services.
 
 import "./style.css";
 import { appendLog, copyText, formatSenses, type LookupResultView } from "./render";
@@ -15,6 +17,11 @@ interface TranslateView {
   provenance_label: string;
 }
 
+interface ComposeView {
+  result: { rewritten?: string | null; note?: string | null; status: string; cached: boolean } | null;
+  provenance_label: string;
+}
+
 declare global {
   interface Window {
     go?: { main?: { App?: Record<string, (...args: never[]) => Promise<unknown>> } };
@@ -24,11 +31,6 @@ declare global {
       OpenDialog(options: unknown): Promise<string>;
     };
   }
-}
-
-interface ComposeView {
-  result: { rewritten?: string | null; note?: string | null; status: string; cached: boolean } | null;
-  provenance_label: string;
 }
 
 const app = () => window.go?.main?.App;
@@ -46,6 +48,34 @@ async function flashCopied(button: HTMLButtonElement): Promise<void> {
     button.textContent = original;
   }, 1200);
 }
+
+// -- tab bar ---------------------------------------------------------------------
+
+const TABS = ["Lookup", "Bookmark", "Compose"] as const;
+type TabName = (typeof TABS)[number];
+
+function buildTabBar(onSelect: (tab: TabName) => void): HTMLElement {
+  const bar = el("div");
+  bar.id = "tab-bar";
+  for (const name of TABS) {
+    const button = el("button", name) as HTMLButtonElement;
+    button.id = `tab-${name}`;
+    button.addEventListener("click", () => onSelect(name));
+    bar.appendChild(button);
+  }
+  return bar;
+}
+
+function showTab(panes: Record<TabName, HTMLElement>, tab: TabName): void {
+  for (const name of TABS) {
+    panes[name].style.display = name === tab ? "" : "none";
+  }
+  for (const name of TABS) {
+    document.getElementById(`tab-${name}`)?.classList.toggle("active", name === tab);
+  }
+}
+
+// -- Lookup pane ------------------------------------------------------------------
 
 function renderLookup(view: LookupView | null, error: string | null, host: HTMLElement): void {
   host.textContent = "";
@@ -128,39 +158,247 @@ function renderTranslate(view: TranslateView | null, error: string | null, host:
   host.appendChild(copy);
 }
 
-function buildView(name: string, run: (query: string) => Promise<void>, cancel: () => void): HTMLElement {
+function buildLookupPane(): HTMLElement {
   const page = el("div");
+  page.id = "dictionary-page";
+
+  const inputRow = el("div");
   const input = el("input") as HTMLInputElement;
-  input.id = `${name}-input`;
-  input.placeholder = name === "dictionary" ? "Look up a word…" : "Type or paste text…";
-  input.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter") void run(input.value);
-  });
+  input.id = "dictionary-input";
+  input.placeholder = "Look up a word…";
   const submit = el("button", "Go");
-  submit.addEventListener("click", () => void run(input.value));
-  const cancelBtn = el("button", "Cancel");
-  cancelBtn.addEventListener("click", cancel);
+  submit.addEventListener("click", () => void runLookup());
+  input.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter") void runLookup();
+  });
+  inputRow.appendChild(input);
+  inputRow.appendChild(submit);
+
   const results = el("div");
-  results.id = `${name}-results`;
-  page.appendChild(input);
-  page.appendChild(submit);
-  page.appendChild(cancelBtn);
+  results.id = "dictionary-results";
+
+  async function runLookup(): Promise<void> {
+    const api = app()?.Lookup as ((ctx: unknown, q: string) => Promise<LookupView>) | undefined;
+    if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
+    try {
+      renderLookup(await api(null, input.value), null, results);
+    } catch (err) {
+      renderLookup(null, String(err), results);
+    }
+  }
+
+  // Translation shares the Lookup tab until smart routing lands (ADR-0005 merge is
+  // behavioural work; chrome parity first).
+  const translateRow = el("div");
+  const translateInput = el("input") as HTMLInputElement;
+  translateInput.id = "translate-input";
+  translateInput.placeholder = "Translate a sentence…";
+  const translateSubmit = el("button", "Translate");
+  const translateResults = el("div");
+  translateResults.id = "translate-results";
+  translateSubmit.addEventListener("click", () => void runTranslate());
+  translateInput.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter") void runTranslate();
+  });
+  translateRow.appendChild(translateInput);
+  translateRow.appendChild(translateSubmit);
+
+  async function runTranslate(): Promise<void> {
+    const api = app()?.Translate as ((ctx: unknown, t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
+    if (!api) return renderTranslate(null, "Backend not connected — build with wails to enable translation.", translateResults);
+    try {
+      renderTranslate(await api(null, translateInput.value, "en", "zh-Hans"), null, translateResults);
+    } catch (err) {
+      renderTranslate(null, String(err), translateResults);
+    }
+  }
+
+  const cancelRow = el("div");
+  const cancelBtn = el("button", "Cancel");
+  cancelBtn.addEventListener("click", () => void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.());
+  cancelRow.appendChild(cancelBtn);
+
+  // History: collapsible panel with its storage toggle travelling with it (ADR-0003).
+  const historyToggleWrap = el("div");
+  const historyCheckbox = el("input") as HTMLInputElement;
+  historyCheckbox.id = "history-toggle";
+  historyCheckbox.type = "checkbox";
+  const historyLabel = el("label", "Save lookup history") as HTMLLabelElement;
+  historyLabel.htmlFor = "history-toggle";
+  historyToggleWrap.appendChild(historyCheckbox);
+  historyToggleWrap.appendChild(historyLabel);
+
+  const historySection = buildHistorySection();
+  page.appendChild(inputRow);
   page.appendChild(results);
+  page.appendChild(translateRow);
+  page.appendChild(translateResults);
+  page.appendChild(cancelRow);
+  page.appendChild(historyToggleWrap);
+  page.appendChild(historySection);
   return page;
 }
 
-/** Compose chat view: bubbles + live thinking section fed by named events. */
-function buildComposeView(root: HTMLElement): void {
+// -- History section (collapsible panel inside the Lookup tab) ---------------------
+
+function buildHistorySection(): HTMLElement {
+  const wrap = el("div");
+  wrap.id = "history-page";
+  const toggle = el("button", "History ▸") as HTMLButtonElement;
+  const body = el("div");
+  body.style.display = "none";
+
+  const kindSelect = el("select") as HTMLSelectElement;
+  for (const [value, label] of [["", "all kinds"], ["lookup", "lookups"], ["translation", "translations"], ["compose", "composes"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
+    kindSelect.appendChild(opt);
+  }
+  const search = el("input") as HTMLInputElement;
+  search.id = "history-search";
+  search.placeholder = "Search history…";
+  const refresh = el("button", "Refresh");
+  const clearAll = el("button", "Clear all");
+  const list = el("div");
+  list.id = "history-list";
+
+  async function reload(): Promise<void> {
+    const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
+    if (!api) return;
+    const kind = kindSelect.value === "" ? null : kindSelect.value;
+    const rows = (await api(100, kind, search.value)) as Array<{ id: number; query: string; kind: string; status: string }>;
+    list.textContent = "";
+    for (const row of rows) {
+      const line = el("p", `${row.kind}: ${row.query} [${row.status}]`);
+      const del = el("button", "Delete") as HTMLButtonElement;
+      del.addEventListener("click", () => void (app()?.DeleteHistory as ((id: number) => Promise<void>) | undefined)?.(row.id));
+      line.appendChild(del);
+      list.appendChild(line);
+    }
+  }
+
+  refresh.addEventListener("click", () => void reload());
+  clearAll.addEventListener("click", () => void (app()?.ClearHistory as (() => Promise<void>) | undefined)?.());
+  toggle.addEventListener("click", () => {
+    const hidden = body.style.display === "none";
+    body.style.display = hidden ? "" : "none";
+    toggle.textContent = hidden ? "History ▾" : "History ▸";
+    if (hidden) void reload();
+  });
+
+  body.appendChild(kindSelect);
+  body.appendChild(search);
+  body.appendChild(refresh);
+  body.appendChild(clearAll);
+  body.appendChild(list);
+  wrap.appendChild(toggle);
+  wrap.appendChild(body);
+  return wrap;
+}
+
+// -- Bookmark pane ------------------------------------------------------------------
+
+function buildBookmarkPane(): HTMLElement {
   const page = el("div");
+  page.id = "favourites-page";
+  const labelName = el("input") as HTMLInputElement;
+  labelName.id = "label-name";
+  labelName.placeholder = "New label name…";
+  const createLabel = el("button", "Create label");
+  const list = el("div");
+  list.id = "favourites-list";
+
+  async function reload(): Promise<void> {
+    const api = app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_path?: string[] }>>) | undefined;
+    if (!api) return;
+    const rows = await api();
+    list.textContent = "";
+    for (const row of rows) {
+      const path = (row.label_path ?? []).join(" / ");
+      const line = el("p", `${row.headword} [${row.language}]${path ? " — " + path : ""}`);
+      const del = el("button", "Remove") as HTMLButtonElement;
+      del.addEventListener("click", () => void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(row.headword, row.language));
+      line.appendChild(del);
+      list.appendChild(line);
+    }
+  }
+
+  createLabel.addEventListener("click", () => {
+    const name = labelName.value.trim();
+    if (name === "") return;
+    void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, null);
+    labelName.value = "";
+  });
+
+  // Anki bookmarks section: native dialogs choose paths; the bindings do the IO.
+  const formatSelect = el("select") as HTMLSelectElement;
+  formatSelect.id = "bookmark-format";
+  for (const [value, label] of [["text", "Anki notes (.txt)"], ["json", "JSON"], ["csv", "CSV"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
+    formatSelect.appendChild(opt);
+  }
+  const exportBtn = el("button", "Export bookmarks");
+  const importBtn = el("button", "Import bookmarks");
+  const bookmarkStatus = el("p");
+  bookmarkStatus.id = "bookmark-status";
+
+  exportBtn.addEventListener("click", () => {
+    void (async () => {
+      const saveDialog = window.runtime?.SaveDialog as ((o: unknown) => Promise<string>) | undefined;
+      if (!saveDialog) return;
+      const path = await saveDialog({ filters: [{ name: "Bookmark export", pattern: ["txt", "json", "csv"] }] });
+      if (path === "") return; // user cancelled
+      const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
+      if (!api) return;
+      await api(formatSelect.value, path);
+      bookmarkStatus.textContent = `Exported to ${path}`;
+    })();
+  });
+
+  importBtn.addEventListener("click", () => {
+    void (async () => {
+      const openDialog = window.runtime?.OpenDialog as ((o: unknown) => Promise<string>) | undefined;
+      if (!openDialog) return;
+      const path = await openDialog({ filters: [{ name: "Anki notes", pattern: ["txt"] }] });
+      if (path === "") return; // user cancelled
+      const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
+      if (!api) return;
+      try {
+        const result = await api(path);
+        bookmarkStatus.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
+      } catch (err) {
+        bookmarkStatus.textContent = String(err);
+      }
+    })();
+  });
+
+  page.appendChild(labelName);
+  page.appendChild(createLabel);
+  page.appendChild(list);
+  page.appendChild(el("h3", "Anki bookmarks"));
+  page.appendChild(formatSelect);
+  page.appendChild(exportBtn);
+  page.appendChild(importBtn);
+  page.appendChild(bookmarkStatus);
+  void reload(); // initial load so the view is current on open
+  return page;
+}
+
+// -- Compose pane --------------------------------------------------------------------
+
+function buildComposePane(): HTMLElement {
+  const page = el("div");
+  page.id = "compose-page";
   const input = el("textarea") as HTMLTextAreaElement;
   input.id = "compose-input";
   input.rows = 4;
-  input.placeholder = "Type or paste text to compose…";
+  input.placeholder = 'Paste or type the email/message — plus what you need, e.g. "write a reply"…';
   const toneSelect = el("select") as HTMLSelectElement;
   toneSelect.id = "compose-tone";
-  for (const tone of ["neutral", "friendly", "formal"]) {
-    const opt = el("option", tone) as HTMLOptionElement;
-    opt.value = tone;
+  for (const [value, label] of [["neutral", "Neutral"], ["friendly", "Friendly"], ["formal", "Formal"]]) {
+    const opt = el("option", label) as HTMLOptionElement;
+    opt.value = value;
     toneSelect.appendChild(opt);
   }
   const send = el("button", "Compose");
@@ -251,99 +489,26 @@ function buildComposeView(root: HTMLElement): void {
   page.appendChild(send);
   page.appendChild(cancelBtn);
   page.appendChild(conversation);
-  root.appendChild(page);
   void seedFromHistory();
+  return page;
 }
 
-/** History view: newest-first rows, kind filter, literal search, delete/clear. */
-function buildHistoryView(root: HTMLElement): void {
-  const page = el("div");
-  page.id = "history-page";
-  const kindSelect = el("select") as HTMLSelectElement;
-  for (const [value, label] of [["", "all kinds"], ["lookup", "lookups"], ["translation", "translations"], ["compose", "composes"]]) {
-    const opt = el("option", label) as HTMLOptionElement;
-    opt.value = value;
-    kindSelect.appendChild(opt);
-  }
-  const search = el("input") as HTMLInputElement;
-  search.id = "history-search";
-  search.placeholder = "Search history…";
-  const refresh = el("button", "Refresh");
-  const clearAll = el("button", "Clear all");
-  const list = el("div");
-  list.id = "history-list";
+// -- Settings dialog surface -----------------------------------------------------------
 
-  async function reload(): Promise<void> {
-    const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
-    if (!api) return;
-    const kind = kindSelect.value === "" ? null : kindSelect.value;
-    const rows = (await api(100, kind, search.value)) as Array<{ id: number; query: string; kind: string; status: string }>;
-    list.textContent = "";
-    for (const row of rows) {
-      const line = el("p", `${row.kind}: ${row.query} [${row.status}]`);
-      const del = el("button", "Delete") as HTMLButtonElement;
-      del.addEventListener("click", () => void (app()?.DeleteHistory as ((id: number) => Promise<void>) | undefined)?.(row.id));
-      line.appendChild(del);
-      list.appendChild(line);
-    }
-  }
-
-  refresh.addEventListener("click", () => void reload());
-  clearAll.addEventListener("click", () => void (app()?.ClearHistory as (() => Promise<void>) | undefined)?.());
-  page.appendChild(kindSelect);
-  page.appendChild(search);
-  page.appendChild(refresh);
-  page.appendChild(clearAll);
-  page.appendChild(list);
-  root.appendChild(page);
-}
-
-/** Favourites view: label tree management + saved headwords with remove. */
-function buildFavouritesView(root: HTMLElement): void {
-  const page = el("div");
-  page.id = "favourites-page";
-  const labelName = el("input") as HTMLInputElement;
-  labelName.id = "label-name";
-  labelName.placeholder = "New label name…";
-  const createLabel = el("button", "Create label");
-  const list = el("div");
-  list.id = "favourites-list";
-
-  async function reload(): Promise<void> {
-    const api = app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_path?: string[] }>>) | undefined;
-    if (!api) return;
-    const rows = await api();
-    list.textContent = "";
-    for (const row of rows) {
-      const path = (row.label_path ?? []).join(" / ");
-      const line = el("p", `${row.headword} [${row.language}]${path ? " — " + path : ""}`);
-      const del = el("button", "Remove") as HTMLButtonElement;
-      del.addEventListener("click", () => void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(row.headword, row.language));
-      line.appendChild(del);
-      list.appendChild(line);
-    }
-  }
-
-  createLabel.addEventListener("click", () => {
-    const name = labelName.value.trim();
-    if (name === "") return;
-    void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, null);
-    labelName.value = "";
+function buildSettingsOverlay(): HTMLElement {
+  const overlay = el("div");
+  overlay.id = "settings-overlay";
+  overlay.style.display = "none";
+  const dialog = el("div");
+  dialog.id = "settings-dialog";
+  const closeBtn = el("button", "Close") as HTMLButtonElement;
+  closeBtn.addEventListener("click", () => {
+    overlay.style.display = "none";
   });
-  const refresh = el("button", "Refresh");
-  refresh.addEventListener("click", () => void reload());
-  page.appendChild(labelName);
-  page.appendChild(createLabel);
-  page.appendChild(refresh);
-  page.appendChild(list);
-  root.appendChild(page);
-  void reload(); // initial load so the view is current on open
-}
 
-/** Settings view: theme + history toggle persisted through the store bindings. */
-function buildSettingsView(root: HTMLElement): void {
   const page = el("div");
   page.id = "settings-page";
+
   const themeSelect = el("select") as HTMLSelectElement;
   themeSelect.id = "theme-select";
   for (const mode of ["system", "light", "dark"]) {
@@ -351,23 +516,15 @@ function buildSettingsView(root: HTMLElement): void {
     opt.value = mode;
     themeSelect.appendChild(opt);
   }
-  const historyToggle = el("input") as HTMLInputElement;
-  historyToggle.id = "history-toggle";
-  historyToggle.type = "checkbox";
-  const historyLabel = el("label", "Record history") as HTMLLabelElement;
-  historyLabel.htmlFor = "history-toggle";
 
   async function load(): Promise<void> {
     const get = app()?.GetSetting as ((k: string, d: string) => Promise<string>) | undefined;
     if (!get) return;
     themeSelect.value = await get("theme", "system");
-    historyToggle.checked = (await get("history_enabled", "1")) === "1";
   }
   themeSelect.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("theme", themeSelect.value));
-  historyToggle.addEventListener("change", () => void (app()?.SetSetting as ((k: string, v: string) => Promise<void>) | undefined)?.("history_enabled", historyToggle.checked ? "1" : "0"));
 
-  // AI backend section (ADR-0001): selection persists in settings; the API key
-  // lives only in the owner-only keystore via dedicated bindings.
+  // AI backend section (ADR-0001).
   const backendSelect = el("select") as HTMLSelectElement;
   backendSelect.id = "backend-select";
   for (const [value, label] of [["openai_compat", "OpenAI-compatible"], ["anthropic", "Anthropic"]]) {
@@ -382,8 +539,8 @@ function buildSettingsView(root: HTMLElement): void {
   modelInput.id = "backend-model";
   modelInput.placeholder = "Model name…";
   const keyInput = el("input") as HTMLInputElement;
-  keyInput.id = "backend-api-key";
   keyInput.type = "password";
+  keyInput.id = "backend-api-key";
   keyInput.placeholder = "API key (stored owner-only)…";
   const saveBackend = el("button", "Save backend");
   const forgetKey = el("button", "Forget API key");
@@ -408,10 +565,7 @@ function buildSettingsView(root: HTMLElement): void {
   });
   forgetKey.addEventListener("click", () => void (app()?.ForgetRemoteKey as ((t: string) => Promise<void>) | undefined)?.(backendSelect.value));
 
-  page.appendChild(themeSelect);
-  page.appendChild(historyLabel);
-  page.appendChild(historyToggle);
-  // Model management section: fast status label, verify + download with progress.
+  // Model management section.
   const modelStatus = el("p");
   modelStatus.id = "model-status";
   const progressBar = el("progress") as HTMLProgressElement;
@@ -419,7 +573,7 @@ function buildSettingsView(root: HTMLElement): void {
   progressBar.style.display = "none";
   const verifyBtn = el("button", "Verify integrity");
   const downloadBtn = el("button", "Download / repair");
-  const cancelBtn2 = el("button", "Cancel download");
+  const cancelModelBtn = el("button", "Cancel download");
 
   async function refreshModelStatus(): Promise<void> {
     const api = app()?.ModelStatus as ((p: string) => Promise<{ state: string }>) | undefined;
@@ -433,8 +587,10 @@ function buildSettingsView(root: HTMLElement): void {
     progressBar.style.display = "";
     void (app()?.DownloadModel as ((c: unknown, p: string) => Promise<string>) | undefined)?.(null, "qwen3-4b-ud-q3kxl");
   });
-  cancelBtn2.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
+  cancelModelBtn.addEventListener("click", () => void (app()?.CancelModelDownload as (() => void) | undefined)?.());
 
+  page.appendChild(el("h3", "Appearance"));
+  page.appendChild(themeSelect);
   page.appendChild(el("h3", "AI backend"));
   page.appendChild(backendSelect);
   page.appendChild(baseUrlInput);
@@ -442,60 +598,13 @@ function buildSettingsView(root: HTMLElement): void {
   page.appendChild(keyInput);
   page.appendChild(saveBackend);
   page.appendChild(forgetKey);
-  // Anki bookmarks section: native dialogs choose paths; the bindings do the IO.
-  const formatSelect = el("select") as HTMLSelectElement;
-  formatSelect.id = "bookmark-format";
-  for (const [value, label] of [["text", "Anki notes (.txt)"], ["json", "JSON"], ["csv", "CSV"]]) {
-    const opt = el("option", label) as HTMLOptionElement;
-    opt.value = value;
-    formatSelect.appendChild(opt);
-  }
-  const exportBtn = el("button", "Export bookmarks");
-  const importBtn = el("button", "Import bookmarks");
-  const bookmarkStatus = el("p");
-  bookmarkStatus.id = "bookmark-status";
-
-  exportBtn.addEventListener("click", () => {
-    void (async () => {
-      const saveDialog = window.runtime?.SaveDialog as ((o: unknown) => Promise<string>) | undefined;
-      if (!saveDialog) return;
-      const path = await saveDialog({ filters: [{ name: "Bookmark export", pattern: ["txt", "json", "csv"] }] });
-      if (path === "") return; // user cancelled
-      const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
-      if (!api) return;
-      await api(formatSelect.value, path);
-      bookmarkStatus.textContent = `Exported to ${path}`;
-    })();
-  });
-
-  importBtn.addEventListener("click", () => {
-    void (async () => {
-      const openDialog = window.runtime?.OpenDialog as ((o: unknown) => Promise<string>) | undefined;
-      if (!openDialog) return;
-      const path = await openDialog({ filters: [{ name: "Anki notes", pattern: ["txt"] }] });
-      if (path === "") return; // user cancelled
-      const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
-      if (!api) return;
-      try {
-        const result = await api(path);
-        bookmarkStatus.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
-      } catch (err) {
-        bookmarkStatus.textContent = String(err);
-      }
-    })();
-  });
-
-  page.appendChild(el("h3", "Anki bookmarks"));
-  page.appendChild(formatSelect);
-  page.appendChild(exportBtn);
-  page.appendChild(importBtn);
-  page.appendChild(bookmarkStatus);
   page.appendChild(el("h3", "Bundle model"));
   page.appendChild(modelStatus);
   page.appendChild(verifyBtn);
   page.appendChild(downloadBtn);
-  page.appendChild(cancelBtn2);
+  page.appendChild(cancelModelBtn);
   page.appendChild(progressBar);
+
   window.runtime?.EventsOn("model-progress", (payload) => {
     const p = payload as { done?: number; total?: number } | null;
     if (p && typeof p.total === "number" && p.total > 0) {
@@ -503,75 +612,78 @@ function buildSettingsView(root: HTMLElement): void {
       progressBar.value = Math.min(p.done ?? 0, p.total);
     }
   });
-  root.appendChild(page);
-  void refreshModelStatus();
+
+  dialog.appendChild(closeBtn);
+  dialog.appendChild(page);
+  overlay.appendChild(dialog);
   void load();
   void loadBackend();
+  void refreshModelStatus();
+  return overlay;
 }
+
+function openSettings(overlay: HTMLElement): void {
+  overlay.style.display = "";
+}
+
+// -- process log ------------------------------------------------------------------------
+
+function buildProcessLog(): { toggle: HTMLElement; panel: HTMLElement } {
+  let logLines: string[] = [];
+  const logPanel = el("pre");
+  logPanel.id = "process-log";
+  logPanel.style.display = "none";
+  const toggle = el("button", "Process log ▸") as HTMLButtonElement;
+  toggle.addEventListener("click", () => {
+    const hidden = logPanel.style.display === "none";
+    logPanel.style.display = hidden ? "" : "none";
+    toggle.textContent = hidden ? "Process log ▾" : "Process log ▸";
+  });
+  window.runtime?.EventsOn("process-log", (payload) => {
+    if (typeof payload !== "string") return;
+    logLines = appendLog(logLines, payload);
+    logPanel.textContent = logLines.join("\n");
+  });
+  return { toggle, panel: logPanel };
+}
+
+// -- main ---------------------------------------------------------------------------------
 
 function main(): void {
   const root = document.getElementById("app");
   if (!root) return;
   root.textContent = "";
 
-  const tabs = el("div");
-  const dictPage = buildView(
-    "dictionary",
-    async (query) => {
-      const api = app()?.Lookup as ((ctx: unknown, q: string) => Promise<LookupView>) | undefined;
-      if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", dictResults);
-      try {
-        renderLookup(await api(null, query), null, dictResults);
-      } catch (err) {
-        renderLookup(null, String(err), dictResults);
-      }
-    },
-    () => void (app()?.CancelLookup as (() => Promise<void>) | undefined)?.(),
-  );
-  const dictResults = dictPage.querySelector("#dictionary-results") as HTMLElement;
+  const panes: Record<TabName, HTMLElement> = {
+    Lookup: buildLookupPane(),
+    Bookmark: buildBookmarkPane(),
+    Compose: buildComposePane(),
+  };
+  const bar = buildTabBar((tab) => showTab(panes, tab));
+  root.appendChild(bar);
+  for (const name of TABS) root.appendChild(panes[name]);
 
-  const translatePage = buildView(
-    "translate",
-    async (text) => {
-      const api = app()?.Translate as ((ctx: unknown, t: string, s: string, g: string) => Promise<TranslateView>) | undefined;
-      if (!api) return renderTranslate(null, "Backend not connected — build with wails to enable translation.", translateResults);
-      try {
-        renderTranslate(await api(null, text, "en", "zh-Hans"), null, translateResults);
-      } catch (err) {
-        renderTranslate(null, String(err), translateResults);
-      }
-    },
-    () => void (app()?.CancelTranslate as (() => Promise<void>) | undefined)?.(),
-  );
-  const translateResults = translatePage.querySelector("#translate-results") as HTMLElement;
-
-  tabs.appendChild(dictPage);
-  tabs.appendChild(translatePage);
-  root.appendChild(tabs);
-  buildComposeView(root);
-  buildHistoryView(root);
-  buildFavouritesView(root);
-  buildSettingsView(root);
-
-  // Process log panel: collapsed by default, capped at 200 lines (plan §11).
-  let logLines: string[] = [];
-  const logPanel = el("pre");
-  logPanel.id = "process-log";
-  logPanel.style.display = "none";
-  const toggle = el("button", "Process log ▸");
-  toggle.addEventListener("click", () => {
-    const hidden = logPanel.style.display === "none";
-    logPanel.style.display = hidden ? "" : "none";
-    toggle.textContent = hidden ? "Process log ▾" : "Process log ▸";
+  // Settings dialog surface: gear button + ⌘,/Ctrl+, parity with the Qt menu action.
+  const settingsOverlay = buildSettingsOverlay();
+  const gear = el("button", "⚙") as HTMLButtonElement;
+  gear.id = "open-settings";
+  gear.title = "Settings (⌘,)";
+  gear.addEventListener("click", () => openSettings(settingsOverlay));
+  root.appendChild(gear);
+  root.appendChild(settingsOverlay);
+  window.addEventListener("keydown", (e) => {
+    const ke = e as KeyboardEvent;
+    if ((ke.metaKey || ke.ctrlKey) && ke.key === ",") {
+      ke.preventDefault();
+      openSettings(settingsOverlay);
+    }
   });
-  root.appendChild(toggle);
-  root.appendChild(logPanel);
 
-  window.runtime?.EventsOn("process-log", (payload) => {
-    if (typeof payload !== "string") return;
-    logLines = appendLog(logLines, payload);
-    logPanel.textContent = logLines.join("\n");
-  });
+  const log = buildProcessLog();
+  root.appendChild(log.toggle);
+  root.appendChild(log.panel);
+
+  showTab(panes, "Lookup");
 }
 
 main();
