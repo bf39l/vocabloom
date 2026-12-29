@@ -1702,8 +1702,8 @@ function buildSettingsOverlay(): HTMLElement {
     ),
   );
 
-  // -- Bundle model (plan §13) -----------------------------------------------------
-  const modelGroup = section("Bundle model");
+  // -- Local model (plan §13) -----------------------------------------------------
+  const modelGroup = section("Local model");
   const modelStatus = el("p");
   modelStatus.id = "model-status";
   const progressBar = el("progress") as HTMLProgressElement;
@@ -1737,13 +1737,13 @@ function buildSettingsOverlay(): HTMLElement {
     // Wording parity with Qt's _apply_model_status (sizes in GB).
     const sizeGb = (view.expected_size ?? 0) / 1e9;
     if (view.state === "verified") {
-      modelStatus.textContent = `Bundle model installed and verified (${sizeGb.toFixed(2)} GB).`;
+      modelStatus.textContent = `Local model installed and verified (${sizeGb.toFixed(2)} GB).`;
       downloadBtn.textContent = "Download again (repair)";
     } else if (view.state === "unverified") {
-      modelStatus.textContent = `Bundle model installed (${sizeGb.toFixed(2)} GB) — integrity not verified yet.`;
+      modelStatus.textContent = `Local model installed (${sizeGb.toFixed(2)} GB) — integrity not verified yet.`;
       downloadBtn.textContent = "Download / repair";
     } else if (view.state === "corrupt") {
-      modelStatus.textContent = "Bundle model artifact is corrupt or the wrong size — download again.";
+      modelStatus.textContent = "Local model artifact is corrupt or the wrong size — download again.";
       downloadBtn.textContent = "Download / repair";
     } else {
       modelStatus.textContent = `Model not installed — AI features need a one-time download (${sizeGb.toFixed(2)} GB).`;

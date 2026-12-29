@@ -132,6 +132,7 @@ test("settings AI backend matches the Python three-way selector", async ({ page 
 
 test("model management section shows status and drives download (verify gated by state)", async ({ page }) => {
   await openSettings(page);
+  await expect(page.locator("#settings-page h3", { hasText: "Local model" })).toBeVisible();
   await expect(page.locator("#model-status")).toContainText("Model not installed");
   // Qt parity: Verify integrity is disabled while the artifact is missing.
   await expect(page.locator("#settings-page button:has-text('Verify integrity')")).toBeDisabled();
