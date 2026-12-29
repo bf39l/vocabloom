@@ -214,7 +214,7 @@ function buildLookupPane(): HTMLElement {
   results.id = "dictionary-results";
 
   async function runLookup(): Promise<void> {
-    const api = app()?.Lookup as ((ctx: unknown, q: string) => Promise<LookupView>) | undefined;
+    const api = app()?.Lookup as ((ctx: unknown, q: string, src: string, tgt: string) => Promise<LookupView>) | undefined;
     if (!api) return renderLookup(null, "Backend not connected — build with wails to enable lookups.", results);
     try {
       const [src, tgt] = directionSelect.value.split("|");
