@@ -12,7 +12,7 @@ Last updated 2026-12-30 at commit b94aab5+.
 | Lemma fallback for inflected EN forms | same | `LookupLemmaFor` chain | lookup tests + lexicon repo tests | done |
 | zh-Hant → zh-Hans variant resolution | same + repository split queries | `adapters/lexicon` fallback chain | `repository_test.go` traditional-input test | done |
 | Model enrichment for unknown terms, honest NOT_FOUND | same | coordinator model path | lookup parity vectors | done |
-| Grounded web synthesis (consent-gated, WEB origin precedence) | same + retrieval policy | `app/retrieval.go` + origins | retrieval/lookup tests | done |
+| Grounded web synthesis (consent-gated, WEB origin precedence) | same + retrieval policy | `app/retrieval.go` + origins; fetcher: `adapters/retrieval/wiktionary.go` | coordinator tests + 6 httptest fetcher tests | done |
 | Provenance labels incl. cached suffix | `ui/main_window.provenance_label` | `uiapp.ProvenanceLabel` | `uiapp/binding_test.go` table | done |
 | Copy button, process log panel, cancel | Qt views | frontend views + bindings | Playwright flows (dictionary.spec) | done |
 
