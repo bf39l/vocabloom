@@ -46,6 +46,7 @@ func main() {
 	// coordinators degrade honestly to NOT_FOUND with a caveat in that state.
 	bindings := &uiapp.App{
 		Store:        store,
+		Favs:         store,
 		LookupCoord:  app.NewLookupCoordinator(repo, nil, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
 		TranslateCo:  app.NewTranslationCoordinator(nil, prompts.Engine{}, store, store, cacheCtx),
 		ComposeCoord: app.NewComposeCoordinator(nil, prompts.Engine{}, store, store, cacheCtx),

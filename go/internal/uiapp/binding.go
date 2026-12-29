@@ -15,7 +15,8 @@ import (
 
 // App is the bound service surface exposed to the frontend.
 type App struct {
-	Store        HistoryStore // nil until the composition root wires storage
+	Store        HistoryStore   // nil until the composition root wires storage
+	Favs         FavouriteStore // nil until the composition root wires storage
 	LookupCoord  *app.LookupCoordinator
 	TranslateCo  *app.TranslationCoordinator
 	ComposeCoord *app.ComposeCoordinator
@@ -217,6 +218,64 @@ func (a *App) SetSetting(key, value string) error {
 		return nil
 	}
 	return a.Store.SetSetting(key, value)
+}
+
+// FavouriteStore is the slice of storage the favourites/labels views need.
+type FavouriteStore interface {
+	UpsertFavourite(headword string, language domain.Language, sourceEntryID, note *string, labelID *int, resultSnapshot *string) error
+	RemoveFavourite(headword string, language domain.Language) error
+	ListFavourites() ([]domain.FavouriteItem, error)
+	ListLabels() ([]domain.FavouriteLabel, error)
+	CreateLabel(name string, parentID *int) (int, error)
+	DeleteLabel(id int) error
+}
+
+// AddFavourite saves or updates a headword with optional note/label/result snapshot.
+func (a *App) AddFavourite(headword string, language domain.Language, sourceEntryID, note *string, labelID *int, resultSnapshot *string) error {
+	if a.Favs == nil || headword == "" {
+		return nil // honest no-op until storage is wired or input invalid
+	}
+	return a.Favs.UpsertFavourite(headword, language, sourceEntryID, note, labelID, resultSnapshot)
+}
+
+// RemoveFavourite deletes one saved headword.
+func (a *App) RemoveFavourite(headword string, language domain.Language) error {
+	if a.Favs == nil {
+		return nil
+	}
+	return a.Favs.RemoveFavourite(headword, language)
+}
+
+// ListFavourites returns saved headwords newest-first with computed label paths.
+func (a *App) ListFavourites() ([]domain.FavouriteItem, error) {
+	if a.Favs == nil {
+		return nil, nil
+	}
+	return a.Favs.ListFavourites()
+}
+
+// ListLabels returns the label tree rows ordered by name.
+func (a *App) ListLabels() ([]domain.FavouriteLabel, error) {
+	if a.Favs == nil {
+		return nil, nil
+	}
+	return a.Favs.ListLabels()
+}
+
+// CreateLabel inserts a label under an optional parent and returns its id.
+func (a *App) CreateLabel(name string, parentID *int) (int, error) {
+	if a.Favs == nil || name == "" {
+		return 0, nil
+	}
+	return a.Favs.CreateLabel(name, parentID)
+}
+
+// DeleteLabel removes a label and its whole subtree.
+func (a *App) DeleteLabel(id int) error {
+	if a.Favs == nil {
+		return nil
+	}
+	return a.Favs.DeleteLabel(id)
 }
 
 // ComposeView is the presentation DTO for one compose (rewrite) result.

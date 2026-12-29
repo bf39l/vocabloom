@@ -243,3 +243,47 @@ func TestHistoryAndSettingsBindingsAgainstRealStore(t *testing.T) {
 		t.Errorf("nil store default wrong: %q", v)
 	}
 }
+
+func TestFavouritesBindingsAgainstRealStore(t *testing.T) {
+	dir := t.TempDir()
+	store, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	a := &App{Favs: store}
+	labelID, err := a.CreateLabel("Games", nil)
+	if err != nil || labelID == 0 {
+		t.Fatalf("create label: %v id=%d", err, labelID)
+	}
+	snapshot := `{"query":"run"}`
+	if err := a.AddFavourite("run", domain.EN, nil, strPtrLocal("a note"), &labelID, &snapshot); err != nil {
+		t.Fatalf("add favourite: %v", err)
+	}
+	items, err := a.ListFavourites()
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list favourites: %v %+v", err, items)
+	}
+	if len(items[0].LabelPath) != 1 || items[0].LabelPath[0] != "Games" {
+		t.Errorf("label path wrong: %v", items[0].LabelPath)
+	}
+	if err := a.RemoveFavourite("run", domain.EN); err != nil {
+		t.Fatalf("remove favourite: %v", err)
+	}
+	items, _ = a.ListFavourites()
+	if len(items) != 0 {
+		t.Errorf("remove must clear the row: %+v", items)
+	}
+
+	// Nil store degrades honestly.
+	bare := &App{}
+	if err := bare.AddFavourite("x", domain.EN, nil, nil, nil, nil); err != nil {
+		t.Errorf("nil store add must be a no-op: %v", err)
+	}
+	if items, err := bare.ListFavourites(); err != nil || len(items) != 0 {
+		t.Errorf("nil store list must be honest empty: %v %+v", err, items)
+	}
+}
+
+func strPtrLocal(s string) *string { return &s }
