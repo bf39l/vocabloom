@@ -19,8 +19,20 @@ import (
 )
 
 // App is the bound service surface exposed to the frontend.
+// RewriteHistoryStore is the slice of storage the chat view seeds from.
+type RewriteHistoryStore interface {
+	ListRewrites(limit int) ([]domain.RewriteHistoryItem, error)
+}
+
+// AppStateStore combines the storage surfaces the binding layer needs; the SQLite
+// adapter satisfies both halves with one type.
+type AppStateStore interface {
+	HistoryStore
+	RewriteHistoryStore
+}
+
 type App struct {
-	Store        HistoryStore     // nil until the composition root wires storage
+	Store        AppStateStore    // nil until the composition root wires storage
 	Models       ModelManager     // nil until the composition root wires runtime management
 	ModelDir     string           // canonical download destination (user-data models dir)
 	Keys         KeyStore         // owner-only credential store (ADR-0001)
@@ -562,6 +574,15 @@ func (a *App) ImportFromFile(path string) (ImportResult, error) {
 
 // Version returns the product version string shown in the UI footer.
 func (a *App) Version() string { return app.Version }
+
+// ListRewrites returns persistent rewrite history newest-first; the Compose chat
+// view seeds conversation bubbles from it ONCE (amendment 2026-12-27).
+func (a *App) ListRewrites(limit int) ([]domain.RewriteHistoryItem, error) {
+	if a.Store == nil {
+		return nil, nil // honest empty until storage is wired
+	}
+	return a.Store.ListRewrites(limit)
+}
 
 // ComposeView is the presentation DTO for one compose (rewrite) result.
 type ComposeView struct {

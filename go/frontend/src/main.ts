@@ -169,10 +169,40 @@ function buildComposeView(root: HTMLElement): void {
   conversation.id = "compose-conversation";
 
   let thinkingTarget: HTMLElement | null = null;
+  // Seed conversation bubbles ONCE from persistent rewrite history (amendment
+  // 2026-12-27). liveKeys guards the race where a fast live result lands before
+  // the first history emission resolves — without it the just-recorded rewrite
+  // would seed twice.
+  const liveKeys = new Set<string>();
+  let seeded = false;
+
+  async function seedFromHistory(): Promise<void> {
+    if (seeded) return;
+    seeded = true;
+    const api = app()?.ListRewrites as ((limit: number) => Promise<Array<{ original_text: string; tone: string; rewritten?: string | null }>>) | undefined;
+    if (!api) return;
+    const rows = await api(50);
+    for (const row of rows.reverse()) { // oldest first reads naturally in chat order
+      const key = `${row.original_text}|${row.tone}`;
+      if (liveKeys.has(key)) continue;
+      conversation.appendChild(el("p", `You (${row.tone}): ${row.original_text}`));
+      const refine = el("button", "Refine");
+      refine.addEventListener("click", () => {
+        input.value = row.original_text;
+        toneSelect.value = row.tone;
+      });
+      conversation.lastChild?.appendChild(refine);
+      if (row.rewritten) {
+        conversation.appendChild(el("p", `Vocabloom: ${row.rewritten}`));
+        conversation.appendChild(el("p", "Provenance: AI-generated — unverified"));
+      }
+    }
+  }
 
   send.addEventListener("click", () => {
     const text = input.value.trim();
     if (text === "") return;
+    liveKeys.add(`${text}|${toneSelect.value}`);
     conversation.appendChild(el("p", `You (${toneSelect.value}): ${text}`));
     const bubble = el("div");
     const thinking = el("details");
@@ -222,6 +252,7 @@ function buildComposeView(root: HTMLElement): void {
   page.appendChild(cancelBtn);
   page.appendChild(conversation);
   root.appendChild(page);
+  void seedFromHistory();
 }
 
 /** History view: newest-first rows, kind filter, literal search, delete/clear. */
