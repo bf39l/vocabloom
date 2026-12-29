@@ -362,12 +362,22 @@ function buildLookupPane(): HTMLElement {
   bookmarkBtn.addEventListener("click", () => {
     if (currentHeadword === "") return;
     void (async () => {
-      const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? []);
-      const exists = saved.some((f) => f.headword === currentHeadword && f.language === currentLang);
-      if (exists) {
-        await (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(currentHeadword, currentLang);
-      } else {
-        await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(currentHeadword, currentLang, null, null, null, null);
+      try {
+        const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? []);
+        const exists = saved.some((f) => f.headword === currentHeadword && f.language === currentLang);
+        if (exists) {
+          await (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(currentHeadword, currentLang);
+          lifecycleLog?.(`bookmark: Removed '${currentHeadword}'`);
+          bookmarkBtn.textContent = "☆ Bookmark";
+        } else {
+          await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(currentHeadword, currentLang, null, null, null, null);
+          lifecycleLog?.(`bookmark: Added '${currentHeadword}'`);
+          bookmarkBtn.textContent = "★ Bookmarked";
+        }
+      } catch (err) {
+        // Never a silent no-op: the user must see why nothing happened.
+        lifecycleLog?.(`bookmark: Failed (${String(err)})`);
+        lookupStatusSink?.(`Bookmark failed: ${String(err)}`);
       }
     })();
   });
@@ -473,6 +483,7 @@ function buildHistorySection(): HTMLElement {
 
 // -- Bookmark pane ------------------------------------------------------------------
 
+
 interface FavLabel {
   id: number;
   name: string;
@@ -484,151 +495,237 @@ interface FavItem {
   headword: string;
   language: string;
   label_id?: number | null;
+  result_snapshot?: string | null;
 }
 
 function buildBookmarkPane(): HTMLElement {
   const page = el("div");
   page.id = "favourites-page";
+  page.className = "fav-split";
 
-  // Qt parity: nested label tree with selection-driven Rename/Delete/Remove.
+  // -- Left pane: label tree + actions + inline editor (no modal dialogs, Qt parity) --
+  const left = el("div");
+  left.className = "fav-left";
   const tree = el("div");
   tree.id = "bookmark-tree";
-  let selectedLabelId: number | null = null;
-  let selectedItem: FavItem | null = null;
+  let selectedLabelId: number | null = null; // null = all favourites
 
-  async function reload(): Promise<void> {
-    const labelsApi = app()?.ListLabels as (() => Promise<FavLabel[]>) | undefined;
-    const itemsApi = app()?.ListFavourites as (() => Promise<FavItem[]>) | undefined;
-    if (!labelsApi || !itemsApi) return;
-    const [labels, items] = await Promise.all([labelsApi(), itemsApi()]);
+  async function loadLabels(): Promise<FavLabel[]> {
+    const api = app()?.ListLabels as (() => Promise<FavLabel[]>) | undefined;
+    return api ? await api() : [];
+  }
+
+  async function reloadTree(): Promise<void> {
+    const labels = await loadLabels();
     tree.textContent = "";
+    const allRow = el("div");
+    allRow.className = "tree-row";
+    allRow.textContent = "All favourites";
+    allRow.addEventListener("click", () => selectLabel(null, allRow));
+    tree.appendChild(allRow);
 
-    const byParent = new Map<number | null, FavLabel[]>();
-    for (const l of labels) {
-      const key = l.parent_id ?? null;
-      byParent.set(key, [...(byParent.get(key) ?? []), l]);
-    }
-    const itemsByLabel = new Map<number | null, FavItem[]>();
-    for (const it of items) {
-      const key = it.label_id ?? null;
-      itemsByLabel.set(key, [...(itemsByLabel.get(key) ?? []), it]);
-    }
-
-    function select(row: HTMLElement, apply: () => void): void {
-      for (const child of Array.from(tree.children)) child.classList.remove("selected");
-      row.classList.add("selected");
-      apply();
-    }
-    function renderItem(item: FavItem, depth: number): void {
-      const row = el("div");
-      row.className = "tree-row item";
-      row.style.paddingLeft = `${depth * 16}px`;
-      row.textContent = `${item.headword} [${item.language}]`;
-      row.addEventListener("click", () => select(row, () => { selectedItem = item; selectedLabelId = null; }));
-      tree.appendChild(row);
-    }
-    function renderLabel(label: FavLabel, depth: number): void {
+    function render(label: FavLabel, depth: number): void {
       const row = el("div");
       row.className = "tree-row";
       row.style.paddingLeft = `${depth * 16}px`;
       row.textContent = label.name;
-      row.addEventListener("click", () => select(row, () => { selectedLabelId = label.id; selectedItem = null; }));
+      row.addEventListener("click", () => selectLabel(label.id, row));
       tree.appendChild(row);
-      for (const it of itemsByLabel.get(label.id) ?? []) renderItem(it, depth + 1);
-      for (const child of byParent.get(label.id) ?? []) renderLabel(child, depth + 1);
+      for (const child of labels.filter((l) => (l.parent_id ?? null) === label.id)) render(child, depth + 1);
+    }
+    for (const root of labels.filter((l) => (l.parent_id ?? null) === null)) render(root, 0);
+  } // end reloadTree
+    const editorBox = el("div");
+    editorBox.id = "label-editor";
+    editorBox.style.display = "none";
+    const editorInput = el("input") as HTMLInputElement;
+    editorInput.placeholder = "Label name…";
+    const okBtn = el("button", "OK");
+    const cancelBtn = el("button", "Cancel");
+    let editorMode: "create" | "rename" | "move" = "create";
+    function showEditor(mode: typeof editorMode, value: string): void {
+      editorMode = mode;
+      editorInput.value = value;
+      editorBox.style.display = "";
+      editorInput.focus();
+    }
+    okBtn.addEventListener("click", () => {
+      const name = editorInput.value.trim();
+      if (name === "") return;
+      editorBox.style.display = "none";
+      if (editorMode === "create") {
+        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, null).then(() => void reloadTree());
+      } else if (editorMode === "rename" && selectedLabelId !== null) {
+        void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name).then(() => void reloadTree());
+      } else if (editorMode === "move" && selectedItem !== null) {
+        const item = selectedItem; // narrow before the async closure
+        void loadLabels().then((ls) => {
+          const target = ls.find((l: FavLabel) => l.name === name);
+          if (!target) {
+            lifecycleLog?.(`bookmark: Failed (no label named '${name}')`);
+            return;
+          }
+          void (app()?.MoveFavourite as ((id: number, labelID: number | null) => Promise<void>) | undefined)?.(item.id, target.id).then(() => void reloadItems());
+        });
+      }
+    });
+    cancelBtn.addEventListener("click", () => {
+      editorBox.style.display = "none";
+    });
+    const editorRow = el("div");
+    editorRow.className = "row-flex";
+    editorRow.appendChild(editorInput);
+    editorRow.appendChild(okBtn);
+    editorRow.appendChild(cancelBtn);
+
+    function selectLabel(id: number | null, row: HTMLElement): void {
+      selectedLabelId = id;
+      for (const child of Array.from(tree.children)) child.classList.remove("selected");
+      row.classList.add("selected");
+      void reloadItems();
     }
 
-    // Unlabelled favourites sit at the root, like Qt's tree.
-    for (const it of itemsByLabel.get(null) ?? []) renderItem(it, 0);
-    for (const root of byParent.get(null) ?? []) renderLabel(root, 0);
-  }
+    // Inline editor row (hidden until New/Rename/Move needs it).
 
-  const buttonRow = el("div");
-  buttonRow.className = "row-flex";
-  const newLabelBtn = el("button", "New label…") as HTMLButtonElement;
-  const renameBtn = el("button", "Rename") as HTMLButtonElement;
-  const deleteLabelBtn = el("button", "Delete") as HTMLButtonElement;
-  const removeItemBtn = el("button", "Remove") as HTMLButtonElement;
-
-  newLabelBtn.addEventListener("click", () => {
-    const name = window.prompt("New label name…");
-    if (name === null || name.trim() === "") return;
-    void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name.trim(), null).then(() => void reload());
-  });
-  renameBtn.addEventListener("click", () => {
-    if (selectedLabelId === null) return;
-    const name = window.prompt("Rename label…");
-    if (name === null || name.trim() === "") return;
-    void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name.trim()).then(() => void reload());
-  });
-  deleteLabelBtn.addEventListener("click", () => {
-    if (selectedLabelId === null || !window.confirm("Delete this label and its favourites?")) return;
-    void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(selectedLabelId).then(() => {
-      selectedLabelId = null;
-      void reload();
+    const labelRow = el("div");
+    labelRow.className = "row-flex";
+    const newLabelBtn = el("button", "New label…") as HTMLButtonElement;
+    const renameBtn = el("button", "Rename") as HTMLButtonElement;
+    const deleteLabelBtn = el("button", "Delete") as HTMLButtonElement;
+    newLabelBtn.addEventListener("click", () => showEditor("create", ""));
+    renameBtn.addEventListener("click", () => {
+      if (selectedLabelId === null) return;
+      void loadLabels().then((ls) => showEditor("rename", ls.find((l: FavLabel) => l.id === selectedLabelId)?.name ?? ""));
     });
-  });
-  removeItemBtn.addEventListener("click", () => {
-    if (selectedItem === null) return;
-    void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(selectedItem.headword, selectedItem.language).then(() => {
-      selectedItem = null;
-      void reload();
+    deleteLabelBtn.addEventListener("click", () => {
+      if (selectedLabelId === null || !window.confirm("Delete this label and its favourites?")) return;
+      void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(selectedLabelId).then(() => {
+        selectedLabelId = null;
+        void reloadTree();
+      });
     });
-  });
+    labelRow.appendChild(newLabelBtn);
+    labelRow.appendChild(renameBtn);
+    labelRow.appendChild(deleteLabelBtn);
 
-  buttonRow.appendChild(newLabelBtn);
-  buttonRow.appendChild(renameBtn);
-  buttonRow.appendChild(deleteLabelBtn);
-  buttonRow.appendChild(removeItemBtn);
+    // Anki interchange: the file extension picks the format (Qt tooltip parity).
+    const exportBtn = el("button", "Export") as HTMLButtonElement;
+    exportBtn.title =
+      "Save bookmarks as Anki-compatible plain text (tab-separated headword, note and deck path with :: separators — re-importable via Import), or JSON / CSV. The file extension picks the format.";
+    const importBtn = el("button", "Import") as HTMLButtonElement;
+    importBtn.title =
+      "Import Anki 'Notes in Plain Text' files (#separator/#html directives, tab-separated headword / note / deck columns). The deck column carries label paths (:: separated); files without deck info land at the top level.";
+    const status = el("p");
+    status.id = "bookmark-status";
 
-  // Anki interchange: the file extension picks the format (Qt tooltip parity).
-  const exportBtn = el("button", "Export") as HTMLButtonElement;
-  exportBtn.title =
-    "Save bookmarks as Anki-compatible plain text (tab-separated headword, note and deck path with :: separators — re-importable via Import), or JSON / CSV. The file extension picks the format.";
-  const importBtn = el("button", "Import") as HTMLButtonElement;
-  importBtn.title = "Load bookmarks from an Anki-compatible plain-text notes file (tab-separated headword, note and deck path).";
-  const status = el("p");
-  status.id = "bookmark-status";
+    exportBtn.addEventListener("click", () => {
+      void (async () => {
+        const saveDialog = window.runtime?.SaveDialog as ((o: unknown) => Promise<string>) | undefined;
+        if (!saveDialog) return;
+        const path = await saveDialog({ filters: [{ name: "Bookmark export", pattern: ["txt", "json", "csv"] }] });
+        if (path === "") return; // user cancelled
+        const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
+        if (!api) return;
+        const format = path.endsWith(".json") ? "json" : path.endsWith(".csv") ? "csv" : "text";
+        await api(format, path);
+        status.textContent = `Exported to ${path}`;
+      })();
+    });
 
-  exportBtn.addEventListener("click", () => {
-    void (async () => {
-      const saveDialog = window.runtime?.SaveDialog as ((o: unknown) => Promise<string>) | undefined;
-      if (!saveDialog) return;
-      const path = await saveDialog({ filters: [{ name: "Bookmark export", pattern: ["txt", "json", "csv"] }] });
-      if (path === "") return; // user cancelled
-      const api = app()?.ExportToFile as ((f: string, p: string) => Promise<void>) | undefined;
+    importBtn.addEventListener("click", () => {
+      void (async () => {
+        const openDialog = window.runtime?.OpenDialog as ((o: unknown) => Promise<string>) | undefined;
+        if (!openDialog) return;
+        const path = await openDialog({ filters: [{ name: "Anki notes", pattern: ["txt"] }] });
+        if (path === "") return; // user cancelled
+        const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
+        if (!api) return;
+        try {
+          const result = await api(path);
+          status.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
+        } catch (err) {
+          status.textContent = String(err);
+        }
+      })();
+    });
+
+    left.appendChild(tree);
+    left.appendChild(labelRow);
+    const interchangeRow = el("div");
+    interchangeRow.className = "row-flex";
+    interchangeRow.appendChild(exportBtn);
+    interchangeRow.appendChild(importBtn);
+    left.appendChild(interchangeRow);
+    left.appendChild(editorBox);
+    left.appendChild(status);
+
+    // -- Right pane: favourite items with expandable detail + Move/Remove ----------
+    const right = el("div");
+    right.className = "fav-right";
+    const itemsHost = el("div");
+    itemsHost.id = "fav-items";
+    let selectedItem: FavItem | null = null;
+
+    async function reloadItems(): Promise<void> {
+      const api = app()?.ListFavourites as (() => Promise<FavItem[]>) | undefined;
       if (!api) return;
-      const format = path.endsWith(".json") ? "json" : path.endsWith(".csv") ? "csv" : "text";
-      await api(format, path);
-      status.textContent = `Exported to ${path}`;
-    })();
-  });
-
-  importBtn.addEventListener("click", () => {
-    void (async () => {
-      const openDialog = window.runtime?.OpenDialog as ((o: unknown) => Promise<string>) | undefined;
-      if (!openDialog) return;
-      const path = await openDialog({ filters: [{ name: "Anki notes", pattern: ["txt"] }] });
-      if (path === "") return; // user cancelled
-      const api = app()?.ImportFromFile as ((p: string) => Promise<{ imported: number; skipped: number }>) | undefined;
-      if (!api) return;
-      try {
-        const result = await api(path);
-        status.textContent = `Imported ${result.imported}, skipped ${result.skipped}`;
-      } catch (err) {
-        status.textContent = String(err);
+      const items = await api();
+      itemsHost.textContent = "";
+      for (const item of items) {
+        if (selectedLabelId !== null && item.label_id !== selectedLabelId) continue;
+        const row = el("div");
+        row.className = "tree-row item";
+        row.textContent = `${item.headword} [${item.language}]`;
+        row.addEventListener("click", () => {
+          selectedItem = item;
+          for (const child of Array.from(itemsHost.children)) child.classList.remove("selected");
+          row.classList.add("selected");
+          detail.style.display = detail.style.display === "none" ? "" : "none";
+        });
+        const detail = el("pre");
+        detail.className = "fav-detail";
+        detail.style.display = "none";
+        try {
+          if (item.result_snapshot) {
+            const parsed = JSON.parse(item.result_snapshot) as { senses?: Array<Record<string, unknown>> };
+            detail.textContent = formatSenses((parsed.senses ?? []) as never[]).join("\n");
+          } else {
+            detail.textContent = "(no stored snapshot)";
+          }
+        } catch {
+          detail.textContent = "(unreadable snapshot)";
+        }
+        itemsHost.appendChild(row);
+        itemsHost.appendChild(detail);
       }
-    })();
-  });
+    }
 
-  page.appendChild(tree);
-  page.appendChild(buttonRow);
-  page.appendChild(el("h3", "Anki bookmarks"));
-  page.appendChild(exportBtn);
-  page.appendChild(importBtn);
-  page.appendChild(status);
-  void reload(); // initial load so the view is current on open
-  return page;
+    const moveRemoveRow = el("div");
+    moveRemoveRow.className = "row-flex";
+    const moveBtn = el("button", "Move to…") as HTMLButtonElement;
+    const removeBtn = el("button", "Remove") as HTMLButtonElement;
+    moveBtn.addEventListener("click", () => {
+      if (selectedItem === null) return;
+      showEditor("move", "");
+    });
+    removeBtn.addEventListener("click", () => {
+      if (selectedItem === null) return;
+      void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(selectedItem.headword, selectedItem.language).then(() => {
+        selectedItem = null;
+        void reloadItems();
+      });
+    });
+    moveRemoveRow.appendChild(moveBtn);
+    moveRemoveRow.appendChild(removeBtn);
+
+    right.appendChild(itemsHost);
+    right.appendChild(moveRemoveRow);
+
+    page.appendChild(left);
+    page.appendChild(right);
+    void reloadTree();
+    void reloadItems();
+    return page;
 }
 
 // -- Compose pane --------------------------------------------------------------------

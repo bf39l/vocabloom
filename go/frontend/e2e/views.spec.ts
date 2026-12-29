@@ -44,11 +44,11 @@ test("history view lists rows and delete reaches the binding", async ({ page }) 
   expect(calls.some((c) => c[0] === "DeleteHistory" && c[1] === 7)).toBe(true);
 });
 
-test("bookmark tree shows nested labels and remove reaches the binding", async ({ page }) => {
+test("bookmark two-pane layout lists labels left and items right", async ({ page }) => {
   await page.click("#tab-Bookmark");
-  await expect(page.locator("#bookmark-tree .tree-row")).toContainText(["Games", "run [en]"]);
-  // Select the item row, then Remove acts on the selection (Qt parity).
-  await page.click("#bookmark-tree .tree-row.item");
+  await expect(page.locator("#bookmark-tree .tree-row")).toContainText(["All favourites", "Games"]);
+  // Select the item row in the right pane, then Remove acts on the selection.
+  await page.click("#fav-items .tree-row.item");
   await page.click("#favourites-page button:has-text('Remove')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "RemoveFavourite" && c[1] === "run")).toBe(true);

@@ -177,5 +177,11 @@ details pre { background: var(--thinking-bg); border-radius: 6px; }
 /* Settings dialog fields stack full-width like the Qt window's form rows. */
 #settings-page input, #settings-page select { display: block; width: 100%; box-sizing: border-box; margin: 2px 0; }
 
+/* Favourites tab: Qt horizontal splitter parity — label tree left, items right. */
+.fav-split { display: flex; gap: 8px; align-items: stretch; }
+.fav-left, .fav-right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#fav-items { border: 1px solid var(--border); border-radius: 6px; background: var(--base-bg); padding: 4px; flex: 1; overflow-y: auto; max-height: 320px; }
+.fav-detail { margin: 0 0 4px 16px; font-size: 0.8rem; color: var(--muted); white-space: pre-wrap; }
+
 /* An empty <pre> has zero height; keep the collapsed-then-expanded panel measurable. */
 #process-log { min-height: 1.2em; }

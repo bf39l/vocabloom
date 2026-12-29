@@ -261,6 +261,7 @@ type FavouriteStore interface {
 	ListLabels() ([]domain.FavouriteLabel, error)
 	CreateLabel(name string, parentID *int) (int, error)
 	RenameLabel(id int, name string) error
+	MoveFavourite(id int, labelID *int) error
 	DeleteLabel(id int) error
 }
 
@@ -315,6 +316,15 @@ func (a *App) RenameLabel(id int, name string) error {
 	}
 	a.logLine("bookmark: renamed " + name)
 	return a.Favs.RenameLabel(id, name)
+}
+
+// MoveFavourite re-points a favourite at another label (parity: Qt "Move to…").
+func (a *App) MoveFavourite(id int, labelID *int) error {
+	if a.Favs == nil || id <= 0 {
+		return nil
+	}
+	a.logLine("bookmark: moved favourite")
+	return a.Favs.MoveFavourite(id, labelID)
 }
 
 func (a *App) DeleteLabel(id int) error {

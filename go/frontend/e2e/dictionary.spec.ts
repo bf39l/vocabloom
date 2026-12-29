@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 const STUB = `
+window.__calls = [];
 window.go = { main: { App: {
+  ListFavourites: async () => { window.__calls.push(["ListFavourites"]); return []; },
+  AddFavourite: async (h, l) => { window.__calls.push(["AddFavourite", h, l]); },
+  RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
   Lookup: async () => ({
     result: { query: "run", headword: "run", status: "found",
       senses: [{ definition_en: "to move quickly on foot", meaning_zh: ["跑", "奔跑"] }],
@@ -61,6 +65,15 @@ test("process log panel toggles and receives emitted lines", async ({ page }) =>
   await page.fill("#dictionary-input", "run");
   await page.press("#dictionary-input", "Enter");
   await expect(page.locator("#process-log-global")).toContainText("Submitted lookup 'run'");
+});
+
+test("star bookmark adds the current headword as a favourite", async ({ page }) => {
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results h2")).toContainText("run");
+  await page.click("#dictionary-page button:has-text('Bookmark')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "AddFavourite" && c[1] === "run")).toBe(true);
 });
 
 test("merged input smart-routes sentence-like text to translation", async ({ page }) => {

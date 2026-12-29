@@ -517,6 +517,16 @@ func (r *AppStateRepository) CreateLabel(name string, parentID *int) (int, error
 	return int(id), nil
 }
 
+// MoveFavourite re-points one favourite at another label (nil = unlabelled),
+// mirroring Python's UPDATE favourites SET label_id.
+func (r *AppStateRepository) MoveFavourite(id int, labelID *int) error {
+	_, err := r.db.Exec("UPDATE favourites SET label_id = ? WHERE id = ?", labelID, id)
+	if err != nil {
+		return fmt.Errorf("move favourite %d: %w", id, err)
+	}
+	return nil
+}
+
 // RenameLabel updates one label's name (parity: the Bookmark tab's Rename action).
 func (r *AppStateRepository) RenameLabel(id int, name string) error {
 	clean := strings.TrimSpace(name)
