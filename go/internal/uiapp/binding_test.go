@@ -408,3 +408,59 @@ func TestModelBindingsDegradeAndDelegate(t *testing.T) {
 		t.Errorf("progress event expected: %v", events)
 	}
 }
+
+func TestBookmarkExportImportRoundTripThroughBindings(t *testing.T) {
+	dir := t.TempDir()
+	store, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	a := &App{Favs: store}
+	labelID, err := a.CreateLabel("English", nil)
+	if err != nil || labelID == 0 {
+		t.Fatalf("create label: %v", err)
+	}
+	childID, err := a.CreateLabel("Gaming", &labelID)
+	if err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+	if err := a.AddFavourite("run", domain.EN, nil, strPtrLocal("a note"), &childID, nil); err != nil {
+		t.Fatalf("add favourite: %v", err)
+	}
+
+	text, err := a.ExportBookmarks("text")
+	if err != nil || !strings.Contains(text, "English::Gaming") {
+		t.Fatalf("export text wrong: %q %v", text, err)
+	}
+	jsonOut, err := a.ExportBookmarks("json")
+	if err != nil || !strings.Contains(jsonOut, `"label_path": "English/Gaming"`) {
+		t.Errorf("export json wrong: %q", jsonOut[:80])
+	}
+
+	// Import into a fresh store round-trips the deck chain.
+	store2, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app2.sqlite"))
+	if err != nil {
+		t.Fatalf("open store2: %v", err)
+	}
+	defer store2.Close()
+	b := &App{Favs: store2}
+	result, err := b.ImportBookmarks(text)
+	if err != nil || result.Imported != 1 {
+		t.Fatalf("import: %v %+v", err, result)
+	}
+	items, _ := b.ListFavourites()
+	if len(items) != 1 || items[0].Headword != "run" {
+		t.Errorf("round trip lost the favourite: %+v", items)
+	}
+	if len(items[0].LabelPath) != 2 || items[0].LabelPath[1] != "Gaming" {
+		t.Errorf("deck chain not rebuilt as label tree: %v", items[0].LabelPath)
+	}
+
+	// Zero data rows (directives only / empty) is the honest-error case; a line
+	// with a first field IS a row per the notes format — same as Python.
+	if _, err := b.ImportBookmarks("#separator:tab\n#html:true\n"); err == nil {
+		t.Error("row-less import must raise, never guess")
+	}
+}

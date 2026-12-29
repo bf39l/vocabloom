@@ -467,6 +467,74 @@ func (a *App) DownloadModel(ctx context.Context, profileID string, onProgress fu
 // CancelModelDownload cancels the in-flight model download, if any.
 func (a *App) CancelModelDownload() { a.cancelActive("model-download") }
 
+// BookmarkStore is the slice of storage the Anki round trip needs.
+type BookmarkStore interface {
+	ListFavourites() ([]domain.FavouriteItem, error)
+	ListLabels() ([]domain.FavouriteLabel, error)
+	UpsertFavourite(headword string, language domain.Language, sourceEntryID, note *string, labelID *int, resultSnapshot *string) error
+}
+
+// ExportBookmarks renders favourites in the requested format ("text" = Anki notes,
+// "json", "csv"); the text shape round-trips through ImportBookmarks.
+func (a *App) ExportBookmarks(format string) (string, error) {
+	if a.Favs == nil {
+		return "", &domain.ProviderError{Msg: "bookmarks unavailable"}
+	}
+	favourites, err := a.Favs.ListFavourites()
+	if err != nil {
+		return "", err
+	}
+	labels, err := a.Favs.ListLabels()
+	if err != nil {
+		return "", err
+	}
+	switch format {
+	case "json":
+		return app.ExportJSON(favourites, labels)
+	case "csv":
+		return app.ExportCSV(favourites, labels)
+	default: // "text" — the canonical Anki notes round-trip shape
+		return app.ExportText(favourites, labels)
+	}
+}
+
+// ImportResult reports what an import applied (honest counts for the UI).
+type ImportResult struct {
+	Imported int `json:"imported"`
+	Skipped  int `json:"skipped"`
+}
+
+// ImportBookmarks parses an Anki notes export and applies it: deck paths become
+// label chains under the root, headwords upsert as favourites. Malformed files
+// raise instead of guessing (plan §7 honesty discipline).
+func (a *App) ImportBookmarks(text string) (ImportResult, error) {
+	if a.Favs == nil {
+		return ImportResult{}, &domain.ProviderError{Msg: "bookmarks unavailable"}
+	}
+	rows, err := app.ParseAnkiNotes(text)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	result := ImportResult{}
+	for _, row := range rows {
+		var labelID *int
+		if len(row.DeckSegments) > 0 {
+			// FavouriteStore already carries the LabelStore surface.
+			id, cerr := app.EnsureLabelChain(a.Favs, row.DeckSegments)
+			if cerr != nil {
+				return result, cerr
+			}
+			labelID = id
+		}
+		if err := a.Favs.UpsertFavourite(row.Headword, domain.EN, nil, row.Note, labelID, nil); err != nil {
+			result.Skipped++
+			continue
+		}
+		result.Imported++
+	}
+	return result, nil
+}
+
 // ComposeView is the presentation DTO for one compose (rewrite) result.
 type ComposeView struct {
 	Result          *domain.RewriteResult `json:"result"`
