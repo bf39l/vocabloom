@@ -10,6 +10,18 @@ describe("formatSenses", () => {
     expect(lines).toEqual(["1. to move quickly on foot — 跑；奔跑"]);
   });
 
+  it("preserves embedded newlines in multi-line definitions", () => {
+    const lines = formatSenses([
+      {
+        definition_en: "n. the smallest whole number\nn. a single person or thing\ns. used of a single unit",
+        meaning_zh: ["n. 一(个)", "pron. 一, 任何人"],
+      },
+    ]);
+    expect(lines).toEqual([
+      "1. n. the smallest whole number\nn. a single person or thing\ns. used of a single unit — n. 一(个)；pron. 一, 任何人",
+    ]);
+  });
+
   it("keeps honest empties as no lines", () => {
     expect(formatSenses([])).toEqual([]);
     expect(formatSenses([{ definition_en: null, meaning_zh: null }])).toEqual([]);

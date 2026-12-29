@@ -128,6 +128,27 @@ test("lookup offers a Stop control while a lookup is in flight", async ({ page }
   await expect(page.locator("#dictionary-page button:has-text('Stop')")).toBeVisible();
 });
 
+test("multi-line definitions keep their line breaks (ECDICT glosses)", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Lookup = async () => ({
+      result: { query: "one", headword: "one", status: "found",
+        senses: [{ definition_en: "n. the smallest whole number\nn. a single person or thing", meaning_zh: ["n. 一(个)"] }],
+        ipa: null, pinyin: null, examples: [], origins: [{ kind: "lexicon" }], caveat: null, cached: false },
+      provenance_label: "Verified local dictionary data",
+    });
+  });
+  await page.fill("#dictionary-input", "one");
+  await page.press("#dictionary-input", "Enter");
+  const p = page.locator("#dictionary-results p", { hasText: "smallest whole number" });
+  await expect(p).toBeVisible();
+  const whiteSpace = await p.evaluate((el) => getComputedStyle(el).whiteSpace);
+  expect(whiteSpace).toBe("pre-wrap");
+  // innerText reflects the two visual lines.
+  const inner = await p.evaluate((el) => (el as HTMLElement).innerText);
+  expect(inner.split("\n").length).toBeGreaterThanOrEqual(2);
+});
+
 test("expanded history panel auto-updates after a lookup", async ({ page }) => {
   await page.evaluate(() => { (window as unknown as { __history: unknown[] }).__history = []; });
   await page.click("#history-page > button:has-text('History')"); // expand (empty)

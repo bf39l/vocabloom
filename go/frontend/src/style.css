@@ -145,6 +145,10 @@ h2 { font-size: 1.05rem; margin: 8px 0; }
   margin: 4px 0;
 }
 
+/* Multi-line definitions (ECDICT publishes newline-separated glosses per sense)
+   must keep their line breaks like the Qt QPlainTextEdit (user report). */
+#dictionary-results p { white-space: pre-wrap; word-break: break-word; }
+
 /* Muted metadata lines (timestamps, notes). */
 .muted, #bookmark-status, #model-status { color: var(--muted); }
 

@@ -12,6 +12,7 @@ export namespace domain {
 	    ext: string;
 	    fetched_at_utc: string;
 	    local_path?: string;
+	    cached?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AudioClip(source);
@@ -30,6 +31,7 @@ export namespace domain {
 	        this.ext = source["ext"];
 	        this.fetched_at_utc = source["fetched_at_utc"];
 	        this.local_path = source["local_path"];
+	        this.cached = source["cached"];
 	    }
 	}
 	export class Example {
