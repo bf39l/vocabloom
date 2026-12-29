@@ -24,6 +24,7 @@ import os
 import sqlite3
 import zipfile
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 
 #: Protobuf PackageMetadata{version=2} — Anki's legacy package marker.
@@ -75,13 +76,48 @@ def read_apkg(path: Path) -> tuple[ApkgNote, ...]:
     notes: list[ApkgNote] = []
     for flds, did in rows:
         fields = str(flds).split("\x1f")
-        headword = fields[0].strip()
+        # Anki note fields are rich text; a raw <div>ambush</div> Front used to
+        # leak tags into every downstream label (user report 2026-12-29).
+        headword = field_to_text(fields[0])
         back = fields[1] if len(fields) > 1 else ""
         deck_name = decks.get(int(did), "")
         segments = tuple(seg for seg in deck_name.split("\x1f") if seg and seg != "Default")
         if headword:
             notes.append(ApkgNote(headword=headword, back_html=back, deck_segments=segments))
     return tuple(notes)
+
+
+class _FieldText(HTMLParser):
+    """Plain-text projection of an Anki rich-text field.
+
+    Block-level tags become spaces (so '<div>a</div><div>b</div>' keeps a word
+    break instead of fusing words); entities are resolved by convert_charrefs.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("br", "div", "p", "li"):
+            self._parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        self._parts.append(data)
+
+    def text(self) -> str:
+        return " ".join("".join(self._parts).split())
+
+
+def field_to_text(raw: str) -> str:
+    """Strip Anki HTML to collapsed plain text; never raises on malformed markup."""
+    parser = _FieldText()
+    try:
+        parser.feed(raw)
+        parser.close()
+    except Exception:  # pragma: no cover - HTMLParser is total in practice
+        return raw.strip()
+    return parser.text()
 
 
 def _connect_member(data: bytes, *, zstd: bool) -> tuple[sqlite3.Connection, Path]:

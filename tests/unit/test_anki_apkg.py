@@ -76,3 +76,20 @@ def test_user_sample_reads_with_deck_counts() -> None:
         counts[note.deck_segments] = int(counts.get(note.deck_segments, 0)) + 1
     assert counts[("English", "Gaming", "FireEmblem")] == 416
     assert counts[("English", "Gaming", "OctopathTraveller2")] == 35
+
+
+def test_field_to_text_strips_rich_text_markup() -> None:
+    # User report 2026-12-29: a <div>ambush</div> Front leaked tags into labels.
+    from vocabloom.infrastructure.anki.apkg import field_to_text
+
+    assert field_to_text("<div>ambush</div>") == "ambush"
+    assert field_to_text("a<br>b") == "a b"
+    assert field_to_text("<span>hello &amp; welcome</span>") == "hello & welcome"
+    assert field_to_text("  plain  text ") == "plain text"
+
+
+def test_field_to_text_survives_malformed_markup() -> None:
+    from vocabloom.infrastructure.anki.apkg import field_to_text
+
+    # HTMLParser tolerates unclosed tags; the projection must not raise or leak.
+    assert "<" not in field_to_text("<div>unclosed <b>bold")
