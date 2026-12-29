@@ -365,6 +365,7 @@ func (a *App) DeleteLabel(id int) error {
 	if a.Favs == nil {
 		return nil
 	}
+	a.logLine("bookmark: deleted label")
 	return a.Favs.DeleteLabel(id)
 }
 

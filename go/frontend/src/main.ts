@@ -722,9 +722,15 @@ function buildBookmarkPane(): HTMLElement {
       editorBox.style.display = "none";
       status.textContent = ""; // clear the "New label under …" hint (user request)
       if (editorMode === "create") {
-        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, selectedLabelId).then(() => void reloadTree());
+        void (app()?.CreateLabel as ((n: string, p: number | null) => Promise<number>) | undefined)?.(name, selectedLabelId).then(() => {
+          lifecycleLog?.(`bookmark: Created label '${name}'`);
+          void reloadTree();
+        });
       } else if (editorMode === "rename" && selectedLabelId !== null) {
-        void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name).then(() => void reloadTree());
+        void (app()?.RenameLabel as ((id: number, n: string) => Promise<void>) | undefined)?.(selectedLabelId, name).then(() => {
+          lifecycleLog?.(`bookmark: Renamed label to '${name}'`);
+          void reloadTree();
+        });
       } else if (editorMode === "move" && selectedItem !== null) {
         const item = selectedItem; // narrow before the async closure
         void loadLabels().then((ls) => {
@@ -799,6 +805,7 @@ function buildBookmarkPane(): HTMLElement {
       deleteArmed = false;
       deleteLabelBtn.textContent = "Delete";
       void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(selectedLabelId).then(() => {
+        lifecycleLog?.("bookmark: Deleted label");
         selectedLabelId = null;
         void reloadTree();
       });
