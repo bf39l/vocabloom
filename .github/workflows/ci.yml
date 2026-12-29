@@ -7,28 +7,22 @@ on:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / py${{ matrix.python-version }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS re-added 2026-12-28 (user decision) after the congestion window
-        # passed. It is NOT a required check in ruleset 30686551 yet: hosted macOS
-        # runners cancel queued jobs after ~15 min during congestion, and that
-        # blocked merges for hours earlier today. Add "macos-latest / py3.15" to
-        # the ruleset once a few runs land reliably.
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        # Plan §3: target the latest stable Python (3.15). setup-uv installs a
-        # current uv, whose catalog provides stable 3.15 standalone builds for
-        # all three platforms (python-build-standalone).
-        python-version: ["3.15"]
+    # Single-platform CI (user decision 2026-12-29): the suite is fakes/offscreen
+    # Qt/tmp-path based and platform-independent, so three identical runs bought
+    # queue time, not signal. Platform glue stays covered by the per-OS release
+    # builds and local Mac testing. Job name kept byte-identical to the ruleset's
+    # required context ("ubuntu-latest / py3.15").
+    name: ubuntu-latest / py3.15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          # Plan §3: latest stable Python (3.15); setup-uv's catalog provides the
+          # standalone build for this platform.
+          python-version: "3.15"
 
       - name: Sync dependencies (locked)
         run: uv sync --all-groups --frozen
@@ -42,8 +36,7 @@ jobs:
       - name: Type check (pyright strict)
         run: uv run pyright
 
-      - name: Install Qt runtime libraries (Linux)
-        if: runner.os == 'Linux'
+      - name: Install Qt runtime libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
