@@ -67,6 +67,12 @@ input, textarea, select, pre {
 input:focus, textarea:focus, select:focus { border-color: var(--accent); outline: none; }
 ::selection { background: var(--accent); color: #ffffff; }
 
+/* Controls stretch to the pane width (parity with Qt layouts filling the window). */
+#app { display: flex; flex-direction: column; }
+#dictionary-page > div, #compose-page > *, #favourites-page > * { width: 100%; box-sizing: border-box; }
+#dictionary-input, #translate-input, #compose-input, #label-name, #history-search { width: 100%; }
+#compose-input { resize: vertical; min-height: 96px; }
+
 /* Tab bar: transparent tabs, muted labels; selected tab gets the accent underline. */
 #tab-bar { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 #tab-bar button {

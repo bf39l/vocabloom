@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/menu"
+	menukeys "github.com/wailsapp/wails/v2/pkg/menu/keys"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -149,7 +151,24 @@ func main() {
 		ComposeCoord: app.NewComposeCoordinator(chosen, prompts.Engine{}, store, store, cacheCtx),
 	}
 
-	var startupCtx context.Context
+	// Native menu parity: Qt exposes Settings as a ⌘, action and accelerators only
+	// appear in the macOS menu bar when the native menu defines them. Quit stops the
+	// sidecar first so no llama-server process is orphaned (os.Exit skips wails' own
+	// shutdown hooks).
+	var startupCtx context.Context // captured by menu callbacks; set in OnStartup
+	appMenu := menu.NewMenu()
+	vocabloomMenu := appMenu.AddSubmenu(app.DisplayName)
+	vocabloomMenu.AddText("Settings…", menukeys.CmdOrCtrl(","), func(data *menu.CallbackData) {
+		wailsruntime.EventsEmit(startupCtx, "open-settings")
+	})
+	vocabloomMenu.AddSeparator()
+	vocabloomMenu.AddText("Quit", menukeys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
+		if closer, ok := localProvider.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
+		os.Exit(0)
+	})
+
 	err = wails.Run(&options.App{
 		// Window title parity with the Qt implementation (user report 2026-12-28):
 		// "<Product> - <version>", dev checkouts appending their git hash so field
@@ -159,6 +178,7 @@ func main() {
 		Height:      720,
 		AssetServer: &assetserver.Options{Assets: assets},
 		Bind:        []interface{}{bindings},
+		Menu:        appMenu,
 		OnStartup: func(ctx context.Context) {
 			startupCtx = ctx
 			bindings.SetEmitter(func(line string) {

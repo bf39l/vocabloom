@@ -90,8 +90,12 @@ export function ListLabels() {
   return window['go']['uiapp']['App']['ListLabels']();
 }
 
-export function Lookup(arg1, arg2) {
-  return window['go']['uiapp']['App']['Lookup'](arg1, arg2);
+export function ListRewrites(arg1) {
+  return window['go']['uiapp']['App']['ListRewrites'](arg1);
+}
+
+export function Lookup(arg1, arg2, arg3, arg4) {
+  return window['go']['uiapp']['App']['Lookup'](arg1, arg2, arg3, arg4);
 }
 
 export function ModelStatus(arg1) {

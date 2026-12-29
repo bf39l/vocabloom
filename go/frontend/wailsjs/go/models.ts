@@ -215,6 +215,30 @@ export namespace domain {
 		}
 	}
 	
+	export class RewriteHistoryItem {
+	    id: number;
+	    original_text: string;
+	    tone: string;
+	    rewritten: string;
+	    note?: string;
+	    cached: boolean;
+	    created_at_utc: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RewriteHistoryItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.original_text = source["original_text"];
+	        this.tone = source["tone"];
+	        this.rewritten = source["rewritten"];
+	        this.note = source["note"];
+	        this.cached = source["cached"];
+	        this.created_at_utc = source["created_at_utc"];
+	    }
+	}
 	export class RewriteResult {
 	    original_text: string;
 	    tone: string;

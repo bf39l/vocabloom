@@ -33,7 +33,18 @@ declare global {
   }
 }
 
-const app = () => window.go?.main?.App;
+// Wails injects bindings under the Go package of the bound type (internal/uiapp →
+// window.go.uiapp.App); fall back across namespaces so a rename never silently
+// degrades every control to "Backend not connected".
+const app = () => {
+  const go = window.go as Record<string, unknown> | undefined;
+  if (!go) return undefined;
+  for (const ns of Object.values(go)) {
+    const candidate = (ns as Record<string, unknown>)?.App;
+    if (candidate) return candidate as Record<string, (...args: never[]) => Promise<unknown>>;
+  }
+  return undefined;
+};
 
 function el(tag: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -764,17 +775,25 @@ function main(): void {
     Compose: buildComposePane(),
   };
   const bar = buildTabBar((tab) => showTab(panes, tab));
+  // Gear rides the tab-bar row (right-aligned): settings is a menu action in Qt;
+  // this keeps the affordance discoverable without orphaning it below the logs.
+  const gearSlot = el("div");
+  gearSlot.style.marginLeft = "auto";
+  const gearBtn = el("button", "⚙") as HTMLButtonElement;
+  gearBtn.id = "open-settings";
+  gearBtn.title = "Settings (⌘,)";
+  gearBtn.addEventListener("click", () => openSettings(settingsOverlay));
+  gearSlot.appendChild(gearBtn);
+  bar.appendChild(gearSlot);
   root.appendChild(bar);
   for (const name of TABS) root.appendChild(panes[name]);
 
-  // Settings dialog surface: gear button + ⌘,/Ctrl+, parity with the Qt menu action.
+  // Settings dialog surface: ⌘,/Ctrl+, parity with the Qt menu action.
   const settingsOverlay = buildSettingsOverlay();
-  const gear = el("button", "⚙") as HTMLButtonElement;
-  gear.id = "open-settings";
-  gear.title = "Settings (⌘,)";
-  gear.addEventListener("click", () => openSettings(settingsOverlay));
-  root.appendChild(gear);
   root.appendChild(settingsOverlay);
+  // Native menu ⌘, arrives as a runtime event; the JS shortcut stays as fallback.
+  window.runtime?.EventsOn("open-settings", () => openSettings(settingsOverlay));
+
   window.addEventListener("keydown", (e) => {
     const ke = e as KeyboardEvent;
     if ((ke.metaKey || ke.ctrlKey) && ke.key === ",") {

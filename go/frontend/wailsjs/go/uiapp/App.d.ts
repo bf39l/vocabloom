@@ -48,7 +48,9 @@ export function ListHistory(arg1:number,arg2:any,arg3:string):Promise<Array<doma
 
 export function ListLabels():Promise<Array<domain.FavouriteLabel>>;
 
-export function Lookup(arg1:context.Context,arg2:string):Promise<uiapp.LookupView>;
+export function ListRewrites(arg1:number):Promise<Array<domain.RewriteHistoryItem>>;
+
+export function Lookup(arg1:context.Context,arg2:string,arg3:string,arg4:string):Promise<uiapp.LookupView>;
 
 export function ModelStatus(arg1:string):Promise<uiapp.ModelStatusView>;
 
