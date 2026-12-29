@@ -43,3 +43,40 @@ test("conversation seeds once from persistent rewrite history", async ({ page })
   await page.click("#compose-conversation button:has-text('Refine')");
   await expect(page.locator("#compose-input")).toHaveValue("older message");
 });
+
+test("unavailable result shows the caveat and removes the placeholder bubble", async ({ page }) => {
+  // No AI backend configured: the binding answers NOT_FOUND with a caveat (honest
+  // degradation). The status line must say so instead of an empty bubble.
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Compose = async () => ({
+      result: { rewritten: null, note: null, status: "not_found", cached: false, caveat: "No local model is available for rewriting." },
+      provenance_label: "AI-generated — unverified",
+    });
+  });
+  await page.fill("#compose-input", "test");
+  await page.locator("#compose-page button", { hasText: "Generate" }).click();
+  await expect(page.locator("#compose-status")).toHaveText("No local model is available for rewriting.");
+  // The optimistic user bubble is removed so the chat is not left with a dead entry.
+  await expect(page.locator("#compose-conversation p", { hasText: "You (neutral): test" })).toHaveCount(0);
+});
+
+test("clear history arms in place then wipes via the binding", async ({ page }) => {
+  await page.evaluate(() => {
+    (window.go!.main!.App as Record<string, unknown>).ClearRewriteHistory = async () => { (window as unknown as { __cleared: boolean }).__cleared = true; };
+  });
+  const clear = page.locator("#compose-page button", { hasText: "Clear history" });
+  await clear.click();
+  await expect(page.locator("#compose-page button", { hasText: "Confirm clear?" })).toBeVisible();
+  // First click only arms — nothing reached the binding yet.
+  expect(await page.evaluate(() => (window as unknown as { __cleared?: boolean }).__cleared ?? false)).toBe(false);
+  await page.locator("#compose-page button", { hasText: "Confirm clear?" }).click();
+  expect(await page.evaluate(() => (window as unknown as { __cleared?: boolean }).__cleared ?? false)).toBe(true);
+});
+
+test("found result renders rewritten text with provenance and Copy", async ({ page }) => {
+  await page.fill("#compose-input", "hello");
+  await page.locator("#compose-page button", { hasText: "Generate" }).click();
+  await expect(page.locator("#compose-status")).toHaveText("");
+  await expect(page.locator("#compose-conversation button", { hasText: "Copy" }).last()).toBeVisible();
+});

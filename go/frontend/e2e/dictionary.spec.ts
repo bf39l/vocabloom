@@ -4,7 +4,8 @@ const STUB = `
 window.__calls = [];
 window.go = { main: { App: {
   ListFavourites: async () => { window.__calls.push(["ListFavourites"]); return []; },
-  AddFavourite: async (h, l) => { window.__calls.push(["AddFavourite", h, l]); },
+  ListLabels: async () => [{ id: 1, name: "Games", parent_id: null }],
+  AddFavourite: async (...args) => { window.__calls.push(["AddFavourite", ...args]); },
   RemoveFavourite: async (h, l) => { window.__calls.push(["RemoveFavourite", h, l]); },
   Lookup: async () => ({
     result: { query: "run", headword: "run", status: "found",
@@ -73,8 +74,11 @@ test("star bookmark adds the current headword as a favourite", async ({ page }) 
   await page.press("#dictionary-input", "Enter");
   await expect(page.locator("#dictionary-results h2")).toContainText("run");
   await page.click("#dictionary-page button:has-text('Bookmark')");
+  // Label picker popup (Qt QMenu parity): pick a concrete label.
+  await expect(page.locator("#bookmark-menu")).toBeVisible();
+  await page.click("#bookmark-menu .popup-item:has-text('Games')");
   const calls = await page.evaluate(() => window.__calls);
-  expect(calls.some((c) => c[0] === "AddFavourite" && c[1] === "run")).toBe(true);
+  expect(calls.some((c) => c[0] === "AddFavourite" && c[1] === "run" && c[5] === 1)).toBe(true);
 });
 
 test("merged input smart-routes sentence-like text to translation", async ({ page }) => {

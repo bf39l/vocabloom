@@ -72,11 +72,15 @@ test("Move to… opens the editor and OK re-points the selected item", async ({ 
   expect(c.some((x: CallLog[number]) => x[0] === "MoveFavourite" && x[1] === 1 && x[2] === 1)).toBe(true);
 });
 
-test("Delete on a selected label confirms then reaches the binding", async ({ page }) => {
-  page.on("dialog", (d) => d.accept());
+test("Delete on a selected label is two-step armed then reaches the binding", async ({ page }) => {
   await page.click("#bookmark-tree .tree-row:has-text('Games')");
   await page.click("#favourites-page button:has-text('Delete')");
-  const c = await calls(page);
+  // First click arms in place; window.confirm is blocked in WKWebView (Qt amendment).
+  await expect(page.locator("#favourites-page button:has-text('Confirm delete')")).toBeVisible();
+  let c = await calls(page);
+  expect(c.some((x: CallLog[number]) => x[0] === "DeleteLabel")).toBe(false);
+  await page.click("#favourites-page button:has-text('Confirm delete')");
+  c = await calls(page);
   expect(c.some((x: CallLog[number]) => x[0] === "DeleteLabel" && x[1] === 1)).toBe(true);
 });
 

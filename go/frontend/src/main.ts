@@ -18,7 +18,7 @@ interface TranslateView {
 }
 
 interface ComposeView {
-  result: { rewritten?: string | null; note?: string | null; status: string; cached: boolean } | null;
+  result: { rewritten?: string | null; note?: string | null; caveat?: string | null; status: string; cached: boolean } | null;
   provenance_label: string;
 }
 
@@ -357,25 +357,71 @@ function buildLookupPane(): HTMLElement {
   const bookmarkBtn = el("button", "☆ Bookmark") as HTMLButtonElement;
   let currentHeadword = "";
   let currentLang = "en";
-  bookmarkBtn.addEventListener("click", () => {
+  // ☆ Bookmark opens the label picker (Qt _populate_label_menu parity): pick a label
+  // (or "Bookmark (no label)") to add the word there; an existing bookmark moves and
+  // the snapshot is cloned from the displayed result at pick time.
+  let bookmarkMenu: HTMLElement | null = null;
+  const closeBookmarkMenu = (): void => {
+    bookmarkMenu?.remove();
+    bookmarkMenu = null;
+  };
+  document.addEventListener("click", () => closeBookmarkMenu());
+
+  bookmarkBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
     if (currentHeadword === "") return;
+    closeBookmarkMenu();
     void (async () => {
       try {
-        const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? []);
-        const exists = saved.some((f) => f.headword === currentHeadword && f.language === currentLang);
-        if (exists) {
-          await (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(currentHeadword, currentLang);
-          lifecycleLog?.(`bookmark: Removed '${currentHeadword}'`);
-          bookmarkBtn.textContent = "☆ Bookmark";
-        } else {
-          await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(currentHeadword, currentLang, null, null, null, lastLookupResult ? JSON.stringify(lastLookupResult) : null);
-          lifecycleLog?.(`bookmark: Added '${currentHeadword}'`);
-          bookmarkBtn.textContent = "★ Bookmarked";
-        }
+        const labels = await ((app()?.ListLabels as (() => Promise<Array<{ id: number; name: string; parent_id?: number | null }>>) | undefined)?.() ?? []);
+        const menu = el("div");
+        menu.id = "bookmark-menu";
+        menu.className = "popup-menu";
+        const rect = bookmarkBtn.getBoundingClientRect();
+        menu.style.left = `${rect.left}px`;
+        menu.style.top = `${rect.bottom + 2}px`;
+
+        const pick = async (labelID: number | null, labelName: string): Promise<void> => {
+          const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_id?: number | null }>>) | undefined)?.() ?? []);
+          const existing = saved.find((f) => f.headword === currentHeadword && f.language === currentLang);
+          try {
+            if (existing) {
+              await (app()?.MoveFavourite as ((id: number, lid: number | null) => Promise<void>) | undefined)?.(existing.id, labelID);
+              lifecycleLog?.(`bookmark: Moved '${currentHeadword}' (${labelName})`);
+            } else {
+              await (app()?.AddFavourite as ((h: string, l: string, s: string | null, n: string | null, lid: number | null, snap: string | null) => Promise<void>) | undefined)?.(
+                currentHeadword, currentLang, null, null, labelID, lastLookupResult ? JSON.stringify(lastLookupResult) : null);
+              lifecycleLog?.(`bookmark: Added '${currentHeadword}' (${labelName})`);
+            }
+            bookmarkBtn.textContent = "★ Bookmarked";
+          } catch (err) {
+            lifecycleLog?.(`bookmark: Failed (${String(err)})`);
+            lookupStatusSink?.(`Bookmark failed: ${String(err)}`);
+          }
+        };
+        const item = (text: string, depth: number, onClick: () => void): void => {
+          const row = el("div", text);
+          row.className = "popup-item";
+          row.style.paddingLeft = `${8 + depth * 14}px`;
+          row.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            closeBookmarkMenu();
+            onClick();
+          });
+          menu.appendChild(row);
+        };
+        item("Bookmark (no label)", 0, () => void pick(null, "no label"));
+        const renderLevel = (parent: number | null, depth: number): void => {
+          for (const l of labels.filter((lb) => (lb.parent_id ?? null) === parent)) {
+            item(l.name, depth, () => void pick(l.id, l.name));
+            renderLevel(l.id, depth + 1);
+          }
+        };
+        renderLevel(null, 1);
+        document.body.appendChild(menu);
+        bookmarkMenu = menu;
       } catch (err) {
-        // Never a silent no-op: the user must see why nothing happened.
         lifecycleLog?.(`bookmark: Failed (${String(err)})`);
-        lookupStatusSink?.(`Bookmark failed: ${String(err)}`);
       }
     })();
   });
@@ -514,7 +560,6 @@ interface FavItem {
 function buildBookmarkPane(): HTMLElement {
   const page = el("div");
   page.id = "favourites-page";
-  page.className = "fav-split";
 
   // -- Left pane: label tree + actions + inline editor (no modal dialogs, Qt parity) --
   const left = el("div");
@@ -612,8 +657,23 @@ function buildBookmarkPane(): HTMLElement {
       if (selectedLabelId === null) return;
       void loadLabels().then((ls) => showEditor("rename", ls.find((l: FavLabel) => l.id === selectedLabelId)?.name ?? ""));
     });
+    // Two-step inline confirm: window.confirm never returns in WKWebView.
+    let deleteArmed = false;
+    let deleteTimer = 0;
     deleteLabelBtn.addEventListener("click", () => {
-      if (selectedLabelId === null || !window.confirm("Delete this label and its favourites?")) return;
+      if (selectedLabelId === null) return;
+      if (!deleteArmed) {
+        deleteArmed = true;
+        deleteLabelBtn.textContent = "Confirm delete?";
+        deleteTimer = window.setTimeout(() => {
+          deleteArmed = false;
+          deleteLabelBtn.textContent = "Delete";
+        }, 4000);
+        return;
+      }
+      window.clearTimeout(deleteTimer);
+      deleteArmed = false;
+      deleteLabelBtn.textContent = "Delete";
       void (app()?.DeleteLabel as ((id: number) => Promise<void>) | undefined)?.(selectedLabelId).then(() => {
         selectedLabelId = null;
         void reloadTree();
@@ -673,7 +733,6 @@ function buildBookmarkPane(): HTMLElement {
     interchangeRow.appendChild(importBtn);
     leftControls.appendChild(interchangeRow);
     leftControls.appendChild(editorBox);
-    leftControls.appendChild(status);
 
     // -- Right pane: favourite items with expandable detail + Move/Remove ----------
     const right = el("div");
@@ -738,7 +797,19 @@ function buildBookmarkPane(): HTMLElement {
     rightControls.id = "fav-right-controls";
     rightControls.appendChild(moveRemoveRow);
 
-    // Drag handle: free horizontal resize like Qt's QSplitter (user report).
+    // Python fav_split structure: left pane = tree + label row + interchange row +
+    // inline editor; right pane = items + Move to…/Remove; status sits BELOW the split.
+    const split = el("div");
+    split.className = "fav-split";
+    const leftCol = el("div");
+    leftCol.className = "fav-left";
+    leftCol.appendChild(tree);
+    leftCol.appendChild(leftControls);
+    const rightCol = el("div");
+    rightCol.className = "fav-right";
+    rightCol.appendChild(itemsHost);
+    rightCol.appendChild(rightControls);
+
     const handle = el("div");
     handle.className = "fav-handle";
     let dragging = false;
@@ -748,25 +819,19 @@ function buildBookmarkPane(): HTMLElement {
     });
     handle.addEventListener("pointermove", (e) => {
       if (!dragging) return;
-      const rect = page.getBoundingClientRect();
+      const rect = split.getBoundingClientRect();
       const px = Math.min(Math.max(e.clientX - rect.left, 120), rect.width - 160);
-      page.style.gridTemplateColumns = `${px}px 6px minmax(0, 1fr)`;
+      leftCol.style.flex = `0 0 ${px}px`;
     });
     handle.addEventListener("pointerup", () => {
       dragging = false;
     });
 
-    // Grid placement: lists on row 1 (equal heights), controls aligned on row 2.
-    tree.style.gridArea = "1 / 1";
-    handle.style.gridArea = "1 / 2";
-    itemsHost.style.gridArea = "1 / 3";
-    leftControls.style.gridArea = "2 / 1";
-    rightControls.style.gridArea = "2 / 3";
-    page.appendChild(tree);
-    page.appendChild(handle);
-    page.appendChild(itemsHost);
-    page.appendChild(leftControls);
-    page.appendChild(rightControls);
+    split.appendChild(leftCol);
+    split.appendChild(handle);
+    split.appendChild(rightCol);
+    page.appendChild(split);
+    page.appendChild(status); // outside the split, like Python's fav_layout
     void reloadTree();
     void reloadItems();
     return page;
@@ -793,6 +858,8 @@ function buildComposePane(): HTMLElement {
   const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
   cancelButtons.compose = cancelBtn;
   cancelBtn.style.display = "none"; // shown only while a compose is in flight
+  const status = el("p"); // Qt _compose_status: caveat / 'Rewriting…' / cleared on success
+  status.id = "compose-status";
   const conversation = el("div");
   conversation.id = "compose-conversation";
 
@@ -831,7 +898,8 @@ function buildComposePane(): HTMLElement {
     const text = input.value.trim();
     if (text === "") return;
     liveKeys.add(`${text}|${toneSelect.value}`);
-    conversation.appendChild(el("p", `You (${toneSelect.value}): ${text}`));
+    const userMsg = el("p", `You (${toneSelect.value}): ${text}`);
+    conversation.appendChild(userMsg);
     const bubble = el("div");
     const thinking = el("details");
     thinking.style.display = "none";
@@ -848,6 +916,8 @@ function buildComposePane(): HTMLElement {
       bubble.appendChild(el("p", "Backend not connected — build with wails to enable compose."));
       return;
     }
+    status.textContent = "Rewriting…";
+    lifecycleLog?.("compose: Submitted");
     setBusy("compose", true);
     void api(text, toneSelect.value)
       .finally(() => setBusy("compose", false))
@@ -855,15 +925,35 @@ function buildComposePane(): HTMLElement {
       (view) => {
         thinking.style.display = "";
         summary.textContent = "Thinking process";
+        const r = view.result;
+        if (!r || r.status !== "found" || !r.rewritten) {
+          // Qt parity: honest degradation text (e.g. "No local model is available
+          // for rewriting.") — never an unexplained empty bubble.
+          status.textContent = r?.caveat ?? "No result";
+          lifecycleLog?.(`compose: Unavailable (${r?.caveat ?? "no result"})`);
+          // Failure leaves no dead chat entry (Qt adds bubbles only on success).
+          bubble.remove();
+          userMsg.remove();
+          return;
+        }
+        status.textContent = "";
+        lifecycleLog?.("compose: Completed");
         const label = el("p", `Provenance: ${view.provenance_label}`);
         bubble.appendChild(label);
-        if (view.result?.rewritten) bubble.appendChild(el("p", view.result.rewritten));
-        if (view.result?.note) bubble.appendChild(el("p", `Note: ${view.result.note}`));
+        bubble.appendChild(el("p", r.rewritten));
+        if (r.note) bubble.appendChild(el("p", `Note: ${r.note}`));
+        const copy = el("button", "Copy") as HTMLButtonElement;
+        copy.addEventListener("click", () => {
+          void flashCopied(copy);
+          navigator.clipboard?.writeText(r.rewritten ?? "").catch(() => {});
+        });
+        bubble.appendChild(copy);
       },
       (err: unknown) => {
         thinking.style.display = "";
         summary.textContent = "Thinking process";
-        bubble.appendChild(el("p", String(err)));
+        status.textContent = String(err);
+        lifecycleLog?.(`compose: Failed (${String(err)})`);
       },
     );
   });
@@ -890,14 +980,30 @@ function buildComposePane(): HTMLElement {
   const toneLabel = el("label", "Tone:");
   const spacer = el("div");
   spacer.style.flex = "1";
+  // Two-step in-place confirmation (Qt amendment 2026-12-27f): window.confirm is
+  // blocked in WKWebView, so arm on first click and execute on the second within 4 s.
   const clearBtn = el("button", "Clear history") as HTMLButtonElement;
+  let clearArmed = false;
+  let clearTimer = 0;
   clearBtn.addEventListener("click", () => {
-    if (!window.confirm("Clear compose history?")) return;
+    if (!clearArmed) {
+      clearArmed = true;
+      clearBtn.textContent = "Confirm clear?";
+      clearTimer = window.setTimeout(() => {
+        clearArmed = false;
+        clearBtn.textContent = "Clear history";
+      }, 4000);
+      return;
+    }
+    window.clearTimeout(clearTimer);
+    clearArmed = false;
+    clearBtn.textContent = "Clear history";
     void (app()?.ClearRewriteHistory as (() => Promise<void>) | undefined)?.().then(() => {
       seeded = false;
       liveKeys.clear();
       conversation.textContent = "";
       conversation.appendChild(hint);
+      status.textContent = "";
     });
   });
   row.appendChild(toneLabel);
@@ -909,6 +1015,7 @@ function buildComposePane(): HTMLElement {
   composerBox.appendChild(input);
   composerBox.appendChild(row);
   page.appendChild(composerBox);
+  page.appendChild(status);
 
   void seedFromHistory();
   return page;
