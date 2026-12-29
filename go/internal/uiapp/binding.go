@@ -15,6 +15,7 @@ import (
 
 // App is the bound service surface exposed to the frontend.
 type App struct {
+	Store        HistoryStore // nil until the composition root wires storage
 	LookupCoord  *app.LookupCoordinator
 	TranslateCo  *app.TranslationCoordinator
 	ComposeCoord *app.ComposeCoordinator
@@ -166,6 +167,56 @@ func (a *App) Lookup(ctx context.Context, query string) (*LookupView, error) {
 	}
 	a.logLine("dictionary: " + string(result.Status))
 	return &LookupView{Result: result, ProvenanceLabel: ProvenanceLabel(result)}, nil
+}
+
+// HistoryStore is the slice of storage the history/settings views need.
+type HistoryStore interface {
+	ListHistory(limit int, kind *string, queryContains string) ([]domain.HistoryItem, error)
+	DeleteHistoryItem(id int) error
+	ClearHistory(kind *string) error
+	GetSetting(key, def string) (string, error)
+	SetSetting(key, value string) error
+}
+
+// ListHistory returns newest-first history rows with optional kind filter and
+// literal substring search (LIKE wildcards escaped inside the store).
+func (a *App) ListHistory(limit int, kind *string, queryContains string) ([]domain.HistoryItem, error) {
+	if a.Store == nil {
+		return nil, nil // honest empty until storage is wired
+	}
+	return a.Store.ListHistory(limit, kind, queryContains)
+}
+
+// DeleteHistory removes one row.
+func (a *App) DeleteHistory(id int) error {
+	if a.Store == nil {
+		return nil
+	}
+	return a.Store.DeleteHistoryItem(id)
+}
+
+// ClearHistory clears all history or only one kind.
+func (a *App) ClearHistory(kind *string) error {
+	if a.Store == nil {
+		return nil
+	}
+	return a.Store.ClearHistory(kind)
+}
+
+// GetSetting reads a persisted setting with an honest default.
+func (a *App) GetSetting(key, def string) (string, error) {
+	if a.Store == nil {
+		return def, nil
+	}
+	return a.Store.GetSetting(key, def)
+}
+
+// SetSetting persists one setting value.
+func (a *App) SetSetting(key, value string) error {
+	if a.Store == nil {
+		return nil
+	}
+	return a.Store.SetSetting(key, value)
 }
 
 // ComposeView is the presentation DTO for one compose (rewrite) result.

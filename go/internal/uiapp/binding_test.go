@@ -3,10 +3,12 @@ package uiapp
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/app"
 	"github.com/bf39l/vocabloom/go/internal/domain"
 	"github.com/bf39l/vocabloom/go/internal/testing/fakes"
@@ -194,4 +196,50 @@ type composePrompts struct{}
 
 func (composePrompts) RenderRewrite(text, tone string, _ *bool, onDelta func(string)) (domain.GenerationRequest, error) {
 	return domain.GenerationRequest{SystemPrompt: "s", UserPrompt: text + "|" + tone, MaxOutputTokens: 10, OnReasoningDelta: onDelta}, nil
+}
+
+func TestHistoryAndSettingsBindingsAgainstRealStore(t *testing.T) {
+	dir := t.TempDir()
+	store, err := sqlite.NewAppStateRepository(filepath.Join(dir, "app.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	a := &App{Store: store}
+	ctx := context.Background()
+	rec := domain.HistoryRecord{Query: "run", Title: "run", Kind: "lookup", Status: domain.StatusFound, ResultJSON: "{}"}
+	if err := store.RecordHistory(ctx, rec); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	items, err := a.ListHistory(10, nil, "")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list history: %v %+v", err, items)
+	}
+	if err := a.DeleteHistory(items[0].ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	items, _ = a.ListHistory(10, nil, "")
+	if len(items) != 0 {
+		t.Errorf("delete must remove the row: %+v", items)
+	}
+
+	if v, err := a.GetSetting("theme", "system"); err != nil || v != "system" {
+		t.Errorf("default setting wrong: %q %v", v, err)
+	}
+	if err := a.SetSetting("backend", "remote-openai"); err != nil {
+		t.Fatalf("set setting: %v", err)
+	}
+	if v, _ := a.GetSetting("backend", "local"); v != "remote-openai" {
+		t.Errorf("setting round trip wrong: %q", v)
+	}
+
+	// Nil store degrades honestly instead of panicking.
+	bare := &App{}
+	if items, err := bare.ListHistory(10, nil, ""); err != nil || len(items) != 0 {
+		t.Errorf("nil store must be honest empty: %v %+v", err, items)
+	}
+	if v, _ := bare.GetSetting("theme", "system"); v != "system" {
+		t.Errorf("nil store default wrong: %q", v)
+	}
 }
