@@ -34,9 +34,9 @@ async function openSettings(page) {
 
 test("history view lists rows and delete reaches the binding", async ({ page }) => {
   await page.click("#history-page > button:has-text('History')"); // expand collapsible panel
-  await page.click("#history-page button:has-text('Refresh')");
-  await expect(page.locator("#history-list p")).toContainText("lookup: run [found]");
-  await page.click("#history-list button:has-text('Delete')");
+  await expect(page.locator("#history-list p")).toContainText("[lookup] run [found]");
+  await page.click("#history-list p"); // select the row (Qt acts on selection)
+  await page.click("#history-page button:has-text('Delete')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "DeleteHistory" && c[1] === 7)).toBe(true);
 });

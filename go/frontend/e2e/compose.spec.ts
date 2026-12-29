@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 
 test("compose streams thinking deltas then shows the result", async ({ page }) => {
   await page.fill("#compose-input", "draft my reply about the quote");
-  await page.locator("#compose-page button", { hasText: "Compose" }).click();
+  await page.locator("#compose-page button", { hasText: "Generate" }).click();
   // Thinking section fills from streamed events.
   await expect(page.locator("#compose-conversation details pre")).toHaveText("step-1-2");
   // .last(): the seeded history bubble also carries a provenance line.

@@ -67,11 +67,16 @@ input, textarea, select, pre {
 input:focus, textarea:focus, select:focus { border-color: var(--accent); outline: none; }
 ::selection { background: var(--accent); color: #ffffff; }
 
-/* Controls stretch to the pane width (parity with Qt layouts filling the window). */
+/* Controls stretch to the pane width (parity with Qt layouts filling the window),
+   but row members share their line like Qt HBoxes — a lone input never spans full
+   width when a combo/button sits beside it. */
 #app { display: flex; flex-direction: column; }
-#dictionary-page > div, #compose-page > *, #favourites-page > * { width: 100%; box-sizing: border-box; }
-#dictionary-input, #translate-input, #compose-input, #label-name, #history-search { width: 100%; }
-#compose-input { resize: vertical; min-height: 96px; }
+.row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
+#compose-input { resize: vertical; min-height: 96px; width: 100%; box-sizing: border-box; }
+/* Qt ProcessLogPanel caps the view at 120px. */
+[id^="process-log"] { max-height: 120px; overflow-y: auto; }
+#history-list p.selected { background: var(--accent); color: #ffffff; border-radius: 4px; }
 
 /* Tab bar: transparent tabs, muted labels; selected tab gets the accent underline. */
 #tab-bar { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }

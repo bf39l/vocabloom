@@ -212,6 +212,7 @@ function buildLookupPane(): HTMLElement {
   page.id = "dictionary-page";
 
   const inputRow = el("div");
+  inputRow.className = "row-flex";
   const input = el("input") as HTMLInputElement;
   input.id = "dictionary-input";
   input.placeholder = "Look up a word…";
@@ -249,6 +250,7 @@ function buildLookupPane(): HTMLElement {
   // Translation shares the Lookup tab until smart routing lands (ADR-0005 merge is
   // behavioural work; chrome parity first).
   const translateRow = el("div");
+  translateRow.className = "row-flex";
   const translateInput = el("input") as HTMLInputElement;
   translateInput.id = "translate-input";
   translateInput.placeholder = "Translate a sentence…";
@@ -335,37 +337,53 @@ function buildHistorySection(): HTMLElement {
   const body = el("div");
   body.style.display = "none";
 
-  const kindSelect = el("select") as HTMLSelectElement;
-  for (const [value, label] of [["", "all kinds"], ["lookup", "lookups"], ["translation", "translations"], ["compose", "composes"]]) {
-    const opt = el("option", label) as HTMLOptionElement;
-    opt.value = value;
-    kindSelect.appendChild(opt);
-  }
+  // Qt HistoryPanel parity: search row (search stretches, Delete, Clear) over a list.
+  const searchRow = el("div");
+  searchRow.className = "row-flex";
   const search = el("input") as HTMLInputElement;
   search.id = "history-search";
   search.placeholder = "Search history…";
-  const refresh = el("button", "Refresh");
-  const clearAll = el("button", "Clear all");
+  let selectedId: number | null = null;
+  const deleteBtn = el("button", "Delete");
+  const clearBtn = el("button", "Clear");
+  searchRow.appendChild(search);
+  searchRow.appendChild(deleteBtn);
+  searchRow.appendChild(clearBtn);
+
   const list = el("div");
   list.id = "history-list";
 
   async function reload(): Promise<void> {
     const api = app()?.ListHistory as ((limit: number, kind: string | null, q: string) => Promise<unknown[]>) | undefined;
     if (!api) return;
-    const kind = kindSelect.value === "" ? null : kindSelect.value;
-    const rows = (await api(100, kind, search.value)) as Array<{ id: number; query: string; kind: string; status: string }>;
+    const rows = (await api(100, null, search.value)) as Array<{ id: number; query: string; kind: string; status: string }>;
     list.textContent = "";
     for (const row of rows) {
-      const line = el("p", `${row.kind}: ${row.query} [${row.status}]`);
-      const del = el("button", "Delete") as HTMLButtonElement;
-      del.addEventListener("click", () => void (app()?.DeleteHistory as ((id: number) => Promise<void>) | undefined)?.(row.id));
-      line.appendChild(del);
+      const line = el("p", `[${row.kind}] ${row.query} [${row.status}]`);
+      line.addEventListener("click", () => {
+        selectedId = row.id;
+        for (const child of Array.from(list.children)) child.classList.remove("selected");
+        line.classList.add("selected");
+      });
       list.appendChild(line);
     }
   }
 
-  refresh.addEventListener("click", () => void reload());
-  clearAll.addEventListener("click", () => void (app()?.ClearHistory as (() => Promise<void>) | undefined)?.());
+  deleteBtn.addEventListener("click", () => {
+    if (selectedId === null) return;
+    void (app()?.DeleteHistory as ((id: number) => Promise<void>) | undefined)?.(selectedId).then(() => {
+      selectedId = null;
+      void reload();
+    });
+  });
+  clearBtn.addEventListener("click", () =>
+    void (app()?.ClearHistory as (() => Promise<void>) | undefined)?.().then(() => {
+      selectedId = null;
+      void reload();
+    }),
+  );
+  search.addEventListener("input", () => void reload());
+
   toggle.addEventListener("click", () => {
     const hidden = body.style.display === "none";
     body.style.display = hidden ? "" : "none";
@@ -373,10 +391,7 @@ function buildHistorySection(): HTMLElement {
     if (hidden) void reload();
   });
 
-  body.appendChild(kindSelect);
-  body.appendChild(search);
-  body.appendChild(refresh);
-  body.appendChild(clearAll);
+  body.appendChild(searchRow);
   body.appendChild(list);
   wrap.appendChild(toggle);
   wrap.appendChild(body);
@@ -483,12 +498,13 @@ function buildComposePane(): HTMLElement {
   input.placeholder = 'Paste or type the email/message — plus what you need, e.g. "write a reply"…';
   const toneSelect = el("select") as HTMLSelectElement;
   toneSelect.id = "compose-tone";
-  for (const [value, label] of [["neutral", "Neutral"], ["friendly", "Friendly"], ["formal", "Formal"]]) {
+  // REWRITE_TONES parity: neutral/professional/friendly/concise.
+  for (const [value, label] of [["neutral", "Neutral"], ["professional", "Professional"], ["friendly", "Friendly"], ["concise", "Concise"]]) {
     const opt = el("option", label) as HTMLOptionElement;
     opt.value = value;
     toneSelect.appendChild(opt);
   }
-  const send = el("button", "Compose");
+  const send = el("button", "Generate"); // Qt composer button label parity
   const cancelBtn = el("button", "Cancel");
   const conversation = el("div");
   conversation.id = "compose-conversation";
@@ -571,11 +587,39 @@ function buildComposePane(): HTMLElement {
     }
   });
 
-  page.appendChild(input);
-  page.appendChild(toneSelect);
-  page.appendChild(send);
-  page.appendChild(cancelBtn);
+  // Qt order (vertical splitter parity): conversation on top, composer below.
+  const hint = el("p", 'Paste an email or message — with a request if you have one (e.g. "write a reply about the payment") — pick a tone, and Generate.');
+  hint.className = "muted";
+  conversation.appendChild(hint);
+
   page.appendChild(conversation);
+
+  const composerBox = el("div");
+  const row = el("div");
+  row.className = "row-flex";
+  const toneLabel = el("label", "Tone:");
+  const spacer = el("div");
+  spacer.style.flex = "1";
+  const clearBtn = el("button", "Clear history") as HTMLButtonElement;
+  clearBtn.addEventListener("click", () => {
+    if (!window.confirm("Clear compose history?")) return;
+    void (app()?.ClearRewriteHistory as (() => Promise<void>) | undefined)?.().then(() => {
+      seeded = false;
+      liveKeys.clear();
+      conversation.textContent = "";
+      conversation.appendChild(hint);
+    });
+  });
+  row.appendChild(toneLabel);
+  row.appendChild(toneSelect);
+  row.appendChild(send);
+  row.appendChild(cancelBtn);
+  row.appendChild(spacer);
+  row.appendChild(clearBtn);
+  composerBox.appendChild(input);
+  composerBox.appendChild(row);
+  page.appendChild(composerBox);
+
   void seedFromHistory();
   return page;
 }

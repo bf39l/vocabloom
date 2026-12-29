@@ -22,6 +22,7 @@ import (
 // RewriteHistoryStore is the slice of storage the chat view seeds from.
 type RewriteHistoryStore interface {
 	ListRewrites(limit int) ([]domain.RewriteHistoryItem, error)
+	ClearRewrites() error
 }
 
 // AppStateStore combines the storage surfaces the binding layer needs; the SQLite
@@ -591,6 +592,16 @@ func (a *App) Version() string { return app.Version }
 
 // ListRewrites returns persistent rewrite history newest-first; the Compose chat
 // view seeds conversation bubbles from it ONCE (amendment 2026-12-27).
+// ClearRewriteHistory wipes persistent compose history (parity: the Compose tab's
+// "Clear history" button; Qt confirms before calling).
+func (a *App) ClearRewriteHistory() error {
+	if a.Store == nil {
+		return nil
+	}
+	a.logLine("compose: cleared rewrite history")
+	return a.Store.ClearRewrites()
+}
+
 func (a *App) ListRewrites(limit int) ([]domain.RewriteHistoryItem, error) {
 	if a.Store == nil {
 		return nil, nil // honest empty until storage is wired
