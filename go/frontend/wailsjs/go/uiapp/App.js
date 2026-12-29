@@ -10,6 +10,10 @@ export function AudioDataURL(arg1) {
   return window['go']['uiapp']['App']['AudioDataURL'](arg1);
 }
 
+export function AudioEnabled() {
+  return window['go']['uiapp']['App']['AudioEnabled']();
+}
+
 export function CancelCompose() {
   return window['go']['uiapp']['App']['CancelCompose']();
 }
@@ -136,6 +140,10 @@ export function SaveRemoteConfig(arg1, arg2, arg3) {
 
 export function SaveRemoteKey(arg1, arg2) {
   return window['go']['uiapp']['App']['SaveRemoteKey'](arg1, arg2);
+}
+
+export function SetAudioEnabled(arg1) {
+  return window['go']['uiapp']['App']['SetAudioEnabled'](arg1);
 }
 
 export function SetBackend(arg1) {

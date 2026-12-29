@@ -156,12 +156,18 @@ test("pronounce control follows the Python consent flow", async ({ page }) => {
   // Verified lexical hit renders a single 🔊 Pronounce button (no auto fetch).
   const pronounce = page.locator("#audio-clips button", { hasText: "Pronounce" });
   await expect(pronounce).toBeVisible();
-  // First click arms the one-time consent prompt; second download proceeds.
+  // One click opens the explicit Wikimedia consent prompt (Yes/No), Python parity.
   await pronounce.click();
-  await expect(page.locator("#audio-clips button", { hasText: "Download recordings?" })).toBeVisible();
-  await page.locator("#audio-clips button", { hasText: "Download recordings?" }).click();
+  await expect(page.locator("#audio-clips .confirm-message")).toContainText("Wikimedia Commons");
+  await page.locator("#audio-clips button", { hasText: "Yes" }).click();
   // Variant playback buttons appear once clips resolve (ADR-0007).
   await expect(page.locator("#audio-clips button", { hasText: "🔊 US" })).toBeVisible();
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetAudioEnabled" && c[1] === true)).toBe(true);
+  // After consent is stored, a fresh result fetches in a single click (no prompt).
+  await page.fill("#dictionary-input", "yarn");
+  await page.press("#dictionary-input", "Enter");
+  await page.locator("#audio-clips button", { hasText: "Pronounce" }).click();
+  await expect(page.locator("#audio-clips .confirm-message")).toHaveCount(0);
+  await expect(page.locator("#audio-clips button", { hasText: "🔊 US" })).toBeVisible();
 });

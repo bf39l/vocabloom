@@ -278,33 +278,45 @@ function renderPronounceButton(host: HTMLElement, headword: string, language: st
   host.textContent = "";
   const button = el("button", "🔊 Pronounce") as HTMLButtonElement;
   button.title = "Play or download pronunciation recordings (Wikimedia Commons)";
-  let armed = false;
-  let timer = 0;
   button.addEventListener("click", () => {
     void (async () => {
-      // Consent gate (own setting, not coupled to web retrieval): two-step inline
-      // confirm because window.confirm is blocked in WKWebView.
+      // Consent gate (own setting, not coupled to web retrieval): the first click
+      // opens the Python-style Yes/No prompt (window.confirm is blocked in
+      // WKWebView); once consented, later clicks fetch directly.
       const enabled = await ((app()?.AudioEnabled as (() => Promise<boolean>) | undefined)?.() ?? false);
-      if (!enabled && !armed) {
-        armed = true;
-        button.textContent = "🔊 Download recordings?";
-        button.title = `Fetch pronunciation recordings for "${headword}" from Wikimedia Commons? Recordings are cached on this device.`;
-        timer = window.setTimeout(() => {
-          armed = false;
-          button.textContent = "🔊 Pronounce";
-        }, 6000);
-        return;
-      }
-      if (timer) window.clearTimeout(timer);
       if (!enabled) {
+        const confirmed = await showConfirmPrompt(
+          host,
+          `Fetch pronunciation recordings for "${headword}" from Wikimedia Commons? Recordings are cached on this device.`,
+        );
+        if (!confirmed) return;
         await (app()?.SetAudioEnabled as ((v: boolean) => Promise<void>) | undefined)?.(true);
+        host.textContent = "";
       }
-      button.disabled = true;
-      button.textContent = "🔊 Fetching…";
       await fetchPronunciations(host, headword, language);
     })();
   });
   host.appendChild(button);
+}
+
+// Inline Yes/No confirmation replacing the native modal (Python QMessageBox.question
+// parity; WKWebView has no window.confirm). Resolves true on Yes, false on No.
+function showConfirmPrompt(host: HTMLElement, message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    host.textContent = "";
+    const messageEl = el("span", message);
+    messageEl.className = "confirm-message";
+    const yes = el("button", "Yes") as HTMLButtonElement;
+    const no = el("button", "No") as HTMLButtonElement;
+    yes.addEventListener("click", () => resolve(true));
+    no.addEventListener("click", () => {
+      host.textContent = "";
+      resolve(false);
+    });
+    host.appendChild(messageEl);
+    host.appendChild(yes);
+    host.appendChild(no);
+  });
 }
 
 // Python _on_pronunciations: variant playback buttons (UK/US) or an honest

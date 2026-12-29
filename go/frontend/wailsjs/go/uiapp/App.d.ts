@@ -7,6 +7,8 @@ export function AddFavourite(arg1:string,arg2:domain.Language,arg3:any,arg4:any,
 
 export function AudioDataURL(arg1:domain.AudioClip):Promise<string>;
 
+export function AudioEnabled():Promise<boolean>;
+
 export function CancelCompose():Promise<void>;
 
 export function CancelLookup():Promise<void>;
@@ -70,6 +72,8 @@ export function RenameLabel(arg1:number,arg2:string):Promise<void>;
 export function SaveRemoteConfig(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SaveRemoteKey(arg1:string,arg2:string):Promise<void>;
+
+export function SetAudioEnabled(arg1:boolean):Promise<void>;
 
 export function SetBackend(arg1:string):Promise<void>;
 
