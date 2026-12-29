@@ -18,7 +18,7 @@ interface TranslateView {
 }
 
 interface ComposeView {
-  result: { rewritten?: string | null; note?: string | null; caveat?: string | null; reasoning?: string | null; status: string; cached: boolean } | null;
+  result: { original_text?: string; tone?: string; rewritten?: string | null; note?: string | null; caveat?: string | null; reasoning?: string | null; status: string; cached: boolean } | null;
   provenance_label: string;
 }
 
@@ -582,7 +582,9 @@ function buildHistorySection(): HTMLElement {
     });
   });
   clearBtn.addEventListener("click", () =>
-    void (app()?.ClearHistory as (() => Promise<void>) | undefined)?.().then(() => {
+    // Go binding signature is ClearHistory(kind *string): Wails rejects a 0-arg
+    // call outright (silent no-op) — pass null to clear all kinds.
+    void (app()?.ClearHistory as ((kind: string | null) => Promise<void>) | undefined)?.(null).then(() => {
       selectedId = null;
       void reload();
     }),
@@ -648,13 +650,14 @@ function buildBookmarkPane(): HTMLElement {
     function render(label: FavLabel, depth: number): void {
       const row = el("div");
       row.className = "tree-row";
-      row.style.paddingLeft = `${depth * 16}px`;
+      row.style.paddingLeft = `${8 + depth * 16}px`;
       row.textContent = label.name;
       row.addEventListener("click", () => selectLabel(label.id, row));
       tree.appendChild(row);
       for (const child of labels.filter((l) => (l.parent_id ?? null) === label.id)) render(child, depth + 1);
     }
-    for (const root of labels.filter((l) => (l.parent_id ?? null) === null)) render(root, 0);
+    // Qt parity: labels nest under the root "Bookmark" node (indented one level).
+    for (const root of labels.filter((l) => (l.parent_id ?? null) === null)) render(root, 1);
   } // end reloadTree
     const editorBox = el("div");
     editorBox.id = "label-editor";
@@ -1025,25 +1028,103 @@ function buildComposePane(): HTMLElement {
   const liveKeys = new Set<string>();
   let seeded = false;
 
+  // Slack-style message rows (Python _add_compose_bubble parity): bold sender +
+  // muted timestamp on the meta line, action buttons right; body below; a divider
+  // between conversation turns; hint hidden after the first message.
+  let messageCount = 0;
+
+  function formatTimestamp(moment: Date): string {
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    const clock = `${pad(moment.getHours())}:${pad(moment.getMinutes())}`;
+    const now = new Date();
+    const month = moment.toLocaleString("en-US", { month: "short" });
+    if (moment.toDateString() === now.toDateString()) return clock;
+    if (moment.getFullYear() === now.getFullYear()) return `${month} ${moment.getDate()}, ${clock}`;
+    return `${month} ${moment.getDate()}, ${moment.getFullYear()} ${clock}`;
+  }
+
+  function addMessageRow(opts: {
+    text: string;
+    header: string;
+    footer?: string | null;
+    assistant?: boolean;
+    refineText?: string;
+    timestamp?: string;
+  }): HTMLElement {
+    if (messageCount > 0 && !opts.assistant) {
+      const divider = el("div");
+      divider.className = "message-divider";
+      conversation.appendChild(divider);
+    }
+    const row = el("div");
+    row.className = "compose-message";
+    const meta = el("div");
+    meta.className = "compose-message-meta";
+    const title = el("strong", opts.header);
+    meta.appendChild(title);
+    if (opts.timestamp) {
+      const time = el("span", opts.timestamp);
+      time.className = "muted time-label";
+      meta.appendChild(time);
+    }
+    const spacer = el("div");
+    spacer.style.flex = "1";
+    meta.appendChild(spacer);
+    if (opts.refineText !== undefined) {
+      const refine = el("button", "Refine") as HTMLButtonElement;
+      refine.addEventListener("click", () => {
+        input.value = opts.refineText ?? "";
+      });
+      meta.appendChild(refine);
+    }
+    const copy = el("button", "Copy") as HTMLButtonElement;
+    copy.addEventListener("click", () => {
+      void flashCopied(copy);
+      navigator.clipboard?.writeText(opts.text).catch(() => {});
+    });
+    meta.appendChild(copy);
+    row.appendChild(meta);
+    const body = el("div", opts.text);
+    body.className = "compose-message-body";
+    row.appendChild(body);
+    if (opts.footer) {
+      const note = el("div", opts.footer);
+      note.className = "muted note-label";
+      row.appendChild(note);
+    }
+    conversation.appendChild(row);
+    messageCount += 1;
+    hint.style.display = "none";
+    return row;
+  }
+
+  function addThinkingFrame(reasoning: string): void {
+    const details = el("details") as HTMLDetailsElement;
+    details.className = "thinking-process";
+    const summary = el("summary", "Thinking process ▸");
+    details.appendChild(summary);
+    const pre = el("pre");
+    pre.textContent = reasoning;
+    details.appendChild(pre);
+    details.addEventListener("toggle", () => {
+      summary.textContent = details.open ? "Thinking process ▾" : "Thinking process ▸";
+    });
+    conversation.appendChild(details);
+  }
+
   async function seedFromHistory(): Promise<void> {
     if (seeded) return;
     seeded = true;
-    const api = app()?.ListRewrites as ((limit: number) => Promise<Array<{ original_text: string; tone: string; rewritten?: string | null }>>) | undefined;
+    const api = app()?.ListRewrites as ((limit: number) => Promise<Array<{ original_text: string; tone: string; rewritten?: string | null; note?: string | null; created_at_utc?: string }>>) | undefined;
     if (!api) return;
     const rows = await api(50);
     for (const row of rows.reverse()) { // oldest first reads naturally in chat order
       const key = `${row.original_text}|${row.tone}`;
       if (liveKeys.has(key)) continue;
-      conversation.appendChild(el("p", `You (${row.tone}): ${row.original_text}`));
-      const refine = el("button", "Refine");
-      refine.addEventListener("click", () => {
-        input.value = row.original_text;
-        toneSelect.value = row.tone;
-      });
-      conversation.lastChild?.appendChild(refine);
+      const stamp = row.created_at_utc ? formatTimestamp(new Date(row.created_at_utc)) : undefined;
+      addMessageRow({ text: row.original_text, header: `You · ${row.tone}`, timestamp: stamp, refineText: row.original_text });
       if (row.rewritten) {
-        conversation.appendChild(el("p", `Vocabloom: ${row.rewritten}`));
-        conversation.appendChild(el("p", "Provenance: AI-generated — unverified"));
+        addMessageRow({ text: row.rewritten, header: "AI-generated — unverified", footer: row.note, assistant: true, timestamp: stamp });
       }
     }
   }
@@ -1052,70 +1133,64 @@ function buildComposePane(): HTMLElement {
     const text = input.value.trim();
     if (text === "") return;
     liveKeys.add(`${text}|${toneSelect.value}`);
-    const userMsg = el("p", `You (${toneSelect.value}): ${text}`);
-    conversation.appendChild(userMsg);
-    const bubble = el("div");
-    const thinking = el("details") as HTMLDetailsElement;
-    thinking.open = true; // streaming is the point: show it live (Python parity)
-    thinking.style.display = ""; // visible while generation streams
-    const summary = el("summary", "Thinking…");
-    const body = el("pre");
-    thinking.appendChild(summary);
-    thinking.appendChild(body);
-    bubble.appendChild(thinking);
-    conversation.appendChild(bubble);
-    thinkingTarget = body;
+    status.textContent = "Rewriting…";
+    lifecycleLog?.("compose: Submitted");
+
+    // Live thinking section while the model streams (Python _start_live_thinking).
+    const liveThinking = el("details") as HTMLDetailsElement;
+    liveThinking.open = true;
+    liveThinking.className = "thinking-process";
+    const liveSummary = el("summary", "Thinking…");
+    const liveBody = el("pre");
+    liveThinking.appendChild(liveSummary);
+    liveThinking.appendChild(liveBody);
+    conversation.appendChild(liveThinking);
+    thinkingTarget = liveBody;
 
     const api = app()?.Compose as ((text: string, tone: string) => Promise<ComposeView>) | undefined;
     if (!api) {
-      bubble.appendChild(el("p", "Backend not connected — build with wails to enable compose."));
+      liveThinking.remove();
+      status.textContent = "Backend not connected — build with wails to enable compose.";
       return;
     }
-    status.textContent = "Rewriting…";
-    lifecycleLog?.("compose: Submitted");
     setBusy("compose", true);
     void api(text, toneSelect.value)
       .finally(() => setBusy("compose", false))
       .then(
       (view) => {
+        liveThinking.remove();
+        thinkingTarget = null;
         const r = view.result;
-        // Final reasoning frame parity: collapse the streamed panel; fall back to
-        // result.reasoning when the provider does not stream.
-        if (r?.reasoning && (body.textContent ?? "") === "") body.textContent = r.reasoning;
-        if ((body.textContent ?? "").trim() === "") {
-          thinking.remove(); // no deliberation recorded: no empty expander
-        } else {
-          thinking.open = false;
-          summary.textContent = "Thinking process ▸";
-          thinking.addEventListener("toggle", () => {
-            summary.textContent = thinking.open ? "Thinking process ▾" : "Thinking process ▸";
-          });
-        }
         if (!r || r.status !== "found" || !r.rewritten) {
           // Qt parity: honest degradation text (e.g. "No local model is available
-          // for rewriting.") — never an unexplained empty bubble.
+          // for rewriting.") — no dead entries in the conversation.
           status.textContent = r?.caveat ?? "No result";
           lifecycleLog?.(`compose: Unavailable (${r?.caveat ?? "no result"})`);
-          // Failure leaves no dead chat entry (Qt adds bubbles only on success).
-          bubble.remove();
-          userMsg.remove();
           return;
         }
         status.textContent = "";
         lifecycleLog?.("compose: Completed");
-        const label = el("p", `Provenance: ${view.provenance_label}`);
-        bubble.appendChild(label);
-        bubble.appendChild(el("p", r.rewritten));
-        if (r.note) bubble.appendChild(el("p", `Note: ${r.note}`));
-        const copy = el("button", "Copy") as HTMLButtonElement;
-        copy.addEventListener("click", () => {
-          void flashCopied(copy);
-          navigator.clipboard?.writeText(r.rewritten ?? "").catch(() => {});
+        const stamp = formatTimestamp(new Date());
+        // Slack-style rows in Python's order: user row, thinking between, answer.
+        addMessageRow({
+          text: r.original_text ?? text,
+          header: `You · ${r.tone ?? toneSelect.value}`,
+          timestamp: stamp,
         });
-        bubble.appendChild(copy);
+        const streamed = (liveBody.textContent ?? "").trim();
+        const reasoning = streamed !== "" ? streamed : (r.reasoning ?? "");
+        if (reasoning.trim() !== "") addThinkingFrame(reasoning);
+        addMessageRow({
+          text: r.rewritten,
+          header: "AI-generated — unverified" + (r.cached ? " (cached)" : ""),
+          footer: r.note,
+          assistant: true,
+          timestamp: stamp,
+        });
       },
       (err: unknown) => {
-        thinking.remove();
+        liveThinking.remove();
+        thinkingTarget = null;
         status.textContent = String(err);
         lifecycleLog?.(`compose: Failed (${String(err)})`);
       },
@@ -1165,7 +1240,9 @@ function buildComposePane(): HTMLElement {
     void (app()?.ClearRewriteHistory as (() => Promise<void>) | undefined)?.().then(() => {
       seeded = false;
       liveKeys.clear();
+      messageCount = 0;
       conversation.textContent = "";
+      hint.style.display = "";
       conversation.appendChild(hint);
       status.textContent = "";
     });

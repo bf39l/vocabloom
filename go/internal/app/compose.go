@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -74,31 +73,6 @@ func (c *ComposeCoordinator) Rewrite(ctx context.Context, text, tone string, onD
 	}
 	if !toneOK {
 		return nil, fmt.Errorf("%w: unsupported rewrite tone %q", domain.ErrInvalidQuery, tone)
-	}
-
-	var cacheKey string
-	hasCache := c.cache != nil && c.cacheContext != nil
-	if hasCache {
-		// Tone participates in the task key so cross-tone replay is impossible;
-		// the "compose" namespace rotated from "rewrite" when instruction-aware
-		// semantics landed (amendment 2026-12-27c).
-		var err error
-		cacheKey, err = ComputeCacheKey(fmt.Sprintf("compose:%s:think", tone), normalized, *c.cacheContext, nil, nil)
-		if err != nil {
-			return nil, err
-		}
-		cachedJSON, ok, cerr := c.cache.GetCachedRewrite(ctx, cacheKey)
-		if cerr != nil {
-			return nil, cerr
-		}
-		if ok {
-			var result domain.RewriteResult
-			if uerr := json.Unmarshal([]byte(cachedJSON), &result); uerr != nil {
-				return nil, fmt.Errorf("cached rewrite corrupt: %w", uerr)
-			}
-			result.Cached = true
-			return &result, nil
-		}
 	}
 
 	if c.provider == nil {
@@ -196,15 +170,6 @@ func (c *ComposeCoordinator) Rewrite(ctx context.Context, text, tone string, onD
 		result.Reasoning = &trunc
 	}
 
-	if hasCache {
-		b, merr := json.Marshal(result)
-		if merr != nil {
-			return nil, merr
-		}
-		if cerr := c.cache.CacheRewrite(ctx, cacheKey, string(b)); cerr != nil {
-			return nil, cerr
-		}
-	}
 	if c.history != nil {
 		// Only fresh completions are recorded — replays returned above and
 		// failures never reach here (§12).

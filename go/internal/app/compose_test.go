@@ -46,9 +46,11 @@ func TestComposeSuccessMatchesPythonVector(t *testing.T) {
 	if len(hist.Rewrites) != 1 || hist.Rewrites[0].Cached {
 		t.Errorf("fresh completion must record history once: %+v", hist.Rewrites)
 	}
+	// User decision 2026-12-30: compose must NOT use the cache, so a re-run after
+	// Refine actually regenerates instead of replaying the old answer.
 	key, _ := ComputeCacheKey("compose:professional:think", "the parcel arrived damaged", *testCtx(), nil, nil)
-	if _, ok, _ := caches.GetCachedRewrite(context.Background(), key); !ok {
-		t.Error("successful rewrite must be cached")
+	if _, ok, _ := caches.GetCachedRewrite(context.Background(), key); ok {
+		t.Error("compose must not write to the cache")
 	}
 }
 
@@ -82,21 +84,28 @@ func TestComposeFallbackChainMatchesPythonVector(t *testing.T) {
 	}
 }
 
-func TestComposeCacheReplaySkipsProvider(t *testing.T) {
+func TestComposeIgnoresCacheAndAlwaysCallsProvider(t *testing.T) {
+	// User decision 2026-12-30: compose never replays cached output — a seeded
+	// cache entry must be ignored and the provider called fresh.
 	caches := fakes.NewInMemoryCaches()
 	key, _ := ComputeCacheKey("compose:neutral:think", "hello", *testCtx(), nil, nil)
 	if err := caches.CacheRewrite(context.Background(), key, composeSuccessJSON); err != nil {
 		t.Fatalf("seed cache: %v", err)
 	}
 	hist := &fakes.RecordingHistoryStore{Enabled: true}
-	prov := &fakes.FakeLLMProvider{}
+	prov := &fakes.FakeLLMProvider{
+		Responses: []any{domain.ModelRewriteDraft{Rewritten: "fresh reply", Note: nil}},
+	}
 	c := NewComposeCoordinator(prov, composePrompts{}, caches, hist, testCtx())
 	got, err := c.Rewrite(context.Background(), "hello", "neutral", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !got.Cached || prov.Calls != 0 || len(hist.Rewrites) != 0 {
-		t.Errorf("replay must skip provider and history: calls=%d cached=%v records=%d", prov.Calls, got.Cached, len(hist.Rewrites))
+	if got.Cached || prov.Calls != 1 || got.Rewritten == nil || *got.Rewritten != "fresh reply" {
+		t.Errorf("compose must always regenerate: calls=%d cached=%v rewritten=%v", prov.Calls, got.Cached, got.Rewritten)
+	}
+	if len(hist.Rewrites) != 1 {
+		t.Errorf("fresh completion must record history: %+v", hist.Rewrites)
 	}
 }
 

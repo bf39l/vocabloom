@@ -141,8 +141,9 @@ h2 { font-size: 1.05rem; margin: 8px 0; }
 /* Muted metadata lines (timestamps, notes). */
 .muted, #bookmark-status, #model-status { color: var(--muted); }
 
-/* Compose conversation is a single card (Qt composeHost parity) that absorbs leftover
-   height and scrolls internally, keeping the composer row always visible. */
+/* Compose conversation host (Qt composeHost parity): a single card that absorbs
+   leftover height and scrolls internally; messages are Slack-style rows inside
+   (bold sender + muted time meta line, body below, no per-message boxes). */
 #compose-conversation {
   background: var(--card-bg);
   border-radius: 6px;
@@ -151,6 +152,17 @@ h2 { font-size: 1.05rem; margin: 8px 0; }
   min-height: 80px;
   overflow-y: auto;
 }
+.compose-message { padding: 2px 4px 10px; }
+.compose-message-meta { display: flex; align-items: center; gap: 8px; }
+.compose-message-meta strong { font-weight: 600; }
+.compose-message-meta .time-label, .compose-message .note-label { color: var(--muted); font-size: 0.8rem; }
+.compose-message-body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+.message-divider { height: 1px; background: var(--divider); margin: 6px 0 10px; }
+/* Thinking panel (streaming and final): capped height with internal scroll and
+   wrapping — long deliberation lines must never overflow the pane (field report). */
+.thinking-process pre { white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; overflow-x: hidden; margin: 4px 0 0; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
 details pre { background: var(--thinking-bg); border-radius: 6px; }
 
 /* Process log panel. */

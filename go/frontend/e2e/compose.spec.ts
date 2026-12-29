@@ -26,20 +26,22 @@ test.beforeEach(async ({ page }) => {
   await page.click("#tab-Compose");
 });
 
-test("compose streams thinking deltas then shows the result", async ({ page }) => {
+test("compose streams thinking deltas then shows Slack-style rows", async ({ page }) => {
   await page.fill("#compose-input", "draft my reply about the quote");
   await page.locator("#compose-page button", { hasText: "Generate" }).click();
-  // Thinking section fills from streamed events.
-  await expect(page.locator("#compose-conversation details pre")).toHaveText("step-1-2");
-  // .last(): the seeded history bubble also carries a provenance line.
-  await expect(page.locator("#compose-conversation p", { hasText: "Provenance:" }).last()).toContainText("AI-generated — unverified");
-  await expect(page.locator("#compose-conversation p", { hasText: "polished reply" })).toBeVisible();
+  // Final thinking frame holds the streamed deliberation (collapsed by default).
+  await expect(page.locator("#compose-conversation details.thinking-process pre").last()).toHaveText("step-1-2");
+  await expect(page.locator("#compose-conversation details summary").last()).toContainText("Thinking process ▸");
+  // Slack-style rows: bold sender header + body, no per-message provenance line.
+  await expect(page.locator(".compose-message-meta strong", { hasText: "AI-generated — unverified" }).last()).toBeVisible();
+  await expect(page.locator(".compose-message-body", { hasText: "polished reply" })).toBeVisible();
 });
 
-test("conversation seeds once from persistent rewrite history", async ({ page }) => {
+test("conversation seeds once from persistent rewrite history (Slack rows)", async ({ page }) => {
   // The seed runs at mount against the file-level stub; no re-navigation needed.
-  await expect(page.locator("#compose-conversation p", { hasText: "You (neutral): older message" })).toBeVisible();
-  await expect(page.locator("#compose-conversation p", { hasText: "older reply" })).toBeVisible();
+  await expect(page.locator(".compose-message-meta strong", { hasText: "You · neutral" })).toBeVisible();
+  await expect(page.locator(".compose-message-body", { hasText: "older message" })).toBeVisible();
+  await expect(page.locator(".compose-message-body", { hasText: "older reply" })).toBeVisible();
   await page.click("#compose-conversation button:has-text('Refine')");
   await expect(page.locator("#compose-input")).toHaveValue("older message");
 });
@@ -57,8 +59,8 @@ test("unavailable result shows the caveat and removes the placeholder bubble", a
   await page.fill("#compose-input", "test");
   await page.locator("#compose-page button", { hasText: "Generate" }).click();
   await expect(page.locator("#compose-status")).toHaveText("No local model is available for rewriting.");
-  // The optimistic user bubble is removed so the chat is not left with a dead entry.
-  await expect(page.locator("#compose-conversation p", { hasText: "You (neutral): test" })).toHaveCount(0);
+  // No dead entry is left in the conversation (rows are added only on success).
+  await expect(page.locator(".compose-message-body", { hasText: "test" })).toHaveCount(0);
 });
 
 test("clear history arms in place then wipes via the binding", async ({ page }) => {
@@ -97,8 +99,9 @@ test("thinking panel is visible and streams while generation is in flight", asyn
   await page.evaluate(() => window.runtime.__fire("compose-reasoning", "delta-live"));
   await expect(details.locator("pre")).toHaveText("delta-live");
   await page.evaluate(() => (window as unknown as { __resolveCompose: (v: unknown) => void }).__resolveCompose({
-    result: { rewritten: "done", note: null, status: "found", cached: false },
+    result: { original_text: "live stream test", tone: "neutral", rewritten: "done", note: null, status: "found", cached: false },
     provenance_label: "AI-generated — unverified",
   }));
   await expect(page.locator("#compose-conversation details summary").last()).toContainText("Thinking process ▸");
+  await expect(page.locator(".compose-message-body", { hasText: "done" })).toBeVisible();
 });

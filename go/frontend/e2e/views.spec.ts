@@ -5,7 +5,7 @@ window.__calls = [];
 window.go = { main: { App: {
   ListHistory: async (limit, kind, q) => { window.__calls.push(["ListHistory", limit, kind, q]); return [{ id: 7, query: "run", kind: "lookup", status: "found" }]; },
   DeleteHistory: async (id) => { window.__calls.push(["DeleteHistory", id]); },
-  ClearHistory: async () => { window.__calls.push(["ClearHistory"]); },
+  ClearHistory: async (...args) => { window.__calls.push(["ClearHistory", ...args]); },
   ListFavourites: async () => [{ id: 1, headword: "run", language: "en", label_id: 1 }],
   ListLabels: async () => [{ id: 1, name: "Games", parent_id: null }],
   RenameLabel: async (id, n) => { window.__calls.push(["RenameLabel", id, n]); },
@@ -55,6 +55,15 @@ test("bookmark two-pane layout lists labels left and items right", async ({ page
   await page.click("#favourites-page button:has-text('Remove')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "RemoveFavourite" && c[1] === "run")).toBe(true);
+});
+
+test("history Clear calls ClearHistory with the kind argument", async ({ page }) => {
+  // Wails rejects a 0-arg call for a 1-arg Go binding (silent no-op): the binding
+  // expects ClearHistory(kind *string) — null clears all streams.
+  await page.click("#history-page > button:has-text('History')");
+  await page.click("#history-page button:has-text('Clear')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "ClearHistory" && c[1] === null && c.length === 2)).toBe(true);
 });
 
 test("settings view loads persisted theme and persists changes", async ({ page }) => {
