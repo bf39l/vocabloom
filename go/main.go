@@ -11,10 +11,13 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/bf39l/vocabloom/go/internal/adapters/lexicon"
 	"github.com/bf39l/vocabloom/go/internal/adapters/runtime"
+	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 	"github.com/bf39l/vocabloom/go/internal/app"
+	"github.com/bf39l/vocabloom/go/internal/app/prompts"
 	"github.com/bf39l/vocabloom/go/internal/uiapp"
 )
 
@@ -22,10 +25,14 @@ import (
 var assets embed.FS
 
 func main() {
-	// Production wiring (M-G3 scaffold): lexicon from the dev/release layout; the
-	// sidecar client is constructed lazily by the coordinator path once a model is
-	// configured — until then lookups degrade honestly to NOT_FOUND with a caveat.
-	repo := lexicon.NewRepository(defaultLexiconPath())
+	paths := app.DefaultAppPaths()
+	repo := lexicon.NewRepository(app.ResolveLexiconPath("", &paths, ""))
+
+	store, err := sqlite.NewAppStateRepository(paths.AppSQLite())
+	if err != nil {
+		log.Fatalf("open app state: %v", err)
+	}
+	defer store.Close()
 
 	cacheCtx := &app.CacheContext{
 		ModelFingerprint: runtime.BundleProfile().ProfileID,
@@ -34,27 +41,40 @@ func main() {
 		DatasetVersion:   defaultDatasetVersion(repo),
 	}
 
+	// The SQLite store satisfies the §12 ports directly (history + three caches +
+	// rewrite recorder); provider stays nil until model configuration lands — the
+	// coordinators degrade honestly to NOT_FOUND with a caveat in that state.
 	bindings := &uiapp.App{
-		LookupCoord: app.NewLookupCoordinator(repo, nil, nil, nil, nil, cacheCtx, nil, nil, nil),
+		LookupCoord:  app.NewLookupCoordinator(repo, nil, prompts.Engine{}, store, store, cacheCtx, nil, nil, nil),
+		TranslateCo:  app.NewTranslationCoordinator(nil, prompts.Engine{}, store, store, cacheCtx),
+		ComposeCoord: app.NewComposeCoordinator(nil, prompts.Engine{}, store, store, cacheCtx),
 	}
 
-	err := wails.Run(&options.App{
+	var startupCtx context.Context
+	err = wails.Run(&options.App{
 		Title:       "Vocabloom",
 		Width:       980,
 		Height:      720,
 		AssetServer: &assetserver.Options{Assets: assets},
 		Bind:        []interface{}{bindings},
-		OnStartup:   func(_ context.Context) {}, // service wiring lands with M-G4
+		OnStartup: func(ctx context.Context) {
+			startupCtx = ctx
+			bindings.SetEmitter(func(line string) {
+				wailsruntime.EventsEmit(ctx, "process-log", line)
+			})
+			bindings.SetEventEmitter(func(name string, payload any) {
+				wailsruntime.EventsEmit(ctx, name, payload)
+			})
+		},
+		OnShutdown: func(_ context.Context) { _ = startupCtx },
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-func defaultLexiconPath() string { return "data/lexicon.sqlite" }
-
 func defaultDatasetVersion(repo *lexicon.Repository) string {
-	v, _ := lexicon.ReadDatasetVersion(defaultLexiconPath())
+	v, _ := lexicon.ReadDatasetVersion(app.ResolveLexiconPath("", nil, ""))
 	if v == nil {
 		return "unstamped-dev" // honest placeholder; never invent provenance (§7)
 	}
