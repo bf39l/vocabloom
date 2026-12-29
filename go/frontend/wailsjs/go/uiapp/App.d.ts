@@ -63,9 +63,11 @@ export function RemoveFavourite(arg1:string,arg2:domain.Language):Promise<void>;
 
 export function RenameLabel(arg1:number,arg2:string):Promise<void>;
 
+export function SaveRemoteConfig(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function SaveRemoteKey(arg1:string,arg2:string):Promise<void>;
 
-export function SetBackend(arg1:string,arg2:string,arg3:string):Promise<void>;
+export function SetBackend(arg1:string):Promise<void>;
 
 export function SetEmitter(arg1:any):Promise<void>;
 

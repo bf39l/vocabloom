@@ -119,6 +119,10 @@ func NewManager(profile Profile, socketPath string) *Manager {
 func (m *Manager) State() State      { return m.state }
 func (m *Manager) LastError() string { return m.lastError }
 
+// APIKey returns the per-launch key the sidecar was started with ("" until started
+// and after cleanup); the client sends it as a Bearer token like Python's provider.
+func (m *Manager) APIKey() string { return m.apiKey }
+
 // DefaultSocketPath is the UID-scoped socket path inside a per-user private dir
 // (mode 0700); POSIX-only — Windows has no getuid and fails loudly instead.
 func DefaultSocketPath(profileID string) (string, error) {
@@ -325,10 +329,22 @@ type Client struct {
 	socketPath         string
 	timeout            time.Duration
 	chatTemplateKwargs map[string]bool
+	apiKey             string
 }
 
 func NewClient(socketPath string, timeout time.Duration, kwargs map[string]bool) *Client {
 	return &Client{socketPath: socketPath, timeout: timeout, chatTemplateKwargs: kwargs}
+}
+
+// SetAPIKey installs the per-launch sidecar credential (Authorization: Bearer).
+func (c *Client) SetAPIKey(key string) { c.apiKey = key }
+
+// setAuth applies the bearer token when a key is present (parity: Python passes
+// Authorization only when api_key is configured).
+func (c *Client) setAuth(req *http.Request) {
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
 }
 
 type sseChunk struct {
@@ -350,12 +366,9 @@ func (c *Client) payload(req domain.GenerationRequest, stream bool, out any) map
 			{"role": "system", "content": req.SystemPrompt},
 			{"role": "user", "content": req.UserPrompt},
 		},
-		"max_tokens":  req.MaxOutputTokens,
-		"temperature": 0.7,
-		"response_format": map[string]any{
-			"type":        "json_schema",
-			"json_schema": map[string]any{"name": schemaNameFor(out), "schema": map[string]any{}},
-		},
+		"max_tokens":      req.MaxOutputTokens,
+		"temperature":     0.1, // Python provider default (plan §4 low temperature)
+		"response_format": responseFormatFor(out),
 	}
 	if len(c.chatTemplateKwargs) > 0 {
 		merged := map[string]any{}
@@ -380,7 +393,44 @@ func (c *Client) payload(req domain.GenerationRequest, stream bool, out any) map
 	return payload
 }
 
-func schemaNameFor(_ any) string { return "vocabloom_draft" }
+// responseFormatFor builds the strict json_schema envelope exactly like Python's
+// _response_format (model_json_schema + strict). Real schemas replaced the empty
+// placeholder, so llama-server enforces the draft shape (field report: garbage-free).
+func responseFormatFor(out any) map[string]any {
+	name, raw := "Draft", ""
+	switch out.(type) {
+	case *domain.ModelRewriteDraft:
+		name, raw = "ModelRewriteDraft", rewriteDraftSchema
+	case *domain.TranslationDraft:
+		name, raw = "TranslationDraft", translationDraftSchema
+	case *domain.ModelLookupDraft:
+		name, raw = "ModelLookupDraft", lookupDraftSchema
+	case *domain.ModelExamplesDraft:
+		name, raw = "ModelExamplesDraft", examplesDraftSchema
+	}
+	schema := map[string]any{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &schema)
+	}
+	return map[string]any{
+		"type": "json_schema",
+		"json_schema": map[string]any{
+			"name":   name,
+			"schema": schema,
+			"strict": true,
+		},
+	}
+}
+
+// Schemas generated from the Python pydantic models (model_json_schema output),
+// keeping structured output identical across stacks.
+const rewriteDraftSchema = `{"additionalProperties":false,"properties":{"note":{"anyOf":[{"maxLength":500,"type":"string"},{"type":"null"}],"default":null,"title":"Note"},"rewritten":{"maxLength":4096,"minLength":1,"title":"Rewritten","type":"string"}},"required":["rewritten"],"title":"ModelRewriteDraft","type":"object"}`
+
+const translationDraftSchema = `{"additionalProperties":false,"properties":{"note":{"anyOf":[{"maxLength":500,"type":"string"},{"type":"null"}],"default":null,"title":"Note"},"source_corrected":{"anyOf":[{"maxLength":4096,"type":"string"},{"type":"null"}],"default":null,"title":"Source Corrected"},"translation":{"maxLength":4096,"minLength":1,"title":"Translation","type":"string"}},"required":["translation"],"title":"TranslationDraft","type":"object"}`
+
+const lookupDraftSchema = `{"$defs":{"ModelExampleDraft":{"additionalProperties":false,"properties":{"chinese":{"maxLength":300,"minLength":1,"title":"Chinese","type":"string"},"english":{"maxLength":300,"minLength":1,"title":"English","type":"string"}},"required":["english","chinese"],"title":"ModelExampleDraft","type":"object"},"ModelSenseDraft":{"additionalProperties":false,"properties":{"definition_en":{"anyOf":[{"maxLength":500,"type":"string"},{"type":"null"}],"default":null,"title":"Definition En"},"meaning_zh":{"default":[],"items":{"type":"string"},"maxItems":8,"title":"Meaning Zh","type":"array"},"part_of_speech":{"anyOf":[{"maxLength":40,"type":"string"},{"type":"null"}],"default":null,"title":"Part Of Speech"},"usage_note":{"anyOf":[{"maxLength":300,"type":"string"},{"type":"null"}],"default":null,"title":"Usage Note"}},"title":"ModelSenseDraft","type":"object"}},"additionalProperties":false,"properties":{"examples":{"default":[],"items":{"$ref":"#/$defs/ModelExampleDraft"},"maxItems":5,"title":"Examples","type":"array"},"headword":{"anyOf":[{"maxLength":128,"type":"string"},{"type":"null"}],"default":null,"title":"Headword"},"senses":{"default":[],"items":{"$ref":"#/$defs/ModelSenseDraft"},"maxItems":8,"title":"Senses","type":"array"}},"title":"ModelLookupDraft","type":"object"}`
+
+const examplesDraftSchema = `{"$defs":{"ModelExampleDraft":{"additionalProperties":false,"properties":{"chinese":{"maxLength":300,"minLength":1,"title":"Chinese","type":"string"},"english":{"maxLength":300,"minLength":1,"title":"English","type":"string"}},"required":["english","chinese"],"title":"ModelExampleDraft","type":"object"}},"additionalProperties":false,"properties":{"examples":{"default":[],"items":{"$ref":"#/$defs/ModelExampleDraft"},"maxItems":5,"title":"Examples","type":"array"}},"title":"ModelExamplesDraft","type":"object"}`
 
 // Generate fills out with the validated response body; failures raise typed errors.
 func (c *Client) Generate(ctx context.Context, req domain.GenerationRequest, out any) error {
@@ -407,6 +457,7 @@ func (c *Client) generateFull(ctx context.Context, req domain.GenerationRequest,
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	c.setAuth(httpReq)
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, &domain.ProviderError{Msg: fmt.Sprintf("llama-server unreachable: %v", err)}
@@ -452,6 +503,8 @@ func (c *Client) generateStreamed(ctx context.Context, req domain.GenerationRequ
 	if err != nil {
 		return nil, err
 	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	c.setAuth(httpReq)
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, &domain.ProviderError{Msg: fmt.Sprintf("llama-server unreachable: %v", err)}

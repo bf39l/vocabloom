@@ -84,3 +84,25 @@ Last updated 2026-12-30 at commit b94aab5+.
   as Python.
 - Reasoning from remote backends degrades to nil rather than guessing envelope shapes
   — same as Python.
+
+## UI parity audit vs the Qt implementation (2026-12-30, M-G7 series)
+
+Element-by-element comparison against `src/vocabloom/ui/main_window.py` plus
+screenshot audits of both stacks. Done: tab order/labels; window title + version stamp;
+product icon; explicit light/dark palettes (ADR-0002); merged smart-routed Lookup input
+(route_input ported verbatim); result frame with internal scrolling; action row
+(Copy / ☆ Bookmark / Cancel) with snapshot cloning at favourite time; status line;
+History panel inside the Lookup tab only, saved by default, copyable rows; global
+process log in a window footer (user decision supersedes per-tab panels); favourites
+two-pane horizontal splitter 1:2 with draggable handle, inline label editor (no modals),
+Move to…/Remove, expandable detail rows; Compose conversation card + Tone row +
+Generate/Cancel/Clear history; settings dialog surface with ⌘, native menu action,
+appearance + retrieval consent + AI backend + bundle model sections.
+
+Known remaining gaps (honest list):
+1. Settings is an overlay dialog, not a native second window (webview constraint).
+2. History rows do not reopen on double-click (Qt `item_activated`).
+3. Favourites selection is single-select; Qt uses ExtendedSelection multi-move/remove.
+4. Compose lacks the vertical splitter height drag between conversation and composer.
+5. Per-tab process logs were merged into one footer panel by user decision (deviation
+   from Qt's four embedded panels, deliberate).

@@ -79,6 +79,9 @@ test("star bookmark adds the current headword as a favourite", async ({ page }) 
   await page.click("#bookmark-menu .popup-item:has-text('Games')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "AddFavourite" && c[1] === "run" && c[5] === 1)).toBe(true);
+  // Bookmarked state is visible: ★ text plus the yellow class (user request).
+  const btn = page.locator("#dictionary-page button:has-text('Bookmarked')");
+  await expect(btn).toHaveClass(/bookmarked/);
 });
 
 test("merged input smart-routes sentence-like text to translation", async ({ page }) => {

@@ -195,6 +195,10 @@ details pre { background: var(--thinking-bg); border-radius: 6px; }
 .popup-item { padding: 4px 10px; cursor: pointer; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .popup-item:hover { background: var(--accent); color: #ffffff; }
 
+/* Bookmarked state: yellow star button (user request — visible at a glance). */
+button.bookmarked { color: #e3b341; border-color: #e3b341; }
+[data-theme="light"] button.bookmarked { color: #b8860b; border-color: #b8860b; }
+
 /* Settings groups read as Qt QGroupBox sections (muted title + content block). */
 .settings-group { margin: 10px 0 14px; }
 .settings-group > p { margin: 4px 0; }

@@ -302,10 +302,13 @@ export namespace domain {
 export namespace uiapp {
 	
 	export class BackendConfigView {
+	    backend: string;
 	    provider_type: string;
 	    base_url: string;
 	    model: string;
 	    has_key: boolean;
+	    has_openai_key: boolean;
+	    has_anthropic_key: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new BackendConfigView(source);
@@ -313,10 +316,13 @@ export namespace uiapp {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.backend = source["backend"];
 	        this.provider_type = source["provider_type"];
 	        this.base_url = source["base_url"];
 	        this.model = source["model"];
 	        this.has_key = source["has_key"];
+	        this.has_openai_key = source["has_openai_key"];
+	        this.has_anthropic_key = source["has_anthropic_key"];
 	    }
 	}
 	export class ComposeView {

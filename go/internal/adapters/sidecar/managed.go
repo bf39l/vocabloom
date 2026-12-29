@@ -31,11 +31,13 @@ func secondsToDuration(s float64) time.Duration { return time.Duration(s * float
 // ensureRunning starts the sidecar once; repeated calls are cheap state checks.
 func (p *ManagedProvider) ensureRunning(ctx context.Context) error {
 	if p.mgr.State() == StateRunning {
+		p.client.SetAPIKey(p.mgr.APIKey()) // key rotates per launch
 		return nil
 	}
 	if err := p.mgr.Start(ctx); err != nil {
 		return &domain.ProviderError{Msg: fmt.Sprintf("local sidecar unavailable: %v", p.mgr.LastError())}
 	}
+	p.client.SetAPIKey(p.mgr.APIKey())
 	return nil
 }
 

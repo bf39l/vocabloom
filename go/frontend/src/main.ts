@@ -357,6 +357,11 @@ function buildLookupPane(): HTMLElement {
   const bookmarkBtn = el("button", "☆ Bookmark") as HTMLButtonElement;
   let currentHeadword = "";
   let currentLang = "en";
+  // Yellow ★ once the entry is bookmarked (user request); toggled on/off here.
+  const setBookmarked = (on: boolean): void => {
+    bookmarkBtn.textContent = on ? "★ Bookmarked" : "☆ Bookmark";
+    bookmarkBtn.classList.toggle("bookmarked", on);
+  };
   // ☆ Bookmark opens the label picker (Qt _populate_label_menu parity): pick a label
   // (or "Bookmark (no label)") to add the word there; an existing bookmark moves and
   // the snapshot is cloned from the displayed result at pick time.
@@ -393,7 +398,7 @@ function buildLookupPane(): HTMLElement {
                 currentHeadword, currentLang, null, null, labelID, lastLookupResult ? JSON.stringify(lastLookupResult) : null);
               lifecycleLog?.(`bookmark: Added '${currentHeadword}' (${labelName})`);
             }
-            bookmarkBtn.textContent = "★ Bookmarked";
+            setBookmarked(true);
           } catch (err) {
             lifecycleLog?.(`bookmark: Failed (${String(err)})`);
             lookupStatusSink?.(`Bookmark failed: ${String(err)}`);
@@ -442,6 +447,17 @@ function buildLookupPane(): HTMLElement {
   lookupHeadwordSink = (headword, lang) => {
     currentHeadword = headword;
     currentLang = lang;
+    setBookmarked(false); // reset until the stored state is read
+    void (async () => {
+      try {
+        const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ headword: string; language: string }>>) | undefined)?.() ?? []);
+        if (headword === currentHeadword && lang === currentLang) {
+          setBookmarked(saved.some((f) => f.headword === headword && f.language === lang));
+        }
+      } catch {
+        // keep the plain state when storage is unavailable
+      }
+    })();
   };
   // Action row: Copy + ☆ Bookmark + Cancel together (Qt action_row parity).
   const copyBtn = el("button", "Copy") as HTMLButtonElement;
@@ -1393,6 +1409,9 @@ function buildProcessLog(idSuffix: string): ProcessLog {
   const logPanel = el("pre");
   logPanel.id = `process-log-${idSuffix}`;
   logPanel.style.display = "none";
+  // Selectable + copyable: explicit user-select so the webview never blocks it.
+  logPanel.style.userSelect = "text";
+  logPanel.style.webkitUserSelect = "text";
   const toggle = el("button", "Process log ▸") as HTMLButtonElement;
   toggle.className = "pane-toggle"; // full-width like Qt's layout-stretched button
   toggle.addEventListener("click", () => {
@@ -1406,8 +1425,20 @@ function buildProcessLog(idSuffix: string): ProcessLog {
       host.appendChild(logPanel);
     },
     append(line: string): void {
+      const before = logLines.length;
       logLines = appendLog(logLines, line);
-      logPanel.textContent = logLines.join("\n");
+      // Incremental append keeps an in-progress selection alive; only a trim
+      // (rebuild) replaces the whole text node.
+      if (logLines.length > before && before !== 0) {
+        logPanel.appendChild(document.createTextNode((before > 0 ? "\n" : "") + logLines[logLines.length - 1]));
+      } else {
+        logPanel.textContent = logLines.join("\n");
+      }
+      // Trimmed: rebuild once the cap is hit.
+      if (before >= 200) {
+        logPanel.textContent = logLines.join("\n");
+      }
+      logPanel.scrollTop = logPanel.scrollHeight;
     },
   };
 }

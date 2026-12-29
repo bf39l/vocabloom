@@ -122,12 +122,16 @@ export function RenameLabel(arg1, arg2) {
   return window['go']['uiapp']['App']['RenameLabel'](arg1, arg2);
 }
 
+export function SaveRemoteConfig(arg1, arg2, arg3) {
+  return window['go']['uiapp']['App']['SaveRemoteConfig'](arg1, arg2, arg3);
+}
+
 export function SaveRemoteKey(arg1, arg2) {
   return window['go']['uiapp']['App']['SaveRemoteKey'](arg1, arg2);
 }
 
-export function SetBackend(arg1, arg2, arg3) {
-  return window['go']['uiapp']['App']['SetBackend'](arg1, arg2, arg3);
+export function SetBackend(arg1) {
+  return window['go']['uiapp']['App']['SetBackend'](arg1);
 }
 
 export function SetEmitter(arg1) {

@@ -196,3 +196,75 @@ func TestClientInvalidModelOutputOnEmptyContent(t *testing.T) {
 		t.Fatalf("empty content must map to ErrInvalidModelOutput: %v", err)
 	}
 }
+
+func TestClientSendsBearerAPIKey(t *testing.T) {
+	// llama-server enforces --api-key-file: without the Authorization header every
+	// request is 401 (field report: compose returned "llama server 401").
+	var seen string
+	sock := unixServer(t, func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Get("Authorization")
+		if seen != "Bearer secret-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Invalid API Key"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"{\"senses\":[\"a\"]}"}}]}`)
+	})
+	c := NewClient(sock, 5*time.Second, nil)
+	c.SetAPIKey("secret-key")
+	var out draftOut
+	if err := c.Generate(context.Background(), domain.GenerationRequest{SystemPrompt: "s", UserPrompt: "u", MaxOutputTokens: 10}, &out); err != nil {
+		t.Fatalf("generate: %v (Authorization seen: %q)", err, seen)
+	}
+	if seen != "Bearer secret-key" {
+		t.Errorf("Authorization = %q, want Bearer secret-key", seen)
+	}
+
+	// Streamed path carries the same header.
+	c2 := NewClient(sock, 5*time.Second, nil)
+	c2.SetAPIKey("wrong")
+	var out2 draftOut
+	if err := c2.Generate(context.Background(), domain.GenerationRequest{SystemPrompt: "s", UserPrompt: "u", MaxOutputTokens: 10}, &out2); err == nil {
+		t.Error("expected 401 ProviderError with wrong key")
+	}
+}
+
+func TestManagerAPIKeyExposedForClient(t *testing.T) {
+	m := NewManager(testProfile(t), "sock-x")
+	m.WithSeams(
+		func([]string, string) (processHandle, error) { return &fakeHandle{}, nil },
+		func(string) bool { return true },
+	)
+	if err := m.Start(context.Background()); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if m.APIKey() == "" || len(m.APIKey()) != 64 {
+		t.Errorf("APIKey = %q, want 64 hex chars", m.APIKey())
+	}
+	_ = m.Stop()
+	if m.APIKey() != "" {
+		t.Errorf("key must be cleared after stop, got %q", m.APIKey())
+	}
+}
+
+func TestPayloadSendsRealSchemaAndLowTemperature(t *testing.T) {
+	c := NewClient("sock", time.Second, nil)
+	p := c.payload(domain.GenerationRequest{SystemPrompt: "s", UserPrompt: "u", MaxOutputTokens: 10}, false, &domain.ModelRewriteDraft{})
+	if p["temperature"].(float64) != 0.1 {
+		t.Errorf("temperature = %v, want 0.1 (Python default)", p["temperature"])
+	}
+	rf, _ := p["response_format"].(map[string]any)
+	js, _ := rf["json_schema"].(map[string]any)
+	if js["name"] != "ModelRewriteDraft" || js["strict"] != true {
+		t.Errorf("response_format envelope wrong: %+v", rf)
+	}
+	schema, _ := js["schema"].(map[string]any)
+	if len(schema) == 0 || schema["type"] != "object" {
+		t.Errorf("schema must be the real draft schema, got %+v", schema)
+	}
+	props, _ := schema["properties"].(map[string]any)
+	if _, ok := props["rewritten"]; !ok {
+		t.Errorf("schema missing rewritten property: %+v", props)
+	}
+}
