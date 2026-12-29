@@ -96,6 +96,26 @@ test("settings view stages theme changes until Save and reports status", async (
   await expect(page.locator("#theme-select")).toHaveValue("light");
 });
 
+test("all text inputs disable macOS auto-suggestions", async ({ page }) => {
+  await page.click("#tab-Bookmark");
+  await page.click("#favourites-page button:has-text('New label')");
+  const bad = await page.evaluate(() => {
+    const fields = Array.from(document.querySelectorAll("input, textarea")).filter(
+      (el) => !(el instanceof HTMLInputElement && el.type === "checkbox"),
+    );
+    return fields
+      .filter(
+        (el) =>
+          el.getAttribute("autocomplete") !== "off" ||
+          el.getAttribute("spellcheck") !== "false" ||
+          el.getAttribute("autocorrect") !== "off" ||
+          el.getAttribute("autocapitalize") !== "off",
+      )
+      .map((el) => el.id || el.getAttribute("placeholder") || el.tagName);
+  });
+  expect(bad).toEqual([]);
+});
+
 test("Escape cancels Settings like the Cancel button", async ({ page }) => {
   await openSettings(page);
   await page.selectOption("#theme-select", "light");

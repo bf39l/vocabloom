@@ -53,8 +53,20 @@ const app = () => {
   return undefined;
 };
 
+// Every text input/textarea disables macOS auto-suggestions: no autocomplete,
+// autocorrect, auto-capitalisation, smart substitutions or spell-check squiggles.
+function disableTextSuggestions(node: HTMLElement): void {
+  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+    node.autocomplete = "off";
+    node.spellcheck = false;
+    node.setAttribute("autocorrect", "off");
+    node.setAttribute("autocapitalize", "off");
+  }
+}
+
 function el(tag: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
+  disableTextSuggestions(node);
   if (text !== undefined) node.textContent = text;
   return node;
 }
