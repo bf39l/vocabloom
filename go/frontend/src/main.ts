@@ -18,7 +18,7 @@ interface TranslateView {
 }
 
 interface ComposeView {
-  result: { rewritten?: string | null; note?: string | null; caveat?: string | null; status: string; cached: boolean } | null;
+  result: { rewritten?: string | null; note?: string | null; caveat?: string | null; reasoning?: string | null; status: string; cached: boolean } | null;
   provenance_label: string;
 }
 
@@ -386,6 +386,22 @@ function buildLookupPane(): HTMLElement {
         menu.style.left = `${rect.left}px`;
         menu.style.top = `${rect.bottom + 2}px`;
 
+        // Remove bookmark option: shown only when this word is already bookmarked.
+        const currentSaved = await ((app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_id?: number | null }>>) | undefined)?.() ?? []);
+        if (currentSaved.some((f) => f.headword === currentHeadword && f.language === currentLang)) {
+          const removeRow = el("div", "Remove bookmark");
+          removeRow.className = "popup-item popup-danger";
+          removeRow.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            closeBookmarkMenu();
+            void (app()?.RemoveFavourite as ((h: string, l: string) => Promise<void>) | undefined)?.(currentHeadword, currentLang).then(() => {
+              lifecycleLog?.(`bookmark: Removed '${currentHeadword}'`);
+              setBookmarked(false);
+            });
+          });
+          menu.appendChild(removeRow);
+        }
+
         const pick = async (labelID: number | null, labelName: string): Promise<void> => {
           const saved = await ((app()?.ListFavourites as (() => Promise<Array<{ id: number; headword: string; language: string; label_id?: number | null }>>) | undefined)?.() ?? []);
           const existing = saved.find((f) => f.headword === currentHeadword && f.language === currentLang);
@@ -472,7 +488,7 @@ function buildLookupPane(): HTMLElement {
   });
   actionRow.appendChild(copyBtn);
 
-  const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
+  const cancelBtn = el("button", "Stop") as HTMLButtonElement; // cancel, renamed (user request)
   cancelButtons.lookup = cancelBtn;
   cancelBtn.style.display = "none"; // shown only while a lookup/translate is in flight
   cancelBtn.addEventListener("click", () => {
@@ -608,7 +624,7 @@ function buildBookmarkPane(): HTMLElement {
     tree.textContent = "";
     const allRow = el("div");
     allRow.className = "tree-row";
-    allRow.textContent = "All favourites";
+    allRow.textContent = "Bookmark"; // Python root bucket = unlabelled favourites
     allRow.addEventListener("click", () => selectLabel(null, allRow));
     tree.appendChild(allRow);
 
@@ -826,10 +842,11 @@ function buildBookmarkPane(): HTMLElement {
       const items = await api();
       itemsHost.textContent = "";
       for (const item of items) {
-        if (selectedLabelId !== null && item.label_id !== selectedLabelId) continue;
+        // Python _refresh_fav_list: the root bucket filters to unlabelled items.
+        if (selectedLabelId === null ? item.label_id != null : item.label_id !== selectedLabelId) continue;
         const row = el("div");
         row.className = "tree-row item";
-        row.textContent = `${item.headword} [${item.language}]`;
+        row.textContent = `${item.headword} (${item.language})`; // Python format
         const detail = el("pre");
         detail.className = "fav-detail";
         detail.style.display = "none";
@@ -854,9 +871,50 @@ function buildBookmarkPane(): HTMLElement {
     moveRemoveRow.className = "row-flex";
     const moveBtn = el("button", "Move to…") as HTMLButtonElement;
     const removeBtn = el("button", "Remove") as HTMLButtonElement;
-    moveBtn.addEventListener("click", () => {
+    // Python parity: Move to… opens the label-tree popup (label picker menu), not
+    // a typed prompt.
+    moveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (selectedItem === null) return;
-      showEditor("move", "");
+      void (async () => {
+        const labels = await loadLabels();
+        const menu = el("div");
+        menu.className = "popup-menu";
+        const rect = moveBtn.getBoundingClientRect();
+        menu.style.left = `${rect.left}px`;
+        menu.style.top = `${rect.bottom + 2}px`;
+        const pick = (labelID: number | null): void => {
+          void (app()?.MoveFavourite as ((id: number, lid: number | null) => Promise<void>) | undefined)?.(selectedItem!.id, labelID).then(() => {
+            lifecycleLog?.(`bookmark: Moved '${selectedItem?.headword}'`);
+            void reloadItems();
+          });
+        };
+        const item = (text: string, depth: number, onClick: () => void): void => {
+          const row = el("div", text);
+          row.className = "popup-item";
+          row.style.paddingLeft = `${8 + depth * 14}px`;
+          row.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            menu.remove();
+            onClick();
+          });
+          menu.appendChild(row);
+        };
+        item("Bookmark (no label)", 0, () => pick(null));
+        const renderLevel = (parent: number | null, depth: number): void => {
+          for (const l of labels.filter((lb) => (lb.parent_id ?? null) === parent)) {
+            item(l.name, depth, () => pick(l.id));
+            renderLevel(l.id, depth + 1);
+          }
+        };
+        renderLevel(null, 1);
+        document.body.appendChild(menu);
+        const mrect = menu.getBoundingClientRect();
+        let top = rect.bottom + 2;
+        if (top + mrect.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - mrect.height - 8);
+        menu.style.top = `${top}px`;
+        document.addEventListener("click", () => menu.remove(), { once: true });
+      })();
     });
     removeBtn.addEventListener("click", () => {
       if (selectedItem === null) return;
@@ -895,7 +953,8 @@ function buildBookmarkPane(): HTMLElement {
     handle.addEventListener("pointermove", (e) => {
       if (!dragging) return;
       const rect = split.getBoundingClientRect();
-      const px = Math.min(Math.max(e.clientX - rect.left, 120), rect.width - 160);
+      // Minimal left-pane width enforced: cannot drag narrower than 200px.
+      const px = Math.min(Math.max(e.clientX - rect.left, 200), rect.width - 160);
       leftCol.style.flex = `0 0 ${px}px`;
     });
     handle.addEventListener("pointerup", () => {
@@ -930,7 +989,7 @@ function buildComposePane(): HTMLElement {
     toneSelect.appendChild(opt);
   }
   const send = el("button", "Generate"); // Qt composer button label parity
-  const cancelBtn = el("button", "Cancel") as HTMLButtonElement;
+  const cancelBtn = el("button", "Stop") as HTMLButtonElement;
   cancelButtons.compose = cancelBtn;
   cancelBtn.style.display = "none"; // shown only while a compose is in flight
   const status = el("p"); // Qt _compose_status: caveat / 'Rewriting…' / cleared on success
@@ -976,8 +1035,9 @@ function buildComposePane(): HTMLElement {
     const userMsg = el("p", `You (${toneSelect.value}): ${text}`);
     conversation.appendChild(userMsg);
     const bubble = el("div");
-    const thinking = el("details");
-    thinking.style.display = "none";
+    const thinking = el("details") as HTMLDetailsElement;
+    thinking.open = true; // streaming is the point: show it live (Python parity)
+    thinking.style.display = ""; // visible while generation streams
     const summary = el("summary", "Thinking…");
     const body = el("pre");
     thinking.appendChild(summary);
@@ -998,9 +1058,19 @@ function buildComposePane(): HTMLElement {
       .finally(() => setBusy("compose", false))
       .then(
       (view) => {
-        thinking.style.display = "";
-        summary.textContent = "Thinking process";
         const r = view.result;
+        // Final reasoning frame parity: collapse the streamed panel; fall back to
+        // result.reasoning when the provider does not stream.
+        if (r?.reasoning && (body.textContent ?? "") === "") body.textContent = r.reasoning;
+        if ((body.textContent ?? "").trim() === "") {
+          thinking.remove(); // no deliberation recorded: no empty expander
+        } else {
+          thinking.open = false;
+          summary.textContent = "Thinking process ▸";
+          thinking.addEventListener("toggle", () => {
+            summary.textContent = thinking.open ? "Thinking process ▾" : "Thinking process ▸";
+          });
+        }
         if (!r || r.status !== "found" || !r.rewritten) {
           // Qt parity: honest degradation text (e.g. "No local model is available
           // for rewriting.") — never an unexplained empty bubble.
@@ -1025,8 +1095,7 @@ function buildComposePane(): HTMLElement {
         bubble.appendChild(copy);
       },
       (err: unknown) => {
-        thinking.style.display = "";
-        summary.textContent = "Thinking process";
+        thinking.remove();
         status.textContent = String(err);
         lifecycleLog?.(`compose: Failed (${String(err)})`);
       },

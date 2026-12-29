@@ -84,6 +84,32 @@ test("star bookmark adds the current headword as a favourite", async ({ page }) 
   await expect(btn).toHaveClass(/bookmarked/);
 });
 
+test("bookmark picker offers Remove bookmark once bookmarked", async ({ page }) => {
+  // The stub returns an empty favourite list; simulate an existing bookmark.
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.ListFavourites = async () => [{ id: 9, headword: "run", language: "en", label_id: null }];
+  });
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-results h2")).toContainText("run");
+  await page.click("#dictionary-page button:has-text('Bookmark')");
+  await page.click("#bookmark-menu .popup-item:has-text('Remove bookmark')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "RemoveFavourite" && c[1] === "run")).toBe(true);
+  await expect(page.locator("#dictionary-page button:has-text('★')")).toHaveCount(0);
+});
+
+test("lookup offers a Stop control while a lookup is in flight", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Lookup = () => new Promise(() => {}); // never resolves: stay in flight
+  });
+  await page.fill("#dictionary-input", "run");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator("#dictionary-page button:has-text('Stop')")).toBeVisible();
+});
+
 test("merged input smart-routes sentence-like text to translation", async ({ page }) => {
   // Sentence-like (comma + >3 words) routes to translation per route_input.
   await page.fill("#dictionary-input", "hello, how are you today?");

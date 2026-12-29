@@ -80,3 +80,25 @@ test("found result renders rewritten text with provenance and Copy", async ({ pa
   await expect(page.locator("#compose-status")).toHaveText("");
   await expect(page.locator("#compose-conversation button", { hasText: "Copy" }).last()).toBeVisible();
 });
+
+test("thinking panel is visible and streams while generation is in flight", async ({ page }) => {
+  // Hold the binding open so the live panel can be observed mid-flight.
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    a.Compose = () => new Promise((resolve) => {
+      (window as unknown as { __resolveCompose: (v: unknown) => void }).__resolveCompose = resolve;
+    });
+  });
+  await page.fill("#compose-input", "live stream test");
+  await page.locator("#compose-page button", { hasText: "Generate" }).click();
+  const details = page.locator("#compose-conversation details").last();
+  await expect(details).toBeVisible(); // was hidden until completion
+  await expect(details).toHaveAttribute("open", "");
+  await page.evaluate(() => window.runtime.__fire("compose-reasoning", "delta-live"));
+  await expect(details.locator("pre")).toHaveText("delta-live");
+  await page.evaluate(() => (window as unknown as { __resolveCompose: (v: unknown) => void }).__resolveCompose({
+    result: { rewritten: "done", note: null, status: "found", cached: false },
+    provenance_label: "AI-generated — unverified",
+  }));
+  await expect(page.locator("#compose-conversation details summary").last()).toContainText("Thinking process ▸");
+});

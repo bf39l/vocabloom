@@ -56,20 +56,22 @@ test("Cancel hides the inline editor without calling anything", async ({ page })
 });
 
 test("selecting an item row then Remove reaches the binding", async ({ page }) => {
+  // Root bucket = unlabelled favourites only ("跑"); select the label for "run".
+  await page.click("#bookmark-tree .tree-row:has-text('Games')");
   await page.click("#fav-items .tree-row.item");
   await page.click("#favourites-page button:has-text('Remove')");
   const c = await calls(page);
   expect(c.some((x: CallLog[number]) => x[0] === "RemoveFavourite" && x[1] === "run")).toBe(true);
 });
 
-test("Move to… opens the editor and OK re-points the selected item", async ({ page }) => {
+test("Move to… opens the label popup and re-points the selected item", async ({ page }) => {
+  await page.click("#bookmark-tree .tree-row:has-text('Games')");
   await page.click("#fav-items .tree-row.item"); // run (label_id 1)
   await page.click("#favourites-page button:has-text('Move to')");
-  await expect(page.locator("#label-editor input")).toBeVisible();
-  await page.fill("#label-editor input", "Games");
-  await page.click("#label-editor button:has-text('OK')");
+  await expect(page.locator(".popup-menu")).toBeVisible();
+  await page.click(".popup-menu .popup-item:has-text('Bookmark (no label)')");
   const c = await calls(page);
-  expect(c.some((x: CallLog[number]) => x[0] === "MoveFavourite" && x[1] === 1 && x[2] === 1)).toBe(true);
+  expect(c.some((x: CallLog[number]) => x[0] === "MoveFavourite" && x[1] === 1 && x[2] === null)).toBe(true);
 });
 
 test("Delete on a selected label is two-step armed then reaches the binding", async ({ page }) => {
@@ -96,6 +98,7 @@ test("Export and Import use the dialog paths and report status", async ({ page }
 });
 
 test("item rows expand to show the stored lexical detail", async ({ page }) => {
+  await page.click("#bookmark-tree .tree-row:has-text('Games')");
   await page.click("#fav-items .tree-row.item"); // toggles detail open
   await expect(page.locator(".fav-detail").first()).toContainText("to move quickly");
 });
