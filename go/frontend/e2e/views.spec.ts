@@ -20,7 +20,7 @@ window.go = { main: { App: {
   GetSetting: async (k, d) => ({ theme: "dark", history_enabled: "1" }[k] ?? d),
   SetSetting: async (k, v) => { window.__calls.push(["SetSetting", k, v]); },
 } } };
-window.runtime = { EventsOn: () => () => {} };
+window.runtime = { EventsOn: () => () => {}, SaveDialog: async () => "", OpenDialog: async () => "" };
 `;
 
 test.beforeEach(async ({ page }) => {
@@ -67,4 +67,17 @@ test("model management section shows status and drives verify/download", async (
   await page.click("#settings-page button:has-text('Download / repair')");
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "ModelStatus")).toBe(true);
+});
+
+test("anki section exports through the save dialog and reports status", async ({ page }) => {
+  await page.evaluate(() => {
+    (window.runtime as unknown as Record<string, unknown>).SaveDialog = async () => "/tmp/bookmarks.txt";
+    const app = window.go!.main!.App as Record<string, unknown>;
+    app.ExportToFile = async (f: string, p: string) => { window.__calls.push(["ExportToFile", f, p]); };
+  });
+  await page.selectOption("#bookmark-format", "json");
+  await page.click("#settings-page button:has-text('Export bookmarks')");
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls.some((c) => c[0] === "ExportToFile" && c[1] === "json" && c[2] === "/tmp/bookmarks.txt")).toBe(true);
+  await expect(page.locator("#bookmark-status")).toContainText("Exported to");
 });

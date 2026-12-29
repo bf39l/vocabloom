@@ -18,7 +18,11 @@ interface TranslateView {
 declare global {
   interface Window {
     go?: { main?: { App?: Record<string, (...args: never[]) => Promise<unknown>> } };
-    runtime?: { EventsOn(name: string, cb: (payload: unknown) => void): () => void };
+    runtime?: {
+      EventsOn(name: string, cb: (payload: unknown) => void): () => void;
+      SaveDialog(options: unknown): Promise<string>;
+      OpenDialog(options: unknown): Promise<string>;
+    };
   }
 }
 
