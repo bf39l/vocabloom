@@ -11,6 +11,7 @@ model binary or network is involved.
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import TypeVar, cast
 
@@ -256,9 +257,28 @@ def test_history_toggle_disables_recording(qtbot: QtBot, tmp_path: Path) -> None
     panel = window._history_panel
     qtbot.waitUntil(lambda: len(panel.shown_items()) == 1, timeout=5000)
 
-    # Disable storage (§12 user control); the setting write lands on the loop.
+    # Disable storage (§12 user control). Handshake on settings_updated: the
+    # worker emits it only AFTER the setting write commits on its loop, so a
+    # loaded runner can no longer slip lookup #2's record in ahead of the
+    # toggle (macOS CI failure 2026-12-29 was exactly that race).
     window._history_checkbox.setChecked(False)  # fires toggled → set_history_enabled
-    qtbot.wait(100)
+    # Drain queued refresh emissions (they carry the pre-toggle value), then
+    # handshake on the False emission: the worker emits it only AFTER the
+    # setting write commits on its loop, so a loaded runner can no longer slip
+    # lookup #2's record in ahead of the toggle (macOS CI race 2026-12-29).
+    saw_disabled = False
+    deadline = time.monotonic() + 5.0
+    while not saw_disabled and time.monotonic() < deadline:
+        try:
+            with qtbot.waitSignal(window._worker.settings_updated, timeout=1000) as blocker:
+                pass
+        except Exception:  # no further emissions; fall through to the assert
+            break
+        # pytest-qt's blocker.args is loosely typed; the comparison below is the
+        # whole point of the handshake, so silence only the unknown-type rules.
+        if list(blocker.args or []) == [False]:  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            saw_disabled = True
+    assert saw_disabled, "history-disabled emission never arrived"
 
     # A second lookup must NOT be recorded — count stays at the baseline.
     window._search_edit.setText("run")
