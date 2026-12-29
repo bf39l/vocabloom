@@ -17,6 +17,7 @@ ROOT = Path(SPECPATH).resolve().parent  # noqa: F821 - PyInstaller global
 SRC_PKG = ROOT / "src" / "vocabloom"
 RESOURCES = SRC_PKG / "resources"
 LEXICON = ROOT / "data" / "lexicon.sqlite"
+ICNS = SRC_PKG / "resources" / "icons" / "Vocabloom.icns"
 
 # importlib.resources reads these at runtime (prompts + SQL migrations);
 # PyInstaller does not pick up non-Python package data on its own.
@@ -30,6 +31,10 @@ datas = [
 ]
 if LEXICON.is_file():
     datas.append((str(LEXICON), "data"))
+# macOS bundle icon: PyInstaller ships its default Python feather as
+# icon-windowed.icns; CFBundleIconFile below makes our mark win instead.
+if ICNS.is_file():
+    datas.append((str(ICNS), "."))
 
 # The managed llama.cpp sidecar (local backend, ADR-0001). CI fetches the pinned
 # release asset into tools/ before freezing; dev checkouts already have it.
@@ -73,6 +78,7 @@ if sys.platform == "darwin":
         bundle_identifier="dev.vocabloom.Vocabloom",
         info_plist={
             "CFBundleName": "Vocabloom",
+            "CFBundleIconFile": "Vocabloom",
             "CFBundleShortVersionString": "0.1.0",
             "NSHighResolutionCapable": True,
         },
