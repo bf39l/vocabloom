@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -135,4 +136,62 @@ func (b *blockingLexicon) LookupExact(ctx context.Context, _ string, _ domain.La
 
 func (b *blockingLexicon) LookupLemmaFor(context.Context, string, domain.Language) (*string, error) {
 	return nil, nil
+}
+
+// streamingProvider emits reasoning deltas through the request hook, mirroring the
+// sidecar's SSE path so the binding's event wiring is exercised end to end.
+type streamingProvider struct{ deltas []string }
+
+func (p *streamingProvider) Generate(_ context.Context, _ domain.GenerationRequest, out any) error {
+	return nil
+}
+
+func (p *streamingProvider) GenerateWithReasoning(_ context.Context, req domain.GenerationRequest, out any) (*string, error) {
+	if req.OnReasoningDelta != nil {
+		for _, d := range p.deltas {
+			req.OnReasoningDelta(d)
+		}
+	}
+	draft, ok := out.(*domain.ModelRewriteDraft)
+	if !ok {
+		return nil, errors.New("unexpected draft type")
+	}
+	draft.Rewritten = "rewritten text"
+	joined := strings.Join(p.deltas, "")
+	return &joined, nil
+}
+
+func (p *streamingProvider) Close() error { return nil }
+
+func TestComposeStreamsReasoningEventsAndLabels(t *testing.T) {
+	prov := &streamingProvider{deltas: []string{"think-1", "-2"}}
+	caches := fakes.NewInMemoryCaches()
+	ctx := &app.CacheContext{ModelFingerprint: "test", PromptVersion: "v4", SchemaVersion: 1, DatasetVersion: "dev"}
+	a := &App{ComposeCoord: app.NewComposeCoordinator(prov, composePrompts{}, caches, &fakes.RecordingHistoryStore{Enabled: true}, ctx)}
+
+	var events []string
+	a.SetEventEmitter(func(name string, payload any) {
+		if name == "compose-reasoning" {
+			events = append(events, payload.(string))
+		}
+	})
+	view, err := a.Compose(context.Background(), "hello world", "friendly")
+	if err != nil {
+		t.Fatalf("compose: %v", err)
+	}
+	if len(events) != 2 || events[0] != "think-1" || events[1] != "-2" {
+		t.Errorf("reasoning events wrong: %v", events)
+	}
+	if view.ProvenanceLabel != "AI-generated — unverified" {
+		t.Errorf("label wrong: %q", view.ProvenanceLabel)
+	}
+	if view.Result.Rewritten == nil || *view.Result.Rewritten != "rewritten text" {
+		t.Errorf("result lost: %+v", view.Result)
+	}
+}
+
+type composePrompts struct{}
+
+func (composePrompts) RenderRewrite(text, tone string, _ *bool, onDelta func(string)) (domain.GenerationRequest, error) {
+	return domain.GenerationRequest{SystemPrompt: "s", UserPrompt: text + "|" + tone, MaxOutputTokens: 10, OnReasoningDelta: onDelta}, nil
 }

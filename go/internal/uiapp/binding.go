@@ -15,13 +15,31 @@ import (
 
 // App is the bound service surface exposed to the frontend.
 type App struct {
-	LookupCoord *app.LookupCoordinator
-	TranslateCo *app.TranslationCoordinator
-	Compose     *app.ComposeCoordinator
+	LookupCoord  *app.LookupCoordinator
+	TranslateCo  *app.TranslationCoordinator
+	ComposeCoord *app.ComposeCoordinator
 
-	mu     sync.Mutex
-	active map[string]context.CancelFunc
-	emit   func(line string) // process-log sink; nil until main.go wires Wails events
+	mu        sync.Mutex
+	active    map[string]context.CancelFunc
+	emit      func(line string)              // process-log sink; nil until main.go wires Wails events
+	emitEvent func(name string, payload any) // arbitrary event sink (thinking deltas etc.)
+}
+
+// SetEventEmitter installs the sink for named frontend events (compose thinking
+// stream, model progress). Called from binding methods only.
+func (a *App) SetEventEmitter(fn func(name string, payload any)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.emitEvent = fn
+}
+
+func (a *App) emitNamed(name string, payload any) {
+	a.mu.Lock()
+	fn := a.emitEvent
+	a.mu.Unlock()
+	if fn != nil {
+		fn(name, payload)
+	}
 }
 
 // SetEmitter installs the process-log sink (plan §11 amendment 2026-12-27b: every
@@ -149,6 +167,36 @@ func (a *App) Lookup(ctx context.Context, query string) (*LookupView, error) {
 	a.logLine("dictionary: " + string(result.Status))
 	return &LookupView{Result: result, ProvenanceLabel: ProvenanceLabel(result)}, nil
 }
+
+// ComposeView is the presentation DTO for one compose (rewrite) result.
+type ComposeView struct {
+	Result          *domain.RewriteResult `json:"result"`
+	ProvenanceLabel string                `json:"provenance_label"`
+}
+
+// Compose runs one compose request; reasoning deltas stream out as "compose-reasoning"
+// events so the chat view can show a live thinking section (plan §11 amendment 2026-12-27d).
+func (a *App) Compose(ctx context.Context, text, tone string) (*ComposeView, error) {
+	cctx := a.trackActive("compose", ctx)
+	defer a.untrackActive("compose")
+	a.logLine("compose: submitting " + strconv.Itoa(len(text)) + " chars (" + tone + ")")
+	result, err := a.ComposeCoord.Rewrite(cctx, text, tone, func(delta string) {
+		a.emitNamed("compose-reasoning", delta)
+	})
+	if err != nil {
+		a.logLine("compose: failed — " + err.Error())
+		return nil, err
+	}
+	label := "AI-generated — unverified"
+	if result.Cached {
+		label += " (cached)"
+	}
+	a.logLine("compose: done")
+	return &ComposeView{Result: result, ProvenanceLabel: label}, nil
+}
+
+// CancelCompose cancels the in-flight compose request, if any.
+func (a *App) CancelCompose() { a.cancelActive("compose") }
 
 // Translate runs one translation and shapes the view for the frontend.
 func (a *App) Translate(ctx context.Context, text string, src, tgt domain.Language) (*TranslateView, error) {
