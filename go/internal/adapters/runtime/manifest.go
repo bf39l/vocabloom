@@ -125,7 +125,9 @@ func Sha256Of(path string) (string, error) {
 	}
 	defer f.Close()
 	digest := sha256.New()
-	if _, err := io.Copy(digest, io.LimitReader(f, -1)); err != nil && err != io.EOF {
+	// NOTE: no LimitReader here — io.LimitReader(f, -1) yields EOF immediately and
+	// would hash empty content (caught by the downloader's verify-before-activate).
+	if _, err := io.Copy(digest, f); err != nil && err != io.EOF {
 		return "", err
 	}
 	return hex.EncodeToString(digest.Sum(nil)), nil

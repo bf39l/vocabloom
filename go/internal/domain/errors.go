@@ -13,6 +13,12 @@ var (
 	// ErrInvalidModelOutput marks model JSON that fails schema validation; the
 	// payload is never presented as a result.
 	ErrInvalidModelOutput = errors.New("invalid model output")
+	// ErrModelDownload marks network/IO/cancellation failures while fetching a
+	// pinned artifact (§10); partial files are always cleaned up.
+	ErrModelDownload = errors.New("model download failed")
+	// ErrModelVerification marks an artifact that does not match its pin; it is
+	// never activated in that case (§10 verify-before-activate).
+	ErrModelVerification = errors.New("model verification failed")
 	// ErrRetrievalUnavailable marks §8 online-evidence failures; the coordinator
 	// degrades to an honest note instead of raising.
 	ErrRetrievalUnavailable = errors.New("retrieval unavailable")
@@ -29,3 +35,15 @@ type InvalidModelOutputError struct{ Reason string }
 
 func (e *InvalidModelOutputError) Error() string        { return e.Reason }
 func (e *InvalidModelOutputError) Is(target error) bool { return target == ErrInvalidModelOutput }
+
+// ModelDownloadError carries the runtime's message for download failures.
+type ModelDownloadError struct{ Msg string }
+
+func (e *ModelDownloadError) Error() string        { return e.Msg }
+func (e *ModelDownloadError) Is(target error) bool { return target == ErrModelDownload }
+
+// ModelVerificationError carries the runtime's message for pin mismatches.
+type ModelVerificationError struct{ Msg string }
+
+func (e *ModelVerificationError) Error() string        { return e.Msg }
+func (e *ModelVerificationError) Is(target error) bool { return target == ErrModelVerification }
