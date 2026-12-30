@@ -54,7 +54,7 @@ func main() {
 
 	cacheCtx := &app.CacheContext{
 		ModelFingerprint: runtime.BundleProfile().ProfileID,
-		PromptVersion:    "v4",
+		PromptVersion:    "v5",
 		SchemaVersion:    1,
 		DatasetVersion:   defaultDatasetVersion(repo),
 	}
