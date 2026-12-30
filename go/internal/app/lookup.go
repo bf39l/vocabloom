@@ -63,6 +63,30 @@ func NewLookupCoordinator(
 	}
 }
 
+// normalizeSuggestions keeps model-proposed spelling suggestions bounded, deduped,
+// whitespace-normalized and never equal to the query (untrusted model output).
+func normalizeSuggestions(raw []string, term string) []string {
+	out := make([]string, 0, 5)
+	seen := map[string]bool{}
+	termKey := strings.ToLower(strings.Join(strings.Fields(term), " "))
+	for _, candidate := range raw {
+		text := strings.Join(strings.Fields(candidate), " ")
+		if text == "" || len([]rune(text)) > 64 {
+			continue
+		}
+		key := strings.ToLower(text)
+		if key == termKey || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, text)
+		if len(out) >= 5 {
+			break
+		}
+	}
+	return out
+}
+
 // SetRetrievalEnabled updates the live retrieval consent policy (Settings toggle
 // applies immediately instead of only after restart).
 func (c *LookupCoordinator) SetRetrievalEnabled(enabled bool) {
@@ -292,12 +316,17 @@ func (c *LookupCoordinator) fromModel(ctx context.Context, term string, src, tgt
 		}
 		return nil, gerr
 	}
+	suggestions := normalizeSuggestions(draft.Suggestions, term)
 	if len(draft.Senses) == 0 {
 		headword := term
 		if draft.Headword != nil && *draft.Headword != "" {
 			headword = *draft.Headword
 		}
-		return c.notFound(term, headword, src, tgt, "No verified meaning found; the local model could not confirm this term."), nil
+		result := c.notFound(term, headword, src, tgt, "No verified meaning found; the local model could not confirm this term.")
+		if len(suggestions) > 0 {
+			result.Suggestions = suggestions
+		}
+		return result, nil
 	}
 
 	senses := make([]domain.Sense, 0, len(draft.Senses))
@@ -317,7 +346,7 @@ func (c *LookupCoordinator) fromModel(ctx context.Context, term string, src, tgt
 		Query: term, Headword: headword, SourceLanguage: src, TargetLanguage: tgt,
 		Status: domain.StatusPartial, Senses: senses, Examples: examples,
 		Origins: []domain.Origin{{Kind: domain.KindAIGenerated, SourceID: LocalModelSourceID}},
-		Caveat:  &caveat,
+		Caveat:  &caveat, Suggestions: suggestions,
 	}
 	if hasCache {
 		ensureSlices(result)
@@ -368,12 +397,17 @@ func (c *LookupCoordinator) fromGroundedModel(ctx context.Context, term string, 
 		}
 		return nil, gerr
 	}
+	groundedSuggestions := normalizeSuggestions(draft.Suggestions, term)
 	if len(draft.Senses) == 0 {
 		headword := term
 		if draft.Headword != nil && *draft.Headword != "" {
 			headword = *draft.Headword
 		}
-		return c.notFound(term, headword, src, tgt, "Retrieved web evidence did not yield a verifiable meaning."), nil
+		result := c.notFound(term, headword, src, tgt, "Retrieved web evidence did not yield a verifiable meaning.")
+		if len(groundedSuggestions) > 0 {
+			result.Suggestions = groundedSuggestions
+		}
+		return result, nil
 	}
 
 	senses := make([]domain.Sense, 0, len(draft.Senses))
@@ -398,6 +432,7 @@ func (c *LookupCoordinator) fromGroundedModel(ctx context.Context, term string, 
 	result := &domain.LookupResult{
 		Query: term, Headword: headword, SourceLanguage: src, TargetLanguage: tgt,
 		Status: domain.StatusPartial, Senses: senses, Examples: examples, Origins: origins, Caveat: &caveat,
+		Suggestions: groundedSuggestions,
 	}
 	if hasCache {
 		ensureSlices(result)

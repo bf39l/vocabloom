@@ -18,7 +18,7 @@ var templateFS embed.FS
 
 // PromptVersion is the template lineage — part of every §12 cache key. Bump
 // when any shipped template changes semantics (parity with Python v4).
-const PromptVersion = "v4"
+const PromptVersion = "v5"
 
 // Fixed role/system instructions, byte-identical to the Python constants.
 const (

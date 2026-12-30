@@ -204,6 +204,7 @@ export namespace domain {
 	    examples: Example[];
 	    origins: Origin[];
 	    caveat?: string;
+	    suggestions?: string[];
 	    cached: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -223,6 +224,7 @@ export namespace domain {
 	        this.examples = this.convertValues(source["examples"], Example);
 	        this.origins = this.convertValues(source["origins"], Origin);
 	        this.caveat = source["caveat"];
+	        this.suggestions = source["suggestions"];
 	        this.cached = source["cached"];
 	    }
 	

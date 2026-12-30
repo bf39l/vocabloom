@@ -412,3 +412,42 @@ test("failed lookup logs failure and disables Bookmark; not_found also disables 
   await expect(page.locator("#dictionary-results h2")).toHaveText("zzz");
   await expect(page.locator("#dictionary-page button:has-text('Bookmark')")).toBeDisabled();
 });
+
+test("AI spelling suggestions show as Did you mean chips and re-lookup on click", async ({ page }) => {
+  await page.evaluate(() => {
+    const a = window.go!.main!.App as Record<string, unknown>;
+    const calls: unknown[][] = [];
+    (window as unknown as { __lookupArgs: unknown[][] }).__lookupArgs = calls;
+    a.Lookup = async (q: string) => {
+      calls.push([q]);
+      if (q === "tesmony") {
+        return {
+          result: {
+            query: q, headword: q, status: "not_found", senses: [], ipa: null, pinyin: null,
+            examples: [], origins: [{ kind: "ai_generated" }],
+            caveat: "No verified meaning found; the local model could not confirm this term.",
+            suggestions: ["testimony", "testify"], cached: false,
+          },
+          provenance_label: "No result",
+        };
+      }
+      return {
+        result: {
+          query: q, headword: q, status: "found",
+          senses: [{ definition_en: "a formal statement", meaning_zh: ["证词"] }],
+          ipa: null, pinyin: null, examples: [], origins: [{ kind: "lexicon" }], caveat: null, cached: false,
+        },
+        provenance_label: "Verified local dictionary data",
+      };
+    };
+  });
+  await page.fill("#dictionary-input", "tesmony");
+  await page.press("#dictionary-input", "Enter");
+  await expect(page.locator(".suggestion-row")).toContainText("Did you mean (AI-generated — unverified):");
+  await expect(page.locator(".suggestion-chip")).toContainText(["testimony", "testify"]);
+  await page.locator(".suggestion-chip", { hasText: "testimony" }).click();
+  await expect(page.locator("#dictionary-input")).toHaveValue("testimony");
+  await expect(page.locator("#dictionary-results")).toContainText("a formal statement");
+  const calls = await page.evaluate(() => (window as unknown as { __lookupArgs: unknown[][] }).__lookupArgs);
+  expect(calls).toEqual([["tesmony"], ["testimony"]]);
+});

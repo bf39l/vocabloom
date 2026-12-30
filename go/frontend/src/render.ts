@@ -22,6 +22,7 @@ export interface LookupResultView {
   pinyin?: string | null;
   examples?: LookupExample[] | null;
   caveat?: string | null;
+  suggestions?: string[] | null;
   cached: boolean;
 }
 

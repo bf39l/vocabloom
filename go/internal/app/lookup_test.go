@@ -233,3 +233,22 @@ func TestSetRetrievalEnabledUpdatesLivePolicy(t *testing.T) {
 		t.Fatal("SetRetrievalEnabled(false) must disable the live policy")
 	}
 }
+
+func TestLookupModelSuggestionsNormalizedAndSurfaced(t *testing.T) {
+	draft := domain.ModelLookupDraft{Suggestions: []string{" Testimony ", "testimony", "tesmony", "", "testify"}}
+	prov := &fakes.FakeLLMProvider{Responses: []any{draft}}
+	c := NewLookupCoordinator(&fakes.FakeLexiconRepository{}, prov, lookupPrompts{}, nil, nil, testCtx(), nil, nil, nil)
+	got, err := c.Lookup(context.Background(), "tesmony", domain.EN, domain.ZH_HANS)
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if got.Status != domain.StatusNotFound {
+		t.Fatalf("status=%s want not_found", got.Status)
+	}
+	if len(got.Suggestions) != 2 || got.Suggestions[0] != "Testimony" || got.Suggestions[1] != "testify" {
+		t.Fatalf("suggestions not normalized: %+v", got.Suggestions)
+	}
+	if len(got.Senses) != 0 || len(got.Examples) != 0 {
+		t.Fatalf("suggestions result must stay honest empty: %+v", got)
+	}
+}

@@ -31,7 +31,9 @@ type LookupResult struct {
 	Examples       []Example    `json:"examples"`
 	Origins        []Origin     `json:"origins"`
 	Caveat         *string      `json:"caveat"`
-	Cached         bool         `json:"cached"`
+	// AI-suggested alternative spellings for an unknown/misspelled term.
+	Suggestions []string `json:"suggestions,omitempty"`
+	Cached      bool     `json:"cached"`
 }
 
 // ModelSenseDraft is the subset of a sense the model may produce; no provenance
@@ -52,9 +54,10 @@ type ModelExampleDraft struct {
 // ModelLookupDraft is the validated structured output expected from a word-lookup
 // generation; empty Senses is the model's honest "I don't know".
 type ModelLookupDraft struct {
-	Headword *string             `json:"headword"`
-	Senses   []ModelSenseDraft   `json:"senses"`
-	Examples []ModelExampleDraft `json:"examples"`
+	Headword    *string             `json:"headword"`
+	Senses      []ModelSenseDraft   `json:"senses"`
+	Examples    []ModelExampleDraft `json:"examples"`
+	Suggestions []string            `json:"suggestions"`
 }
 
 // ModelExamplesDraft is the validated output of the background examples task.

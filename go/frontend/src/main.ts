@@ -272,6 +272,8 @@ let lookupSearchSeq = 0;
 // Action-row Copy button payload sink (Qt keeps Copy beside ☆ Bookmark/Cancel).
 let copySink: ((text: string) => void) | null = null;
 let lookupStatusSink: ((text: string) => void) | null = null;
+// Suggestion chip click: fill the lookup input and re-run the search.
+let relookupSink: ((term: string) => void) | null = null;
 
 function renderLookup(view: LookupView | null, error: string | null, host: HTMLElement): void {
   lookupRenderSeq += 1;
@@ -301,6 +303,22 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   if (r.pinyin) host.appendChild(el("p", `Pinyin: ${r.pinyin}`));
   const senseLines = formatSenses(r.senses ?? []);
   for (const line of senseLines) host.appendChild(el("p", line));
+  // AI spelling suggestions (unknown/misspelled term): clickable chips re-run the
+  // lookup directly; labelled unverified so model output is never shown as fact.
+  const suggestions = (r.suggestions ?? []).map((s) => s.trim()).filter((s) => s !== "");
+  if (suggestions.length > 0) {
+    const row = el("div");
+    row.className = "suggestion-row";
+    row.appendChild(el("span", "Did you mean (AI-generated — unverified):"));
+    for (const suggestion of suggestions) {
+      const chip = el("button", suggestion) as HTMLButtonElement;
+      chip.className = "suggestion-chip";
+      chip.title = `Look up '${suggestion}'`;
+      chip.addEventListener("click", () => relookupSink?.(suggestion));
+      row.appendChild(chip);
+    }
+    host.appendChild(row);
+  }
   // Pronounce sits ABOVE the async examples host: when background examples
   // resolve they insert below the button, so the layout shift cannot move the
   // button between mousedown and mouseup and swallow the click (user report).
@@ -316,6 +334,7 @@ function renderLookup(view: LookupView | null, error: string | null, host: HTMLE
   if (r.ipa) copyLines.push(`IPA: ${r.ipa}`);
   if (r.pinyin) copyLines.push(`Pinyin: ${r.pinyin}`);
   copyLines.push(...senseLines);
+  if (suggestions.length > 0) copyLines.push(`Did you mean: ${suggestions.join(", ")}`);
   const inlineExamples = r.examples ?? [];
   if (inlineExamples.length > 0) {
     const block = formatExamples(inlineExamples);
@@ -684,6 +703,11 @@ function buildLookupPane(): HTMLElement {
       }
     }
   }
+
+  relookupSink = (term: string) => {
+    input.value = term;
+    void runSearch();
+  };
 
   const statusLine = el("p");
   statusLine.id = "lookup-status";
