@@ -26,16 +26,6 @@ import (
 	"github.com/bf39l/vocabloom/go/internal/adapters/sqlite"
 )
 
-// Pinned source hashes — mirror of the table in docs/data-licenses.md
-// (retrieved 2026-12-25). The build FAILS on mismatch; never edit these to
-// accommodate a changed download without re-verifying rights.
-const (
-	ccCedictPath = "data/cc-cedict/cedict_1_0_ts_utf-8_mdbg.txt"
-	ecdictPath   = "data/ecdict/ecdict.csv"
-	ccCedictSHA  = "0c4bfe13d02e4f0583c56eb8abd196246ffc61a0cbde54a18ad47b813e4c17e8"
-	ecdictSHA    = "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc"
-)
-
 const insertBatch = 10_000
 
 // BuildStats mirrors scripts/build_lexicon.py's BuildStats (asdict JSON keys).
@@ -62,10 +52,10 @@ func main() {
 	started := time.Now()
 	stats := BuildStats{}
 
-	if err := verifySource(sourcePath(ccCedictPath), ccCedictSHA); err != nil {
+	if err := verifySource(sourcePath(lexicon.CCEDICTFile), lexicon.CCEDICTSHA); err != nil {
 		fatalf("%v", err)
 	}
-	if err := verifySource(sourcePath(ecdictPath), ecdictSHA); err != nil {
+	if err := verifySource(sourcePath(lexicon.ECDICTFile), lexicon.ECDICTSHA); err != nil {
 		fatalf("%v", err)
 	}
 
@@ -87,7 +77,7 @@ func main() {
 	fmt.Printf("[build] schema version %d\n", version)
 
 	// -- CC-CEDICT (Chinese headwords; canonical form = simplified) ---------
-	ccFile, err := os.Open(sourcePath(ccCedictPath)) //nolint:gosec
+	ccFile, err := os.Open(sourcePath(lexicon.CCEDICTFile)) //nolint:gosec
 	if err != nil {
 		fatalf("open cc-cedict: %v", err)
 	}
@@ -128,7 +118,7 @@ func main() {
 	stats.VariantsImported += len(variantRows)
 
 	// -- ECDICT (English headwords → Chinese translations) ------------------
-	ecFile, err := os.Open(sourcePath(ecdictPath)) //nolint:gosec
+	ecFile, err := os.Open(sourcePath(lexicon.ECDICTFile)) //nolint:gosec
 	if err != nil {
 		fatalf("open ecdict: %v", err)
 	}
@@ -189,7 +179,7 @@ func main() {
 	stats.InflectionsImported += len(inflectionRows)
 
 	// -- provenance stamp ---------------------------------------------------
-	if err := stampMetadata(db, ccCedictSHA, ecdictSHA); err != nil {
+	if err := stampMetadata(db, lexicon.CCEDICTSHA, lexicon.ECDICTSHA); err != nil {
 		fatalf("stamp metadata: %v", err)
 	}
 
