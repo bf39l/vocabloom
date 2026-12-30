@@ -30,13 +30,17 @@ jobs:
         # the dir must exist even though the frontend is built in the other job.
         run: mkdir -p frontend/dist && touch frontend/dist/.placeholder
 
-      - name: Vet
+      - name: Vet (server tag → CGO-free; no GTK/WebKit needed)
         working-directory: go
-        run: go vet ./...
+        env:
+          CGO_ENABLED: "0"
+        run: go vet -tags server ./...
 
       - name: Tests (hermetic — fakes + temp SQLite only)
         working-directory: go
-        run: go test ./...
+        env:
+          CGO_ENABLED: "0"
+        run: go test -tags server ./...
 
   frontend:
     # Vitest unit tests + Playwright E2E over the built bundle with stubbed Wails
