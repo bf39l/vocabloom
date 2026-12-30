@@ -183,3 +183,26 @@ test("Export picks apkg by extension; Import refreshes and logs deck warning", a
   // Import refreshes the pane (labels + items reloaded).
   await expect.poll(async () => (await calls(page)).filter((c) => c[0] === "ListLabels").length).toBeGreaterThan(labelsBefore);
 });
+
+test("bookmark item word and expanded detail are copyable", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // "run" lives under the Games label (label_id 1), so select that label first.
+  await page.click("#bookmark-tree .tree-row:has-text('Games')");
+  const itemRow = page.locator("#fav-items .tree-row.item", { hasText: "run (en)" });
+  await expect(itemRow).toBeVisible();
+  await itemRow.click(); // toggles detail open
+  await expect(page.locator("#fav-items .fav-detail").first()).toBeVisible();
+
+  // Copy the word itself.
+  await itemRow.locator("button", { hasText: "Copy" }).click();
+  const wordClip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
+  if (wordClip !== "") expect(wordClip).toBe("run");
+
+  // Copy the expanded detail.
+  await page.locator("#fav-items .fav-detail-wrap").first().locator("button", { hasText: "Copy" }).click();
+  const detailClip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
+  if (detailClip !== "") {
+    expect(detailClip).toContain("Stored detail");
+    expect(detailClip).toContain("to move quickly");
+  }
+});

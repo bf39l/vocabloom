@@ -130,6 +130,20 @@ pre, .compose-message-body, .fav-detail, #dictionary-results, #compose-status,
 #history-list p { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
 .tree-row { padding: 2px 6px; border-radius: 4px; cursor: pointer; }
 .tree-row.selected { background: var(--accent); color: #ffffff; }
+/* Bookmark item rows: label fills the row, a compact Copy button rides the right edge. */
+.tree-row.item { display: flex; align-items: center; gap: 6px; }
+.tree-row.item .tree-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-copy {
+  padding: 0 8px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  border-radius: 4px;
+  opacity: 0.65;
+  flex: none;
+}
+.row-copy:hover { opacity: 1; }
+.fav-detail-wrap { margin: 0 0 6px 16px; }
+.fav-detail-wrap .detail-copy { margin-bottom: 2px; }
 #history-list p.selected { background: var(--accent); color: #ffffff; border-radius: 4px; }
 
 /* Tab bar: transparent tabs, muted labels; selected tab gets the accent underline. */

@@ -203,3 +203,22 @@ test("settings online-lookup consent saves live via SetRetrievalEnabled", async 
   const calls = await page.evaluate(() => window.__calls);
   expect(calls.some((c) => c[0] === "SetRetrievalEnabled" && c[1] === true)).toBe(true);
 });
+
+test("Cmd/Ctrl+1/2/3 switch tabs like the tab bar", async ({ page }) => {
+  await expect(page.locator("#dictionary-page")).toBeVisible();
+  await expect(page.locator("#favourites-page")).toBeHidden();
+  await expect(page.locator("#compose-page")).toBeHidden();
+
+  await page.keyboard.press("Control+2");
+  await expect(page.locator("#favourites-page")).toBeVisible();
+  await expect(page.locator("#dictionary-page")).toBeHidden();
+  await expect(page.locator("#tab-Bookmark")).toHaveClass(/active/);
+
+  await page.keyboard.press("Control+3");
+  await expect(page.locator("#compose-page")).toBeVisible();
+  await expect(page.locator("#tab-Compose")).toHaveClass(/active/);
+
+  await page.keyboard.press("Control+1");
+  await expect(page.locator("#dictionary-page")).toBeVisible();
+  await expect(page.locator("#tab-Lookup")).toHaveClass(/active/);
+});

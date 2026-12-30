@@ -1408,10 +1408,33 @@ function buildBookmarkPane(): HTMLElement {
         const row = el("div");
         row.className = "tree-row item";
         row.dataset.favId = String(item.id);
-        row.textContent = `${item.headword} (${item.language})`; // Python format
+        const rowLabel = el("span", `${item.headword} (${item.language})`); // Python format
+        rowLabel.className = "tree-row-label";
+        row.appendChild(rowLabel);
+        const copyWordBtn = el("button", "Copy") as HTMLButtonElement;
+        copyWordBtn.className = "row-copy";
+        copyWordBtn.title = `Copy '${item.headword}'`;
+        copyWordBtn.addEventListener("click", (e) => {
+          e.stopPropagation(); // copy, don't change selection or expand
+          void flashCopied(copyWordBtn);
+          navigator.clipboard?.writeText(item.headword).catch(() => {});
+        });
+        row.appendChild(copyWordBtn);
         const detail = el("pre");
         detail.className = "fav-detail";
-        detail.style.display = "none";
+        const detailWrap = el("div");
+        detailWrap.className = "fav-detail-wrap";
+        detailWrap.style.display = "none";
+        const copyDetailBtn = el("button", "Copy") as HTMLButtonElement;
+        copyDetailBtn.className = "row-copy detail-copy";
+        copyDetailBtn.title = "Copy detail";
+        copyDetailBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          void flashCopied(copyDetailBtn);
+          navigator.clipboard?.writeText(detail.textContent ?? "").catch(() => {});
+        });
+        detailWrap.appendChild(copyDetailBtn);
+        detailWrap.appendChild(detail);
         let loaded = false;
         row.addEventListener("click", (event) => {
           const mouse = event as MouseEvent;
@@ -1432,8 +1455,8 @@ function buildBookmarkPane(): HTMLElement {
           lastClickedIndex = index;
           refreshSelectionClasses();
           if (!mouse.shiftKey && !mouse.metaKey && !mouse.ctrlKey) {
-            const open = detail.style.display === "none";
-            detail.style.display = open ? "" : "none";
+            const open = detailWrap.style.display === "none";
+            detailWrap.style.display = open ? "" : "none";
             if (open && !loaded) {
               loaded = true; // lazy + once per row (Python's _on_fav_item_expanded)
               void renderDetail(item, detail);
@@ -1441,7 +1464,7 @@ function buildBookmarkPane(): HTMLElement {
           }
         });
         itemsHost.appendChild(row);
-        itemsHost.appendChild(detail);
+        itemsHost.appendChild(detailWrap);
       });
     }
 
@@ -2567,12 +2590,14 @@ function main(): void {
   const paneHost = el("div");
   paneHost.id = "panes-host";
 
-  const bar = buildTabBar((tab) => {
+  // Tab switching: tab-bar clicks and the Cmd/Ctrl+1/2/3 shortcuts share this.
+  const selectTab = (tab: TabName): void => {
     showTab(panes, tab);
     // Bookmark pane refreshes on entry (Python favourites_updated parity: changes
     // made from the Lookup star or an import are visible immediately).
     if (tab === "Bookmark") bookmarkRefreshSink?.();
-  });
+  };
+  const bar = buildTabBar(selectTab);
   // Gear rides the tab-bar row (right-aligned): settings is a menu action in Qt;
   // this keeps the affordance discoverable without orphaning it below the logs.
   const gearSlot = el("div");
@@ -2603,6 +2628,16 @@ function main(): void {
     if ((ke.metaKey || ke.ctrlKey) && ke.key === ",") {
       ke.preventDefault();
       openSettings(settingsOverlay);
+      return;
+    }
+    // Cmd+1/2/3 (macOS) / Ctrl+1/2/3 (Windows/Linux) switch tabs, mirroring the
+    // tab-bar click order: Lookup | Bookmark | Compose.
+    if (ke.metaKey || ke.ctrlKey) {
+      const index = Number(ke.key);
+      if (Number.isInteger(index) && index >= 1 && index <= TABS.length) {
+        ke.preventDefault();
+        selectTab(TABS[index - 1]);
+      }
     }
   });
 
