@@ -49,6 +49,14 @@ func main() {
 	statsOutFlag := flag.String("stats-out", "", "write build stats JSON here (default: <out>.stats.json)")
 	flag.Parse()
 
+	// Resolve the output path against the repo root (like the sources) so the
+	// build writes to the same data/ regardless of whether it is run from the
+	// repo root or from go/.
+	out := *outFlag
+	if !filepath.IsAbs(out) {
+		out = filepath.Join(repoRoot(), out)
+	}
+
 	started := time.Now()
 	stats := BuildStats{}
 
@@ -59,12 +67,12 @@ func main() {
 		fatalf("%v", err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(*outFlag), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		fatalf("create out dir: %v", err)
 	}
-	_ = os.Remove(*outFlag) // dev builds are replaced wholesale
+	_ = os.Remove(out) // dev builds are replaced wholesale
 
-	db, err := sqlite.Connect(*outFlag, false)
+	db, err := sqlite.Connect(out, false)
 	if err != nil {
 		fatalf("open out db: %v", err)
 	}
@@ -193,7 +201,7 @@ func main() {
 
 	statsOut := *statsOutFlag
 	if statsOut == "" {
-		statsOut = strings.TrimSuffix(*outFlag, filepath.Ext(*outFlag)) + ".stats.json"
+		statsOut = strings.TrimSuffix(out, filepath.Ext(out)) + ".stats.json"
 	}
 	b, err := json.MarshalIndent(stats, "", "  ")
 	if err != nil {
@@ -205,7 +213,7 @@ func main() {
 
 	fmt.Printf("[done] cc-cedict %d parsed / %d rejected; ecdict %d parsed / %d rejected; %d inflections, %d variants; %.2fs → %s\n",
 		stats.CCEDICTParsed, stats.CCEDICTRejected, stats.ECDICTParsed, stats.ECDICTRejected,
-		stats.InflectionsImported, stats.VariantsImported, stats.ElapsedSeconds, *outFlag)
+		stats.InflectionsImported, stats.VariantsImported, stats.ElapsedSeconds, out)
 }
 
 func fatalf(format string, args ...any) {
