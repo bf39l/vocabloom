@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="vocabloom"
+        Arguments=""
+        InstallLocation="C:\Program Files\Vocabloom contributors\Vocabloom">
+    </Installer>
+    <PackageInformation
+        PackageName="Vocabloom"
+        PackageDisplayName="Vocabloom"
+        PublisherName="CN=Vocabloom contributors"
+        PublisherDisplayName="Vocabloom contributors"
+        Version="0.2.0.0"
+        PackageDescription="Offline-first English-Chinese dictionary and compose assistant">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+            
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="dev.vocabloom.app"
+                Description="Offline-first English-Chinese dictionary and compose assistant"
+                DisplayName="Vocabloom"
+                ExecutableName="vocabloom"
+                EntryPoint="Windows.FullTrustApplication">
+                
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>Vocabloom</DisplayName>
+            <PublisherDisplayName>Vocabloom contributors</PublisherDisplayName>
+            <Description>Offline-first English-Chinese dictionary and compose assistant</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="vocabloom.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>

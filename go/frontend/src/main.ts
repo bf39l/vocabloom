@@ -13,6 +13,7 @@ import {
   type LookupExample,
   type LookupResultView,
 } from "./render";
+import { app, onRuntimeEvent } from "./backend";
 
 interface LookupView {
   result: LookupResultView | null;
@@ -39,27 +40,14 @@ interface ComposeView {
 
 declare global {
   interface Window {
-    go?: { main?: { App?: Record<string, (...args: never[]) => Promise<unknown>> } };
-    runtime?: {
-      EventsOn(name: string, cb: (payload: unknown) => void): () => void;
-      SaveDialog(options: unknown): Promise<string>;
-      OpenDialog(options: unknown): Promise<string>;
-    };
+    go?: Record<string, unknown>;
+    runtime?: { EventsOn?(name: string, cb: (payload: unknown) => void): void };
   }
 }
 
-// Wails injects bindings under the Go package of the bound type (internal/uiapp →
-// window.go.uiapp.App); fall back across namespaces so a rename never silently
-// degrades every control to "Backend not connected".
-const app = () => {
-  const go = window.go as Record<string, unknown> | undefined;
-  if (!go) return undefined;
-  for (const ns of Object.values(go)) {
-    const candidate = (ns as Record<string, unknown>)?.App;
-    if (candidate) return candidate as Record<string, (...args: never[]) => Promise<unknown>>;
-  }
-  return undefined;
-};
+// The bound App service and the event bus live behind src/backend.ts (a single
+// seam: generated v3 bindings in production, `window.go`/`window.runtime` stubs
+// in tests).
 
 // Every text input/textarea disables macOS auto-suggestions: no autocomplete,
 // autocorrect, auto-capitalisation, smart substitutions or spell-check squiggles.
@@ -164,20 +152,6 @@ function resolveDirection(text: string, src: string, tgt: string): [string, stri
   const detected = hasHan(text) ? "zh-Hans" : "en";
   if (detected !== src && detected === tgt) return [tgt, src];
   return [src, tgt];
-}
-
-// Wails injects window.runtime asynchronously in some production paths; subscribing
-// before it exists would silently drop every event. Defer until it appears (bounded).
-function onRuntimeEvent(name: string, cb: (payload: unknown) => void): void {
-  let tries = 0;
-  const attach = (): void => {
-    if (window.runtime) {
-      window.runtime.EventsOn(name, cb);
-      return;
-    }
-    if (tries++ < 100) setTimeout(attach, 50);
-  };
-  attach();
 }
 
 // Busy state drives Cancel visibility: the button only exists while an operation is

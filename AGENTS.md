@@ -54,11 +54,27 @@ are exercised against the real pinned data locally when present.
 ## Architecture in one paragraph
 
 Modular monolith in Go, dependencies point inward: `domain` ← `app` (coordinators)
-← `uiapp`/`adapters`. The Wails frontend never talks to llama-server or the
-network directly; the composition root (`go/main.go`) injects adapters. Inference
-runs in a pinned llama.cpp sidecar over a UDS socket (plan §4/§10), lexical data
-lives in a read-only versioned SQLite pack, user state in a separate writable DB
-(plan §5, §7, §12).
+← `uiapp`/`adapters`. The Wails **v3** frontend never talks to llama-server or
+the network directly; the composition root (`go/main.go`) injects adapters.
+Inference runs in a pinned llama.cpp sidecar over a UDS socket (plan §4/§10),
+lexical data lives in a read-only versioned SQLite pack, user state in a
+separate writable DB (plan §5, §7, §12).
+
+## Build
+
+Desktop builds use the Wails v3 CLI (pinned `v3.2.0`):
+
+```bash
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+cd go
+wails3 task package          # macOS .app under go/bin/vocabloom.app
+```
+
+The frontend's generated bindings live in `go/frontend/bindings/` and are
+committed (so the frontend-only CI job builds without Go/wails3); regenerate
+them with `wails3 generate bindings -ts -i` after changing service methods.
+`go/build/` is SOURCE (config.yml, Taskfiles, icons) and tracked; `go/bin/` is
+the build output and gitignored.
 
 ## Current milestone status
 

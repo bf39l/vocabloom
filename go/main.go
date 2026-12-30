@@ -1,10 +1,9 @@
-// Vocabloom v0.2.0 — Go/Wails composition root (plan §3). Dependencies point
+// Vocabloom v0.2.0 — Go/Wails v3 composition root (plan §3). Dependencies point
 // inward: this file wires adapters into the uiapp binding layer; no business logic
 // lives here, in the bindings, or in the frontend beyond presentation.
 package main
 
 import (
-	"context"
 	"embed"
 	"log"
 	"os"
@@ -13,13 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/menu"
-	menukeys "github.com/wailsapp/wails/v2/pkg/menu/keys"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/bf39l/vocabloom/go/internal/adapters/lexicon"
 	"github.com/bf39l/vocabloom/go/internal/adapters/modelmgmt"
@@ -161,99 +154,101 @@ func main() {
 		ComposeCoord: app.NewComposeCoordinator(chosen, prompts.Engine{}, store, store, cacheCtx),
 	}
 
-	// Native menu parity: Qt exposes Settings as a ⌘, action and accelerators only
-	// appear in the macOS menu bar when the native menu defines them. Quit stops the
-	// sidecar first so no llama-server process is orphaned (os.Exit skips wails' own
-	// shutdown hooks).
-	var startupCtx context.Context // captured by menu callbacks; set in OnStartup
-	appMenu := menu.NewMenu()
-	vocabloomMenu := appMenu.AddSubmenu(app.DisplayName)
-	// macOS convention: About sits first under the app menu; it opens the
-	// frontend About dialog (icon + name + version + copyright).
-	vocabloomMenu.AddText("About "+app.DisplayName, nil, func(_ *menu.CallbackData) {
-		wailsruntime.EventsEmit(startupCtx, "open-about")
-	})
-	vocabloomMenu.AddSeparator()
-	vocabloomMenu.AddText("Settings…", menukeys.CmdOrCtrl(","), func(data *menu.CallbackData) {
-		wailsruntime.EventsEmit(startupCtx, "open-settings")
-	})
-	vocabloomMenu.AddSeparator()
-	vocabloomMenu.AddText("Quit", menukeys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
-		if closer, ok := localProvider.(interface{ Close() error }); ok {
-			_ = closer.Close()
-		}
-		os.Exit(0)
-	})
-	// Custom menus replace Wails' default menu — re-add the standard Edit menu so
-	// macOS keyboard shortcuts (⌘C/⌘V/⌘X/⌘A) keep working in the webview (field
-	// report: select-and-copy by keyboard was dead in the process log). Window menu
-	// keeps Minimize/Zoom.
-	appMenu.Append(menu.EditMenu())
-	appMenu.Append(menu.WindowMenu())
-
-	err = wails.Run(&options.App{
-		// Window title parity with the Qt implementation (user report 2026-12-28):
-		// "<Product> - <version>", dev checkouts appending their git hash so field
-		// reports identify the exact code; packaged installs carry the plain version.
-		Title:       app.DisplayName + " - " + versionStamp(),
-		Width:       980,
-		Height:      720,
-		MinWidth:    720, // Python MainWindow minimum size parity
-		MinHeight:   540,
-		AssetServer: &assetserver.Options{Assets: assets},
-		Bind:        []interface{}{bindings},
-		Menu:        appMenu,
-		// Wails only marks the macOS zoom/fullscreen traffic-light button as
-		// enabled when Mac options is non-nil (window.go gates zoomable inside
-		// `if frontendOptions.Mac != nil`); with nil Mac it disables the green
-		// button, so the window appeared to lack full-screen mode. Pass empty
-		// defaults to keep the standard green button + Window→Full Screen.
-		Mac: &mac.Options{},
-		OnStartup: func(ctx context.Context) {
-			startupCtx = ctx
-			bindings.SetEmitter(func(line string) {
-				wailsruntime.EventsEmit(ctx, "process-log", line)
-			})
-			bindings.SetEventEmitter(func(name string, payload any) {
-				wailsruntime.EventsEmit(ctx, name, payload)
-			})
-			// Native file dialogs: Wails v2 exposes them only Go-side, so the
-			// bookmark Import/Export buttons call these bindings.
-			bindings.SetFileDialogs(
-				func() (string, error) {
-					return wailsruntime.SaveFileDialog(ctx, wailsruntime.SaveDialogOptions{
-						Title:           "Export bookmarks",
-						DefaultFilename: "vocabloom-bookmarks.txt",
-						Filters: []wailsruntime.FileFilter{
-							{DisplayName: "Text (*.txt)", Pattern: "*.txt"},
-							{DisplayName: "JSON (*.json)", Pattern: "*.json"},
-							{DisplayName: "CSV (*.csv)", Pattern: "*.csv"},
-							{DisplayName: "Anki package (*.apkg)", Pattern: "*.apkg"},
-						},
-					})
-				},
-				func() (string, error) {
-					return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{
-						Title: "Import Anki notes (plain text)",
-						Filters: []wailsruntime.FileFilter{
-							{DisplayName: "Anki notes (*.txt)", Pattern: "*.txt"},
-							{DisplayName: "Anki package (*.apkg)", Pattern: "*.apkg"},
-							{DisplayName: "All files (*)", Pattern: "*"},
-						},
-					})
-				},
-			)
+	// Wails v3: the app owns the event bus, dialogs and menu managers. The binding
+	// layer stays decoupled (it consumes injected emit/dialog callbacks), so the
+	// only change from v2 is *how* those callbacks are implemented here.
+	appInstance := application.New(application.Options{
+		Name:        app.DisplayName,
+		Description: "Offline-first English–Chinese dictionary and compose assistant",
+		Services: []application.Service{
+			application.NewService(bindings),
 		},
-		OnShutdown: func(_ context.Context) {
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			// Closing the single window quits (macOS convention); OnShutdown below
+			// stops the sidecar first so no llama-server process is orphaned.
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		OnShutdown: func() {
 			// Close the lazy sidecar on every exit path (window close as well as
 			// the menu Quit handler) so no llama-server process is orphaned.
 			if closer, ok := localProvider.(interface{ Close() error }); ok {
 				_ = closer.Close()
 			}
-			_ = startupCtx
 		},
 	})
-	if err != nil {
+
+	// Native menu parity: Qt exposes Settings as a ⌘, action and accelerators only
+	// appear in the macOS menu bar when the native menu defines them. macOS
+	// convention: About sits first under the app menu; it opens the frontend About
+	// dialog (icon + name + version + copyright). Custom menus replace Wails'
+	// default menu — re-add the standard Edit/Window menus so keyboard shortcuts
+	// (⌘C/⌘V/⌘X/⌘A) keep working in the webview and Minimize/Zoom stay available.
+	appMenu := application.NewMenu()
+	vocabloomMenu := appMenu.AddSubmenu(app.DisplayName)
+	vocabloomMenu.Add("About " + app.DisplayName).OnClick(func(_ *application.Context) {
+		appInstance.Event.Emit("open-about")
+	})
+	vocabloomMenu.AddSeparator()
+	vocabloomMenu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
+		appInstance.Event.Emit("open-settings")
+	})
+	vocabloomMenu.AddSeparator()
+	vocabloomMenu.Add("Quit").SetAccelerator("CmdOrCtrl+q").OnClick(func(_ *application.Context) {
+		appInstance.Quit()
+	})
+	appMenu.AddRole(application.EditMenu)
+	appMenu.AddRole(application.WindowMenu)
+	appInstance.Menu.SetApplicationMenu(appMenu)
+
+	// Window title parity with the Qt implementation (user report 2026-12-28):
+	// "<Product> - <version>", dev checkouts appending their git hash so field
+	// reports identify the exact code; packaged installs carry the plain version.
+	appInstance.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:     app.DisplayName + " - " + versionStamp(),
+		Width:     980,
+		Height:    720,
+		MinWidth:  720, // Python MainWindow minimum size parity
+		MinHeight: 540,
+		URL:       "/",
+	})
+
+	// Wire the binding layer's injected seams to the v3 managers.
+	bindings.SetEmitter(func(line string) {
+		appInstance.Event.Emit("process-log", line)
+	})
+	bindings.SetEventEmitter(func(name string, payload any) {
+		appInstance.Event.Emit(name, payload)
+	})
+	// Native file dialogs: v3 exposes them Go-side via the Dialog manager.
+	bindings.SetFileDialogs(
+		func() (string, error) {
+			return appInstance.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+				Title:    "Export bookmarks",
+				Filename: "vocabloom-bookmarks.txt",
+				Filters: []application.FileFilter{
+					{DisplayName: "Text (*.txt)", Pattern: "*.txt"},
+					{DisplayName: "JSON (*.json)", Pattern: "*.json"},
+					{DisplayName: "CSV (*.csv)", Pattern: "*.csv"},
+					{DisplayName: "Anki package (*.apkg)", Pattern: "*.apkg"},
+				},
+			}).PromptForSingleSelection()
+		},
+		func() (string, error) {
+			return appInstance.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+				Title: "Import Anki notes (plain text)",
+				Filters: []application.FileFilter{
+					{DisplayName: "Anki notes (*.txt)", Pattern: "*.txt"},
+					{DisplayName: "Anki package (*.apkg)", Pattern: "*.apkg"},
+					{DisplayName: "All files (*)", Pattern: "*"},
+				},
+			}).PromptForSingleSelection()
+		},
+	)
+
+	if err := appInstance.Run(); err != nil {
 		log.Fatal(err)
 	}
 }

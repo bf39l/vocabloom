@@ -2,8 +2,8 @@ name: Release (Go/Wails)
 
 # Builds the v0.2.0 desktop artifacts from the Go tree and attaches them to an
 # existing release tag. Model weights are NOT bundled (ADR-0001); users acquire
-# models via Settings or their own remote provider. The lexical pack is embedded
-# at build time from the pinned manifest revision.
+# models via Settings or their own remote provider. The lexical pack is resolved
+# at runtime from user-data or the source checkout, never embedded.
 on:
   workflow_dispatch:
     inputs:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: macOS (universal DMG)
+          - label: macOS (DMG)
             os: macos-14
             artifact: Vocabloom-*-universal.dmg
           - label: Linux (AppImage)
@@ -30,7 +30,7 @@ jobs:
             artifact: vocabloom-*-linux-amd64.AppImage
           - label: Windows (exe)
             os: windows-latest
-            artifact: Vocabloom.exe
+            artifact: vocabloom.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,17 +46,17 @@ jobs:
           cache: npm
           cache-dependency-path: go/frontend/package-lock.json
 
-      - name: Install wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+      - name: Install Wails v3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
         shell: bash
 
       - name: Build app bundle
         working-directory: go
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            wails build -platform darwin/universal
+            wails3 task package          # build + create bin/vocabloom.app
           else
-            wails build
+            wails3 task build            # binary: bin/vocabloom[.exe]
           fi
         shell: bash
 
@@ -65,7 +65,7 @@ jobs:
         run: |
           VERSION="$(grep -m1 'const Version' go/internal/app/version.go | sed 's/.*"\(.*\)".*/\1/')"
           STAGE="$(mktemp -d)"
-          cp -R go/build/bin/vocabloom.app "$STAGE/"
+          cp -R go/bin/vocabloom.app "$STAGE/"
           ln -s /Applications "$STAGE/Applications"
           hdiutil create -volname "Vocabloom $VERSION" -srcfolder "$STAGE" \
             -ov -format UDZO "dist-go/Vocabloom-$VERSION-universal.dmg" >/dev/null
@@ -80,7 +80,7 @@ jobs:
           # Minimal AppDir layout; appimagetool packs it into a runnable image.
           APPDIR="dist-go/AppDir"
           mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications"
-          cp go/build/bin/vocabloom "$APPDIR/usr/bin/"
+          cp go/bin/vocabloom "$APPDIR/usr/bin/"
           cat > "$APPDIR/vocabloom.desktop" <<DESK
           [Desktop Entry]
           Name=Vocabloom
@@ -100,4 +100,4 @@ jobs:
           path: |
             dist-go/*.dmg
             dist-go/*.AppImage
-            go/build/bin/Vocabloom.exe
+            go/bin/vocabloom.exe
