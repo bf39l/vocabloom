@@ -21,6 +21,19 @@ cd "$GO_DIR"
 APP="$GO_DIR/bin/vocabloom.app"
 [ -d "$APP" ] || { echo "ERROR: app bundle missing after build"; exit 1; }
 
+# Bundle the read-only lexical pack (ADR-0001 amended: installers ship the pack
+# so users never fetch/build it at runtime). Requires a freshly built pack at
+# data/lexicon.sqlite (go run ./cmd/downloadlexicon && go run ./cmd/buildlexicon).
+PACK="$REPO_ROOT/data/lexicon.sqlite"
+if [ -f "$PACK" ]; then
+  cp "$PACK" "$APP/Contents/Resources/lexicon.sqlite"
+  xattr -cr "$APP"
+  codesign --force --deep --sign - "$APP" >/dev/null
+  echo "pack bundled + re-signed: $APP"
+else
+  echo "WARNING: lexical pack not found at $PACK — DMG ships without it"
+fi
+
 mkdir -p "$OUT_DIR"
 DMG="$OUT_DIR/Vocabloom-$VERSION.dmg"
 rm -f "$DMG"

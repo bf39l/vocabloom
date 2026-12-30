@@ -22,12 +22,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: macOS (DMG)
-            os: macos-15
           - label: Linux (AppImage)
             os: ubuntu-24.04
           - label: Windows (installer)
             os: windows-latest
+    # macOS is built locally (scripts/package_release_go.sh) and uploaded to the
+    # release afterwards — GitHub's macOS runners are retired (macos-14) or
+    # queue-cancelled (macos-15) for this repo.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -72,33 +73,11 @@ jobs:
           go run ./cmd/buildlexicon
         shell: bash
 
-      - name: Build + bundle (macOS)
-        if: runner.os == 'macOS'
-        working-directory: go
-        run: |
-          wails3 task package
-          cp ../data/lexicon.sqlite bin/vocabloom.app/Contents/Resources/
-          xattr -cr bin/vocabloom.app
-          codesign --force --deep --sign - bin/vocabloom.app
-        shell: bash
-
       - name: Build + bundle (Linux)
         if: runner.os == 'Linux'
         working-directory: go
         run: |
           wails3 task build
-        shell: bash
-
-      - name: Wrap macOS DMG (arm64)
-        if: runner.os == 'macOS'
-        run: |
-          VERSION="$(grep -m1 'const Version' go/internal/app/version.go | sed 's/.*"\(.*\)".*/\1/')"
-          STAGE="$(mktemp -d)"
-          cp -R go/bin/vocabloom.app "$STAGE/"
-          ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "Vocabloom $VERSION" -srcfolder "$STAGE" \
-            -ov -format UDZO "dist-go/Vocabloom-$VERSION-arm64.dmg" >/dev/null
-          mkdir -p dist-go && ls -lh dist-go/
         shell: bash
 
       - name: Wrap Linux AppImage
@@ -114,10 +93,12 @@ jobs:
           [Desktop Entry]
           Name=Vocabloom
           Exec=vocabloom
+          Icon=vocabloom
           Type=Application
           Categories=Utility;Dictionary;
           DESK
           cp "$APPDIR/vocabloom.desktop" "$APPDIR/usr/share/applications/"
+          cp go/build/appicon.png "$APPDIR/vocabloom.png"
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
           chmod +x /tmp/appimagetool
           ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run "$APPDIR" "dist-go/vocabloom-$VERSION-linux-amd64.AppImage"
@@ -128,9 +109,10 @@ jobs:
         working-directory: go
         shell: bash
         run: |
-          # NSIS accepts forward slashes; pass the pack as an absolute path.
-          PACK="$(echo "$GITHUB_WORKSPACE" | sed 's#\\#/#g')/data/lexicon.sqlite"
-          wails3 task windows:create:nsis:installer LEXICON_PACK="$PACK"
+          # Copy the pack next to project.nsi so makensis references it by a
+          # simple relative path (an absolute forward-slash path fails on Windows).
+          cp ../data/lexicon.sqlite build/windows/nsis/lexicon.sqlite
+          wails3 task windows:create:nsis:installer LEXICON_PACK="lexicon.sqlite"
 
       - uses: actions/upload-artifact@v4
         with:
