@@ -1,22 +1,12 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-dist/
-build/
-
-# Environments and tooling caches
-.venv/
-.pytest_cache/
-.ruff_cache/
-.pyright_cache/
+# Frontend build output
+go/frontend/dist/
 
 # Downloaded runtime artifacts (pinned llama.cpp binaries/archives, model weights) — never commit
 tools/llama*
 models/
 *.gguf
 
-# Downloaded lexical source data and built lexicon DBs — reproducible via scripts, never commit
+# Downloaded lexical source data and built lexicon DBs — reproducible via the Go CLIs, never commit
 data/
 *.sqlite
 
@@ -26,15 +16,27 @@ data/
 *.sqlite-journal
 *.part
 
-# Agent project memory — local continuity only, never shipped publicly
+# Agent project memory + local tool state — never shipped publicly
 .memory/
+.pi/
 
 # OS / editor noise
 .DS_Store
 .idea/
 .vscode/
 
-# Local release build outputs (scripts/build_release_macos.sh writes at repo root)
+# Local release build outputs
 Vocabloom-*.dmg
 Vocabloom-*.msi
 Vocabloom-*.AppImage
+dist-go/
+
+# Wails v3 build output. NOTE: go/build/ is SOURCE (config, Taskfiles, icons) and
+# is tracked; only go/bin/ (the compiled output) is ignored.
+go/bin/
+
+# Node dependencies (never commit)
+go/frontend/node_modules/
+
+# Taskfile cache
+go/.task/

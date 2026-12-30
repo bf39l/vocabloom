@@ -1,0 +1,75 @@
+name: Go CI
+
+on:
+  push:
+    branches: [main, "rewrite/**"]
+  pull_request:
+
+jobs:
+  test:
+    # Single-platform per the 2026-12-29 CI policy: the suite is hermetic (fakes
+    # + temp SQLite), so one OS buys signal without queue time. Platform glue is
+    # verified by release builds, not here.
+    name: Go (vet, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache-dependency-path: go/go.sum
+
+      - name: Format check (gofmt)
+        working-directory: go
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Prepare embed placeholder
+        working-directory: go
+        # main.go carries `//go:embed all:frontend/dist`; go vet/test compile it, so
+        # the dir must exist even though the frontend is built in the other job.
+        run: mkdir -p frontend/dist && touch frontend/dist/.placeholder
+
+      - name: Vet (server tag → CGO-free; no GTK/WebKit needed)
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+        run: go vet -tags server ./...
+
+      - name: Tests (hermetic — fakes + temp SQLite only)
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+        run: go test -tags server ./...
+
+  frontend:
+    # Vitest unit tests + Playwright E2E over the built bundle with stubbed Wails
+    # bindings; headless chromium keeps CI hermetic (no live backend needed).
+    name: Frontend (vitest, playwright)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: go/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Unit tests (vitest)
+        run: npx vitest run
+
+      - name: Build bundle
+        run: npm run build
+
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E flows
+        run: npx playwright test

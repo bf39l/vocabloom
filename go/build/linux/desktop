@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Vocabloom
+Comment=Offline-first English-Chinese dictionary and compose assistant
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/vocabloom %u
+Terminal=false
+Type=Application
+Icon=vocabloom
+Categories=Utility;
+StartupWMClass=vocabloom
+
+ 

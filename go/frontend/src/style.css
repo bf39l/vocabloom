@@ -1,0 +1,402 @@
+/* Vocabloom frontend chrome — ported from the Qt implementation's explicit
+   palettes + flat stylesheet (ADR-0002, user decision 2026-12-27): hairline
+   borders, soft radii, one accent; BOTH themes forced explicitly so an OS-level
+   appearance never leaks in. Minimal by design: parity-only theming. */
+
+:root {
+  /* Light (GitHub-style paper white, cool greys, single blue accent). */
+  --window-bg: #f6f8fa;
+  --text-fg: #1f2328;
+  --base-bg: #ffffff;
+  --button-bg: #f6f8fa;
+  --border: #d0d7de;
+  --hover: #ebeff3;
+  --press: #dde2e7;
+  --muted: #656d76;
+  --accent: #0969da;
+  --divider: #b9c0c8;
+  --card-bg: #ffffff;
+  --thinking-bg: #f0f3f6;
+}
+
+[data-theme="dark"] {
+  /* Darcula-derived (ADR-0002): slate panels, editor-black inputs, muted blue. */
+  --window-bg: #3c3f41;
+  --text-fg: #bbbbbb;
+  --base-bg: #2b2b2b;
+  --button-bg: #4c5052;
+  --border: #565a5d;
+  --hover: #565a5d;
+  --press: #404446;
+  --muted: #8b9196;
+  --accent: #4b6eaf;
+  --divider: #71767a;
+  --card-bg: #323537;
+  --thinking-bg: #33373a;
+}
+
+/* No body padding: #app owns the full viewport and its own inner padding, so a
+   height:100vh layout can never push the footer below the fold. */
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 0;
+  background: var(--window-bg);
+  color: var(--text-fg);
+}
+
+/* Buttons: flat chrome with hairline border and one accent on focus. */
+button {
+  background: var(--button-bg);
+  color: var(--text-fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover { background: var(--hover); }
+button:active { background: var(--press); }
+button:focus { border-color: var(--accent); outline: none; }
+
+/* Inputs share the base surface; focus is an accent border, not a native ring. */
+input, textarea, select, pre {
+  background: var(--base-bg);
+  color: var(--text-fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--accent); outline: none; }
+textarea { font-family: inherit; }
+::selection { background: var(--accent); color: #ffffff; }
+
+/* Controls stretch to the pane width (parity with Qt layouts filling the window),
+   but row members share their line like Qt HBoxes — a lone input never spans full
+   width when a combo/button sits beside it. */
+/* Window-fit layout (user decision): everything above the footer is always visible and
+   never scrolls or gets covered — panes fill the remaining height and long content
+   scrolls inside its own region (Qt text-view behaviour); the footer caps with internal
+   scrolling so expanded panels can never cover the main area. */
+#app { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow: hidden; padding: 12px 16px; }
+#panes-host { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+/* Panes are column flex so their result/conversation regions absorb leftover height. */
+#dictionary-page, #compose-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.row-flex { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.row-flex > input, .row-flex > textarea { flex: 1; min-width: 0; width: auto; }
+/* AI spelling suggestions for unknown/misspelled terms. */
+.suggestion-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.suggestion-row > span { color: var(--muted); font-size: 0.85rem; }
+.suggestion-chip {
+  border-radius: 999px;
+  padding: 2px 12px;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: transparent;
+  font-weight: 600;
+}
+.suggestion-chip:hover { background: var(--accent); color: #ffffff; }
+
+/* Compose vertical split (Python QSplitter parity): conversation above, composer below. */
+.compose-split { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.compose-split > #compose-conversation { flex: 1 1 auto; min-height: 80px; }
+.compose-handle { cursor: row-resize; min-height: 6px; border-radius: 3px; background: transparent; touch-action: none; flex: none; }
+.compose-handle:hover, .compose-handle:active { background: var(--accent); }
+.compose-composer { display: flex; flex-direction: column; min-height: 96px; flex: none; padding-top: 4px; }
+#compose-input { resize: none; flex: 1 1 auto; min-height: 72px; width: 100%; box-sizing: border-box; }
+/* Pane toggles stretch full width like Qt's layout-stretched buttons. */
+.pane-toggle { width: 100%; }
+
+/* Expandable regions render as bordered panes with limited height: the process
+   log caps at 120px (Qt maximumHeight parity), history list scrolls in its pane. */
+[id^="process-log"] { min-height: 56px; max-height: 96px; overflow-y: auto; }
+/* All read-only text surfaces are selectable + copyable (users expect ⌘C anywhere). */
+pre, .compose-message-body, .fav-detail, #dictionary-results, #compose-status,
+#bookmark-status, #model-status, #key-status, #lookup-status, .popup-item,
+#history-list p, #bookmark-tree, #fav-items, .tree-row {
+  user-select: text;
+  -webkit-user-select: text;
+}
+#history-list, #bookmark-tree {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--base-bg);
+  padding: 4px;
+}
+#history-list { max-height: 150px; min-height: 96px; overflow-y: auto; }
+/* Draggable splitter handle between favourites panes (Qt QSplitter parity). */
+.fav-handle { cursor: col-resize; border-radius: 3px; background: transparent; touch-action: none; min-width: 6px; }
+.fav-handle:hover, .fav-handle:active { background: var(--accent); }
+/* Compact rows like Qt list items — default <p> margins made them airy. */
+#history-list p { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
+.tree-row { padding: 2px 6px; border-radius: 4px; cursor: pointer; }
+.tree-row.selected { background: var(--accent); color: #ffffff; }
+/* Bookmark item rows: label fills the row, a compact Copy button rides the right edge. */
+.tree-row.item { display: flex; align-items: center; gap: 6px; }
+.tree-row.item .tree-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-copy {
+  padding: 0 8px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  border-radius: 4px;
+  opacity: 0.65;
+  flex: none;
+}
+.row-copy:hover { opacity: 1; }
+.fav-detail-wrap { margin: 0 0 6px 16px; }
+.fav-detail-wrap .detail-copy { margin-bottom: 2px; }
+#history-list p.selected { background: var(--accent); color: #ffffff; border-radius: 4px; }
+
+/* Tab bar: transparent tabs, muted labels; selected tab gets the accent underline. */
+#tab-bar { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+#tab-bar button {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 0;
+  padding: 6px 12px;
+}
+#tab-bar button:hover { background: transparent; color: var(--text-fg); }
+#tab-bar button.active {
+  color: var(--text-fg);
+  border-bottom: 2px solid var(--accent);
+}
+
+/* Section titles read as muted group-box strips. */
+h3 { color: var(--muted); font-size: 0.85rem; text-transform: none; margin: 14px 0 6px; }
+h2 { font-size: 1.05rem; margin: 8px 0; }
+
+/* Result frame: Qt shows a bordered read-only view even when empty; it absorbs the
+   pane's leftover height and scrolls internally so controls stay visible. */
+#dictionary-results {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--base-bg);
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  margin: 4px 0;
+}
+
+/* Multi-line definitions (ECDICT publishes newline-separated glosses per sense)
+   must keep their line breaks like the Qt QPlainTextEdit (user report). */
+#dictionary-results p { white-space: pre-wrap; word-break: break-word; }
+
+/* Muted metadata lines (timestamps, notes). */
+.muted, #bookmark-status, #model-status { color: var(--muted); }
+
+/* Compose conversation host (Qt composeHost parity): a single card that absorbs
+   leftover height and scrolls internally; messages are Slack-style rows inside
+   (bold sender + muted time meta line, body below, no per-message boxes). */
+#compose-conversation {
+  background: var(--card-bg);
+  border-radius: 6px;
+  padding: 8px 10px;
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow-y: auto;
+}
+.compose-message { padding: 2px 4px 10px; }
+.compose-message-meta { display: flex; align-items: center; gap: 8px; }
+.compose-message-meta strong { font-weight: 600; }
+.compose-message-meta .time-label, .compose-message .note-label { color: var(--muted); font-size: 0.8rem; }
+.compose-message-body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+.message-divider { height: 1px; background: var(--divider); margin: 6px 0 10px; }
+/* Thinking panel (streaming and final): capped height with internal scroll and
+   wrapping — long deliberation lines must never overflow the pane (field report). */
+.thinking-process pre { white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow-y: auto; overflow-x: hidden; margin: 4px 0 0; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+details pre { background: var(--thinking-bg); border-radius: 6px; }
+
+/* Process log panel. */
+#process-log { max-height: 240px; overflow-y: auto; font-size: 0.8rem; }
+
+/* Settings dialog: card-based surface with header cross and save/cancel footer. */
+#settings-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  z-index: 100;
+}
+#settings-dialog {
+  width: min(760px, 94vw);
+  max-height: min(760px, 90vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--window-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card-bg);
+}
+.settings-title { margin: 0; font-size: 1.15rem; }
+.settings-subtitle { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+.dialog-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 1rem;
+  line-height: 1;
+  flex: none;
+}
+#settings-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 20px 16px;
+}
+.settings-group {
+  margin: 14px 0;
+  padding: 14px 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.settings-group h3 { margin: 0 0 8px; color: var(--text-fg); font-size: 0.85rem; letter-spacing: 0.02em; }
+.settings-group > p { margin: 6px 0 0; }
+.settings-group p { color: var(--muted); font-size: 0.82rem; line-height: 1.4; }
+.settings-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.settings-field > label { font-size: 0.8rem; color: var(--muted); }
+.settings-field > p { margin: 0; }
+.settings-subgroup { margin-top: 8px; padding-top: 4px; border-top: 1px dashed var(--border); }
+.settings-subgroup.disabled { opacity: 0.6; }
+.settings-inline-status { margin: 4px 0 0; }
+.settings-check-row { display: flex; align-items: center; gap: 8px; }
+.settings-check-row label { cursor: pointer; }
+.settings-group .row-flex { margin: 4px 0; }
+.settings-group button { margin: 2px 0; }
+#settings-page input, #settings-page select { display: block; width: 100%; box-sizing: border-box; margin: 0; }
+#settings-page input[type="checkbox"] { display: inline; width: auto; margin: 0; }
+#settings-page input:disabled, #settings-page select:disabled, #settings-page button:disabled { opacity: 0.55; cursor: default; }
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--card-bg);
+}
+.settings-actions { display: flex; align-items: center; gap: 8px; }
+.settings-actions button { min-width: 72px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+button.primary:hover { filter: brightness(1.08); background: var(--accent); }
+button.primary:active { background: var(--accent); filter: brightness(0.92); }
+button.primary:disabled { opacity: 0.45; }
+.settings-status { font-size: 0.82rem; color: var(--muted); }
+.settings-status.saved { color: #2da44e; font-weight: 600; }
+[data-theme="dark"] .settings-status.saved { color: #57ab5a; }
+.settings-status.warn { color: #bf8700; }
+[data-theme="dark"] .settings-status.warn { color: #d29922; }
+.settings-status.dirty { color: var(--accent); }
+.settings-status.error { color: #cf222e; }
+[data-theme="dark"] .settings-status.error { color: #f85149; }
+.settings-status.pending { color: var(--muted); font-style: italic; }
+
+/* About dialog: centred card mirroring the macOS About panel look. */
+#about-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 120;
+}
+#about-dialog {
+  position: relative;
+  width: min(360px, 90vw);
+  background: var(--window-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  padding: 28px 24px 24px;
+  text-align: center;
+}
+#about-close { position: absolute; top: 12px; right: 12px; }
+.about-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  display: block;
+  margin: 0 auto 12px;
+}
+.about-name { margin: 0 0 4px; font-size: 1.2rem; }
+.about-version { margin: 0 0 12px; color: var(--muted); font-size: 0.85rem; }
+.about-copyright { margin: 0; color: var(--muted); font-size: 0.8rem; }
+
+/* Lightweight toast for dialog-close outcomes (Settings Cancel/Close). */
+#app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(8px);
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text-fg);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font-size: 0.85rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 200;
+}
+#app-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Label picker popup (Qt QMenu parity) under the ☆ Bookmark button. */
+.popup-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 180px;
+  max-width: min(360px, 90vw);
+  max-height: min(280px, 60vh);
+  overflow-y: auto;
+  overflow-x: auto;
+  background: var(--base-bg);
+  color: var(--text-fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.popup-item { padding: 4px 10px; cursor: pointer; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.popup-item.popup-danger { color: #f85149; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.popup-item:hover { background: var(--accent); color: #ffffff; }
+
+/* Bookmarked state: yellow star button (user request — visible at a glance). */
+button.bookmarked { color: #e3b341; border-color: #e3b341; }
+[data-theme="light"] button.bookmarked { color: #b8860b; border-color: #b8860b; }
+
+/* Favourites tab: Python fav_split structure — horizontal panes (1:2 stretch),
+   status below the split; panes stretch to the tab height. */
+#favourites-page { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.fav-split { flex: 1 1 auto; min-height: 0; display: flex; gap: 8px; }
+.fav-left { flex: 1 1 0; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
+.fav-right { flex: 2 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+#fav-left-controls, #fav-right-controls { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex-shrink: 0; }
+#bookmark-tree, #fav-items { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--base-bg); padding: 4px; }
+.fav-detail { margin: 0 0 4px 16px; font-size: 0.8rem; color: var(--muted); white-space: pre-wrap; }
+
+/* An empty <pre> has zero height; keep the collapsed-then-expanded panel measurable. */
+#process-log { min-height: 1.2em; }

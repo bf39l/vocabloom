@@ -1,0 +1,157 @@
+name: Release (Go/Wails)
+
+# Builds the v0.2.0 desktop artifacts from the Go tree and attaches them to an
+# existing release tag. Model weights are NOT bundled (ADR-0001 — users acquire
+# models via Settings or their own remote provider); the read-only lexical pack IS
+# bundled into every installer so users never fetch or build it at runtime.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach artifacts to"
+        required: true
+        default: "v0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS (DMG)
+            os: macos-14
+          - label: Linux (AppImage)
+            os: ubuntu-24.04
+          - label: Windows (installer)
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Build exactly the tagged code, not whatever branch the dispatch selected.
+          ref: ${{ inputs.release_tag }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache-dependency-path: go/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: go/frontend/package-lock.json
+
+      - name: Install Wails v3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+        shell: bash
+
+      - name: Install Linux build deps (GTK4 + WebKitGTK 6.0)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+        shell: bash
+
+      - name: Install Windows NSIS
+        if: runner.os == 'Windows'
+        run: choco install nsis -y
+        shell: powershell
+
+      - name: Build lexical pack (pinned, hash-verified)
+        working-directory: go
+        run: |
+          go run ./cmd/downloadlexicon
+          go run ./cmd/buildlexicon
+        shell: bash
+
+      - name: Build + bundle (macOS)
+        if: runner.os == 'macOS'
+        working-directory: go
+        run: |
+          wails3 task package
+          cp ../data/lexicon.sqlite bin/vocabloom.app/Contents/Resources/
+          xattr -cr bin/vocabloom.app
+          codesign --force --deep --sign - bin/vocabloom.app
+        shell: bash
+
+      - name: Build + bundle (Linux)
+        if: runner.os == 'Linux'
+        working-directory: go
+        run: |
+          wails3 task build
+        shell: bash
+
+      - name: Wrap macOS DMG (arm64)
+        if: runner.os == 'macOS'
+        run: |
+          VERSION="$(grep -m1 'const Version' go/internal/app/version.go | sed 's/.*"\(.*\)".*/\1/')"
+          STAGE="$(mktemp -d)"
+          cp -R go/bin/vocabloom.app "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "Vocabloom $VERSION" -srcfolder "$STAGE" \
+            -ov -format UDZO "dist-go/Vocabloom-$VERSION-arm64.dmg" >/dev/null
+          mkdir -p dist-go && ls -lh dist-go/
+        shell: bash
+
+      - name: Wrap Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          VERSION="$(grep -m1 'const Version' go/internal/app/version.go | sed 's/.*"\(.*\)".*/\1/')"
+          mkdir -p dist-go
+          APPDIR="dist-go/AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/vocabloom"
+          cp go/bin/vocabloom "$APPDIR/usr/bin/"
+          cp data/lexicon.sqlite "$APPDIR/usr/share/vocabloom/"
+          cat > "$APPDIR/vocabloom.desktop" <<DESK
+          [Desktop Entry]
+          Name=Vocabloom
+          Exec=vocabloom
+          Type=Application
+          Categories=Utility;Dictionary;
+          DESK
+          cp "$APPDIR/vocabloom.desktop" "$APPDIR/usr/share/applications/"
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run "$APPDIR" "dist-go/vocabloom-$VERSION-linux-amd64.AppImage"
+        shell: bash
+
+      - name: Build Windows NSIS installer (bundles the pack)
+        if: runner.os == 'Windows'
+        working-directory: go
+        shell: bash
+        run: |
+          # NSIS accepts forward slashes; pass the pack as an absolute path.
+          PACK="$(echo "$GITHUB_WORKSPACE" | sed 's#\\#/#g')/data/lexicon.sqlite"
+          wails3 task windows:create:nsis:installer LEXICON_PACK="$PACK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-release-${{ matrix.label }}
+          path: |
+            dist-go/*.dmg
+            dist-go/*.AppImage
+            go/bin/*-installer.exe
+
+  release:
+    name: Attach artifacts to release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          files: release-artifacts/*
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

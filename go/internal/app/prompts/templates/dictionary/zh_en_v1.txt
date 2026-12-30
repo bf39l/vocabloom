@@ -1,0 +1,13 @@
+Explain the following Chinese term ($source_language) for a learner of English ($target_language).
+
+Term: $term
+
+Return JSON with exactly this shape:
+{"headword": string or null, "senses": [{"part_of_speech": string or null, "definition_en": string or null, "meaning_zh": [string], "usage_note": string or null}], "examples": [{"english": string, "chinese": string}], "suggestions": [string]}
+
+Rules:
+- Preserve the original spelling of the term; do not convert between simplified and traditional forms.
+- Give English definitions by sense in natural, idiomatic $target_language.
+- Include at most 2 example sentences; they must be your own original compositions.
+- Do not provide pinyin or etymology unless you are certain it is correct.
+- If the term is unknown or appears to be misspelled, do not invent a definition: return empty "senses" and "examples" and put up to 3 likely intended spellings of the term in "suggestions" (same script as the term, plain words, no explanations). If the term is valid, return "suggestions": [].
