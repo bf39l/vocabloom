@@ -88,8 +88,8 @@ hashes before importing (plan §7 reproducible-build rule).
 
 | Dataset | Source URL | Revision / date | Size | SHA-256 |
 |---|---|---|---:|---|
-| CC-CEDICT (txt.gz) | `https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz` | MDBG canonical export, retrieved 2026-12-28 (republished upstream; prior pin 73abb1a8…) | 3.8 MB / 125,680 entries | `a4e43e836ea5a04da40323a47e4efa67e2f0003d3302bb11f0905b54d80869fc` |
-| CC-CEDICT (decompressed txt) | — | 125,669 lines; file header states "Creative Commons Attribution-ShareAlike 4.0 International License" + CEDICT © 1997–1998 Paul Andrew Denisowski | 9.4 MB | `73abb1a85a39eebd0ea05bc1fdd3eac48aeeb4db4fd1a12b74242cb885807bb0` |
+| CC-CEDICT (txt.gz) | `https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.txt.gz` | MDBG canonical export, retrieved 2026-12-29 (rolling export republished; prior pin 0c4bfe13…) | 3.8 MB / 125,680 entries | `5a0248e6068f347aa9c74c9ca12f83b1b89dc32b1e4c23eca57d3c5aec69acdb` |
+| CC-CEDICT (decompressed txt) | — | 125,709 lines (125,680 entries); file header states "Creative Commons Attribution-ShareAlike 4.0 International License" + CEDICT © 1997–1998 Paul Andrew Denisowski | 9.4 MB | `5c3a87bda29f9bfe7e8a271739df578e4f130b029b2ba1da9560ec74087466b8` |
 | ECDICT CSV | `https://raw.githubusercontent.com/skywind3000/ECDICT/39cfb9672c0906b63569e0453c2e6abfb9ab182a/ecdict.csv` | commit `39cfb967…` (master, 2026-11-02), retrieved 2026-12-25 | 63.0 MB / 770,612 lines | `d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc` |
 
 ECDICT CSV header fields: `word,phonetic,definition,translation,pos,collins,
