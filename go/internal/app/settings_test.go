@@ -87,6 +87,20 @@ func TestResolveModelFileFallsBackToDownloadTarget(t *testing.T) {
 	}
 }
 
+func TestBundledLexiconCandidates(t *testing.T) {
+	got := bundledLexiconCandidates("/apps/vocabloom/bin")
+	want := []string{
+		"/apps/vocabloom/bin/lexicon.sqlite",
+		"/apps/vocabloom/Resources/lexicon.sqlite",
+		"/apps/vocabloom/share/vocabloom/lexicon.sqlite",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("candidate[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 func TestMigrateLegacyUserDataMovesOnce(t *testing.T) {
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, "legacy")

@@ -98,6 +98,15 @@ func ResolveLexiconPath(cliOverride string, appPaths *AppPaths, repoRoot string)
 	if isFile(paths.LexiconPath()) {
 		return paths.LexiconPath()
 	}
+	// Bundled pack shipped inside the installer/bundle (ADR-0001 amended: release
+	// artifacts bundle the read-only lexical pack so users never fetch or build it).
+	if exe, err := os.Executable(); err == nil {
+		for _, candidate := range bundledLexiconCandidates(filepath.Dir(exe)) {
+			if isFile(candidate) {
+				return candidate
+			}
+		}
+	}
 	root := repoRoot
 	if root == "" {
 		root = DevRepoRoot()
@@ -107,6 +116,19 @@ func ResolveLexiconPath(cliOverride string, appPaths *AppPaths, repoRoot string)
 		return candidate
 	}
 	return "" // honest nil: caller degrades (dictionary-only without pack)
+}
+
+// bundledLexiconCandidates returns the conventional pack locations for each
+// packaged layout, relative to the directory holding the executable:
+//   - alongside the executable (Windows installer installs the pack next to the exe)
+//   - ../Resources (macOS .app bundle)
+//   - ../share/vocabloom (Linux AppImage / installed share dir)
+func bundledLexiconCandidates(exeDir string) []string {
+	return []string{
+		filepath.Join(exeDir, "lexicon.sqlite"),
+		filepath.Join(exeDir, "..", "Resources", "lexicon.sqlite"),
+		filepath.Join(exeDir, "..", "share", "vocabloom", "lexicon.sqlite"),
+	}
 }
 
 // ResolveRuntimeBinary locates the pinned llama.cpp sidecar; "" when absent.

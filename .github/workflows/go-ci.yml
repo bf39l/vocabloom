@@ -28,7 +28,7 @@ jobs:
         working-directory: go
         run: go vet ./...
 
-      - name: Tests (hermetic: fakes + temp SQLite only)
+      - name: Tests (hermetic — fakes + temp SQLite only)
         working-directory: go
         run: go test ./...
 

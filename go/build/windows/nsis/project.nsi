@@ -93,6 +93,13 @@ Section
     
     !insertmacro wails.files
 
+    ; Bundle the read-only lexical pack next to the executable (ADR-0001 amended:
+    ; release artifacts ship the pack so users never fetch/build it at runtime).
+    ; The release workflow passes -DLEXICON_PACK=<path to data/lexicon.sqlite>.
+!ifdef LEXICON_PACK
+    File "${LEXICON_PACK}"
+!endif
+
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
