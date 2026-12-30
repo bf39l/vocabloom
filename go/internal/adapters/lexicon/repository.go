@@ -230,8 +230,8 @@ func ReadDatasetVersion(packPath string) (*string, error) {
 	return &value, nil
 }
 
-// ApplyLexiconMigrations builds a fresh pack schema (used by tests and any future
-// Go-side pack builder); production packs are built by scripts/build_lexicon.py.
+// ApplyLexiconMigrations builds a fresh pack schema (used by tests and the
+// cmd/buildlexicon CLI); production packs are built by that Go builder.
 func ApplyLexiconMigrations(db *sql.DB) error {
 	migrations, err := sqlite.LoadMigrations(lexiconMigrations, "migrations")
 	if err != nil {

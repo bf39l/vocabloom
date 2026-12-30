@@ -41,7 +41,7 @@ func TestImportECDICT(t *testing.T) {
 		"hello,hə'ləu,\"an expression of greeting\",\"interj. 喂, 嘿\",interj,,zk\n" +
 		"run,rʌn,to move quickly,\"n. 跑\\nvi. 奔跑\",v,p:ran/d:run,zk\n" +
 		",x,,,x,x,x\n" + // no word → rejected
-		"empty,x,,,x,x,x\n"    // no translation/definition → rejected
+		"empty,x,,,x,x,x\n" // no translation/definition → rejected
 	records, report, err := ImportECDICT(strings.NewReader(in))
 	if err != nil {
 		t.Fatalf("import: %v", err)

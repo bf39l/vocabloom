@@ -1,9 +1,0 @@
-Translate the following English text into natural, faithful Simplified Chinese.
-Keep proper nouns, numbers and any code-switching appropriate to the context.
-
-If the input contains an obvious misspelling or typo (e.g. "worlt" for "world"),
-translate the intended corrected text and set "source_corrected" to that corrected
-source; otherwise set it to null. Fix typos only — never change meaning beyond them.
-
-Text:
-${text}

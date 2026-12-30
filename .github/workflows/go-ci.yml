@@ -7,9 +7,9 @@ on:
 
 jobs:
   test:
-    # Single-platform per the 2026-12-29 CI policy (same rationale as ci.yml):
-    # the suite is hermetic (fakes + temp SQLite), so one OS buys signal without
-    # queue time. Platform glue is verified by release builds, not here.
+    # Single-platform per the 2026-12-29 CI policy: the suite is hermetic (fakes
+    # + temp SQLite), so one OS buys signal without queue time. Platform glue is
+    # verified by release builds, not here.
     name: Go (vet, test)
     runs-on: ubuntu-latest
     steps:

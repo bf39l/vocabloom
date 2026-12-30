@@ -6,7 +6,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="${1:-$REPO_ROOT/go/build/bin/vocabloom.app}"
-ICNS="$REPO_ROOT/src/vocabloom/resources/icons/Vocabloom.icns"
+ICNS="$REPO_ROOT/go/resources/Vocabloom.icns"
 
 [ -d "$APP" ] || { echo "ERROR: app bundle not found at $APP"; exit 1; }
 [ -f "$ICNS" ] || { echo "ERROR: product icon missing at $ICNS"; exit 1; }

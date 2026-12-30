@@ -1,5 +1,12 @@
 # Vocabloom — V1 implementation plan
 
+> **NOTE (2026-12-30): the application has been re-written in Go/Wails.** This
+> document is kept as the historical product/feature specification. The Python
+> implementation it originally described was retired; the current codebase is the
+> Go tree under `go/` (module `github.com/bf39l/vocabloom/go`), planned in
+> `plans/PLAN-V2-GO.md`. Feature behaviour, §-numbered rules and licensing
+> obligations referenced throughout this plan still apply to the Go app.
+
 **Date:** 2026-12-24  
 **Status:** Proposed specification for implementation  
 **Name:** Vocabloom (decided 2026-12-27 — see docs/adr/0004-app-name-vocabloom.md; storage identity keys stay frozen there)  
