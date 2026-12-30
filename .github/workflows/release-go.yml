@@ -31,6 +31,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Build exactly the tagged code, not whatever branch the dispatch selected.
+          ref: ${{ inputs.release_tag }}
 
       - uses: actions/setup-go@v5
         with:
@@ -150,3 +153,5 @@ jobs:
           tag_name: ${{ inputs.release_tag }}
           files: release-artifacts/*
           fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
