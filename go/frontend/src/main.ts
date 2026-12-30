@@ -5,6 +5,7 @@
 // Presentation only — every value comes from the bound Go services.
 
 import "./style.css";
+import appIcon from "./assets/vocabloom.png";
 import {
   appendLog,
   formatExamples,
@@ -2428,6 +2429,72 @@ function openSettings(overlay: HTMLElement): void {
   settingsReload?.();
 }
 
+// -- About dialog surface -------------------------------------------------------------
+
+function buildAboutOverlay(): HTMLElement {
+  const overlay = el("div");
+  overlay.id = "about-overlay";
+  overlay.style.display = "none";
+  const dialog = el("div");
+  dialog.id = "about-dialog";
+
+  const closeBtn = el("button", "✕") as HTMLButtonElement;
+  closeBtn.id = "about-close";
+  closeBtn.className = "dialog-close";
+  closeBtn.title = "Close";
+  closeBtn.setAttribute("aria-label", "Close about");
+  dialog.appendChild(closeBtn);
+
+  const icon = el("img") as HTMLImageElement;
+  icon.className = "about-icon";
+  icon.src = appIcon;
+  icon.alt = "Vocabloom";
+  dialog.appendChild(icon);
+
+  const name = el("h2", "Vocabloom");
+  name.className = "about-name";
+  dialog.appendChild(name);
+
+  const version = el("p", "Version 0.2.0");
+  version.id = "about-version";
+  version.className = "about-version";
+  dialog.appendChild(version);
+
+  const copyright = el("p", "Copyright © 2026 Vocabloom contributors");
+  copyright.className = "about-copyright";
+  dialog.appendChild(copyright);
+
+  overlay.appendChild(dialog);
+
+  const close = (): void => {
+    overlay.style.display = "none";
+  };
+  closeBtn.addEventListener("click", close);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close(); // backdrop click closes, like macOS About
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && overlay.style.display !== "none") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+
+  // Resolve the version from the bound service; honest fallback stays in place.
+  void ((app()?.Version as (() => Promise<string>) | undefined)?.() ?? Promise.resolve(""))
+    .then((v) => {
+      if (v) version.textContent = `Version ${v}`;
+    })
+    .catch(() => {});
+
+  return overlay;
+}
+
+function openAbout(overlay: HTMLElement): void {
+  overlay.style.display = "";
+}
+
 // -- process log ------------------------------------------------------------------------
 
 interface ProcessLog {
@@ -2525,6 +2592,11 @@ function main(): void {
   root.appendChild(settingsOverlay);
   // Native menu ⌘, arrives as a runtime event; the JS shortcut stays as fallback.
   onRuntimeEvent("open-settings", () => openSettings(settingsOverlay));
+
+  // About dialog surface: opened from the native "About Vocabloom" menu item.
+  const aboutOverlay = buildAboutOverlay();
+  root.appendChild(aboutOverlay);
+  onRuntimeEvent("open-about", () => openAbout(aboutOverlay));
 
   window.addEventListener("keydown", (e) => {
     const ke = e as KeyboardEvent;

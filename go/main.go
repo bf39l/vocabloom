@@ -168,6 +168,12 @@ func main() {
 	var startupCtx context.Context // captured by menu callbacks; set in OnStartup
 	appMenu := menu.NewMenu()
 	vocabloomMenu := appMenu.AddSubmenu(app.DisplayName)
+	// macOS convention: About sits first under the app menu; it opens the
+	// frontend About dialog (icon + name + version + copyright).
+	vocabloomMenu.AddText("About "+app.DisplayName, nil, func(_ *menu.CallbackData) {
+		wailsruntime.EventsEmit(startupCtx, "open-about")
+	})
+	vocabloomMenu.AddSeparator()
 	vocabloomMenu.AddText("Settings…", menukeys.CmdOrCtrl(","), func(data *menu.CallbackData) {
 		wailsruntime.EventsEmit(startupCtx, "open-settings")
 	})
