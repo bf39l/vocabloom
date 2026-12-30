@@ -73,6 +73,16 @@ jobs:
           go run ./cmd/buildlexicon
         shell: bash
 
+      - name: Download runtime sidecar (pinned llama.cpp b13698)
+        working-directory: go
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            go run ./cmd/downloadruntime -key ubuntu-x64 -out ../tools/llama-b13698
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            go run ./cmd/downloadruntime -key win-x64 -out ../tools/llama-b13698
+          fi
+
       - name: Build + bundle (Linux)
         if: runner.os == 'Linux'
         working-directory: go
@@ -86,33 +96,35 @@ jobs:
           VERSION="$(grep -m1 'const Version' go/internal/app/version.go | sed 's/.*"\(.*\)".*/\1/')"
           mkdir -p dist-go
           APPDIR="dist-go/AppDir"
-          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/vocabloom"
-          cp go/bin/vocabloom "$APPDIR/usr/bin/"
-          cp data/lexicon.sqlite "$APPDIR/usr/share/vocabloom/"
-          cat > "$APPDIR/vocabloom.desktop" <<DESK
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/Vocabloom" "$APPDIR/usr/lib/Vocabloom"
+          cp go/bin/Vocabloom "$APPDIR/usr/bin/"
+          cp data/lexicon.sqlite "$APPDIR/usr/share/Vocabloom/"
+          cp -R tools/llama-b13698 "$APPDIR/usr/lib/Vocabloom/"
+          cat > "$APPDIR/Vocabloom.desktop" <<DESK
           [Desktop Entry]
           Name=Vocabloom
-          Exec=vocabloom
-          Icon=vocabloom
+          Exec=Vocabloom
+          Icon=Vocabloom
           Type=Application
           Categories=Utility;Dictionary;
           DESK
-          cp "$APPDIR/vocabloom.desktop" "$APPDIR/usr/share/applications/"
-          cp go/build/appicon.png "$APPDIR/vocabloom.png"
-          ln -s usr/bin/vocabloom "$APPDIR/AppRun"
+          cp "$APPDIR/Vocabloom.desktop" "$APPDIR/usr/share/applications/"
+          cp go/build/appicon.png "$APPDIR/Vocabloom.png"
+          ln -s usr/bin/Vocabloom "$APPDIR/AppRun"
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
           chmod +x /tmp/appimagetool
-          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run "$APPDIR" "dist-go/vocabloom-$VERSION-linux-amd64.AppImage"
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run "$APPDIR" "dist-go/Vocabloom-$VERSION-linux-amd64.AppImage"
         shell: bash
 
-      - name: Build Windows NSIS installer (bundles the pack)
+      - name: Build Windows NSIS installer (bundles pack + sidecar)
         if: runner.os == 'Windows'
         working-directory: go
         shell: bash
         run: |
-          # Copy the pack next to project.nsi so makensis references it by a
-          # simple relative path (an absolute forward-slash path fails on Windows).
+          # Copy the pack and sidecar next to project.nsi so makensis references
+          # them by simple relative paths (absolute forward-slash paths fail).
           cp ../data/lexicon.sqlite build/windows/nsis/lexicon.sqlite
+          cp -R ../tools/llama-b13698 build/windows/nsis/llama-b13698
           wails3 task windows:create:nsis:installer LEXICON_PACK="lexicon.sqlite"
 
       - uses: actions/upload-artifact@v4

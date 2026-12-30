@@ -122,12 +122,12 @@ func ResolveLexiconPath(cliOverride string, appPaths *AppPaths, repoRoot string)
 // packaged layout, relative to the directory holding the executable:
 //   - alongside the executable (Windows installer installs the pack next to the exe)
 //   - ../Resources (macOS .app bundle)
-//   - ../share/vocabloom (Linux AppImage / installed share dir)
+//   - ../share/Vocabloom (Linux AppImage / installed share dir)
 func bundledLexiconCandidates(exeDir string) []string {
 	return []string{
 		filepath.Join(exeDir, "lexicon.sqlite"),
 		filepath.Join(exeDir, "..", "Resources", "lexicon.sqlite"),
-		filepath.Join(exeDir, "..", "share", "vocabloom", "lexicon.sqlite"),
+		filepath.Join(exeDir, "..", "share", "Vocabloom", "lexicon.sqlite"),
 	}
 }
 
@@ -136,6 +136,15 @@ func ResolveRuntimeBinary(repoRoot string) string {
 	exeName := "llama-server"
 	if runtime.GOOS == "windows" {
 		exeName = "llama-server.exe"
+	}
+	// Bundled runtime shipped inside the installer/bundle (release artifacts
+	// bundle the sidecar so the local backend works out of the box).
+	if exe, err := os.Executable(); err == nil {
+		for _, candidate := range bundledRuntimeCandidates(filepath.Dir(exe), exeName) {
+			if isFile(candidate) {
+				return candidate
+			}
+		}
 	}
 	root := repoRoot
 	if root == "" {
@@ -146,6 +155,17 @@ func ResolveRuntimeBinary(repoRoot string) string {
 		return candidate
 	}
 	return "" // callers degrade honestly — never invent a path
+}
+
+// bundledRuntimeCandidates returns the conventional sidecar locations for each
+// packaged layout, relative to the directory holding the executable. The whole
+// llama-b13698 directory (binary + its @loader_path dylibs) ships together.
+func bundledRuntimeCandidates(exeDir, exeName string) []string {
+	return []string{
+		filepath.Join(exeDir, "llama-b13698", exeName),
+		filepath.Join(exeDir, "..", "Resources", "llama-b13698", exeName),
+		filepath.Join(exeDir, "..", "lib", "Vocabloom", "llama-b13698", exeName),
+	}
 }
 
 // ResolveModelFile locates a model artifact; falls back to the canonical download
