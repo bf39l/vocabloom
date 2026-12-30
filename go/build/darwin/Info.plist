@@ -3,7 +3,7 @@
 <plist version="1.0">
 	<dict>
 		<key>CFBundleExecutable</key>
-		<string>vocabloom</string>
+		<string>Vocabloom</string>
 		<key>CFBundleGetInfoString</key>
 		<string>Bilingual dictionary + compose assistant</string>
 		<key>CFBundleIconFile</key>

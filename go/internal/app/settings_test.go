@@ -92,7 +92,21 @@ func TestBundledLexiconCandidates(t *testing.T) {
 	want := []string{
 		"/apps/vocabloom/bin/lexicon.sqlite",
 		"/apps/vocabloom/Resources/lexicon.sqlite",
-		"/apps/vocabloom/share/vocabloom/lexicon.sqlite",
+		"/apps/vocabloom/share/Vocabloom/lexicon.sqlite",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("candidate[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestBundledRuntimeCandidates(t *testing.T) {
+	got := bundledRuntimeCandidates("/apps/vocabloom/bin", "llama-server")
+	want := []string{
+		"/apps/vocabloom/bin/llama-b13698/llama-server",
+		"/apps/vocabloom/Resources/llama-b13698/llama-server",
+		"/apps/vocabloom/lib/Vocabloom/llama-b13698/llama-server",
 	}
 	for i := range want {
 		if got[i] != want[i] {

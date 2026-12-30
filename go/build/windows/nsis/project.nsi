@@ -100,6 +100,13 @@ Section
     File "${LEXICON_PACK}"
 !endif
 
+    ; Bundle the llama.cpp sidecar (llama-server.exe + dlls) into a llama-b13698
+    ; subdirectory so ResolveRuntimeBinary finds it next to the exe. The release
+    ; workflow copies tools/llama-b13698 beside project.nsi before invoking makensis.
+    SetOutPath "$INSTDIR\llama-b13698"
+    File /r /nonfatal "llama-b13698\*.*"
+    SetOutPath $INSTDIR
+
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 

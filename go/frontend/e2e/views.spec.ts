@@ -97,6 +97,15 @@ test("settings view stages theme changes until Save and reports status", async (
   await expect(page.locator("#theme-select")).toHaveValue("light");
 });
 
+test("settings Cancel closes even with no unsaved changes", async ({ page }) => {
+  // Regression: Cancel was disabled when the form was clean, so it could not
+  // close the dialog. It must always dismiss.
+  await openSettings(page);
+  await expect(page.locator("#settings-status")).toContainText("No unsaved changes");
+  await page.click("#settings-cancel");
+  await expect(page.locator("#settings-overlay")).toBeHidden();
+});
+
 test("all text inputs disable macOS auto-suggestions", async ({ page }) => {
   await page.click("#tab-Bookmark");
   await page.click("#favourites-page button:has-text('New label')");

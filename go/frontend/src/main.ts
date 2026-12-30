@@ -2226,7 +2226,9 @@ function buildSettingsOverlay(): HTMLElement {
   const refreshDirty = (message?: { text: string; kind: string }): boolean => {
     const dirty = isDirty();
     saveBtn.disabled = !dirty;
-    cancelBtn.disabled = !dirty;
+    // Cancel must ALWAYS close the dialog (it is the only keyboard-free way to
+    // dismiss without saving); it is only disabled while a save is in flight.
+    cancelBtn.disabled = false;
     if (message) showStatus(message.text, message.kind);
     else if (dirty) showStatus("Unsaved changes", "dirty");
     else showStatus("No unsaved changes", "idle");
@@ -2399,7 +2401,7 @@ function buildSettingsOverlay(): HTMLElement {
     if (discarding || alwaysIndicate) showToast("Settings changes discarded");
   };
 
-  cancelBtn.addEventListener("click", () => cancelSettings(true));
+  cancelBtn.addEventListener("click", () => cancelSettings(false));
 
   closeBtn.addEventListener("click", () => cancelSettings(false));
 

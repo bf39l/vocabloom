@@ -18,7 +18,7 @@ echo "==> wails3 package (version $VERSION)"
 cd "$GO_DIR"
 "$WAILS3" task package
 
-APP="$GO_DIR/bin/vocabloom.app"
+APP="$GO_DIR/bin/Vocabloom.app"
 [ -d "$APP" ] || { echo "ERROR: app bundle missing after build"; exit 1; }
 
 # Bundle the read-only lexical pack (ADR-0001 amended: installers ship the pack
@@ -27,12 +27,24 @@ APP="$GO_DIR/bin/vocabloom.app"
 PACK="$REPO_ROOT/data/lexicon.sqlite"
 if [ -f "$PACK" ]; then
   cp "$PACK" "$APP/Contents/Resources/lexicon.sqlite"
-  xattr -cr "$APP"
-  codesign --force --deep --sign - "$APP" >/dev/null
-  echo "pack bundled + re-signed: $APP"
+  echo "pack bundled: $APP"
 else
   echo "WARNING: lexical pack not found at $PACK — DMG ships without it"
 fi
+
+# Bundle the pinned llama.cpp sidecar (binary + @loader_path dylibs) so the local
+# backend works out of the box; ResolveRuntimeBinary finds it under Resources.
+RUNTIME_DIR="$REPO_ROOT/tools/llama-b13698"
+if [ -f "$RUNTIME_DIR/llama-server" ]; then
+  cp -R "$RUNTIME_DIR" "$APP/Contents/Resources/llama-b13698"
+  echo "sidecar bundled: $APP"
+else
+  echo "WARNING: llama-server not found at $RUNTIME_DIR — local backend disabled"
+fi
+
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP" >/dev/null
+echo "re-signed: $APP"
 
 mkdir -p "$OUT_DIR"
 DMG="$OUT_DIR/Vocabloom-$VERSION.dmg"

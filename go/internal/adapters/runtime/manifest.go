@@ -49,6 +49,19 @@ var RuntimePinByOS = map[string]string{
 	"windows-latest":   "win-x64",
 }
 
+// RuntimeReleaseBaseURL is the pinned llama.cpp release holding the b13698
+// binary assets (stable releases ship no binaries; binaries are b-numbered).
+const RuntimeReleaseBaseURL = "https://github.com/ggml-org/llama.cpp/releases/download/b13698"
+
+// RuntimeURL returns the download URL for a pinned runtime key ("" if unknown).
+func RuntimeURL(key string) string {
+	pin, ok := RuntimePins[key]
+	if !ok {
+		return ""
+	}
+	return RuntimeReleaseBaseURL + "/" + pin.Asset
+}
+
 // Profiles is the pinned registry (order preserved from the Python manifest).
 var Profiles = []ModelProfile{
 	{
