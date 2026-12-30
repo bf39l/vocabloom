@@ -24,6 +24,12 @@ jobs:
         working-directory: go
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
+      - name: Prepare embed placeholder
+        working-directory: go
+        # main.go carries `//go:embed all:frontend/dist`; go vet/test compile it, so
+        # the dir must exist even though the frontend is built in the other job.
+        run: mkdir -p frontend/dist && touch frontend/dist/.placeholder
+
       - name: Vet
         working-directory: go
         run: go vet ./...
