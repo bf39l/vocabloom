@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - label: macOS (DMG)
-            os: macos-14
+            os: macos-15
           - label: Linux (AppImage)
             os: ubuntu-24.04
           - label: Windows (installer)

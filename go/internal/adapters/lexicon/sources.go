@@ -12,9 +12,10 @@ const (
 	ECDICTFile  = "data/ecdict/ecdict.csv"
 )
 
-// Pinned SHA-256 hashes of the source files (retrieved 2026-12-25/2026-12-28).
+// Pinned SHA-256 hashes of the source files (CC-CEDICT retrieved 2026-12-29;
+// ECDICT immutable revision).
 const (
-	CCEDICTSHA = "0c4bfe13d02e4f0583c56eb8abd196246ffc61a0cbde54a18ad47b813e4c17e8"
+	CCEDICTSHA = "5c3a87bda29f9bfe7e8a271739df578e4f130b029b2ba1da9560ec74087466b8"
 	ECDICTSHA  = "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc"
 )
 
